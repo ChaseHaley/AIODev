@@ -197,6 +197,20 @@ try {
     $state = Await-State @{ 'changes.filter_open' = 'false'; 'changes.focus_typing' = 'true' } 'Escape gives the keys back to Neovim'
     Await-Like 'caret.owner' 'pane:*' 'Neovim holds the caret again' | Out-Null
 
+    # A click in the viewport reaches Neovim: the cursor goes to the after window's first line, which the
+    # cursor's own cell places on the screen. The long command line above left Neovim at its hit-enter
+    # prompt, where it takes no mouse; Escape ends it.
+    Invoke-Ctl key Esc | Out-Null
+    $state = Await-State @{ 'changes.neovim.mouse' = 'true' } 'Neovim takes the mouse in Normal mode'
+    $caret = $state['caret.rect'] -split ','
+    $height = [int]$caret[3]
+    $top = [int]$caret[1] - [int]$state['changes.neovim.cursor_row'] * $height
+    $view = $state['changes.viewport_rect'] -split ','
+    $x = [int]([double]$view[0] + [double]$view[2] * 0.75)
+    Invoke-Ctl mouse click "$x,$($top + [int]($height / 2))" --px | Out-Null
+    Await-State @{ 'changes.neovim.cursor_row' = '0'; 'changes.focus_typing' = 'true' } 'a click in the viewport moves Neovim''s cursor' | Out-Null
+    Check ((Read-State)['changes.neovim.row.0'] -like '*alpha*alpha*') 'the first row is not both windows'' first line'
+
     # Typing reaches Neovim; the line is written to the work tree's file, and the diff marks it.
     Send-Command 'normal! Goedited in neovim'
     Send-Command 'w'
