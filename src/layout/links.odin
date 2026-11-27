@@ -61,20 +61,21 @@ find_content :: proc(l: ^Layout, content: Content) -> Node_Id {
 	return INVALID_NODE
 }
 
-// Whether two subtrees are arranged identically, ratios included.
+// Whether two subtrees are arranged identically, ratios and the pane each stack shows included.
 same_arrangement :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool {
 	switch x in a.nodes[a_id] {
 	case Vacant:
 		return false
 	case Pane:
 		y, ok := b.nodes[b_id].(Pane)
-		return ok && x.content == y.content
+		return ok && x.content == y.content && x.hidden == y.hidden
 	case Split:
 		y, ok := b.nodes[b_id].(Split)
 		return(
 			ok &&
 			x.axis == y.axis &&
 			x.ratio == y.ratio &&
+			x.stacked == y.stacked &&
 			same_arrangement(a, x.first, b, y.first) &&
 			same_arrangement(a, x.second, b, y.second) \
 		)
@@ -99,7 +100,7 @@ same_panes :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool
 
 // Copies a subtree into nodes already reserved, without its link mark. With `adopt_order`, a pane `dest`
 // already holds keeps its place in `dest`'s focus order and a new one goes last; otherwise each takes
-// `source`'s order.
+// `source`'s order. Stacks keep the pane they show.
 @(private)
 node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node_Id {
 	switch node in source.nodes[id] {
@@ -107,6 +108,7 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 	case Pane:
 		pane := node
 		pane_settle(&pane)
+		pane.hidden = node.hidden
 		if adopt_order {
 			if existing := find_content(dest, pane.content); existing != INVALID_NODE {
 				pane.order = dest.nodes[existing].(Pane).order
@@ -148,7 +150,7 @@ link_view_load :: proc(view, home: ^Layout, slot: Node_Id) -> runtime.Allocator_
 	view.next_pane_order = 0
 	view.root = node_copy(view, home, slot, false)
 	view.focus = find_content(view, focused)
-	if view.focus == INVALID_NODE {view.focus = first_shown(view, view.root)}
+	if !focus_valid(view, view.focus) {view.focus = first_shown(view, view.root)}
 	panes_changed(view)
 	return nil
 }
@@ -229,7 +231,9 @@ slot_take_pane :: proc(
 		if !root && link_root(l, target) != slot {return INVALID_NODE, false}
 	}
 	// A shown pane leaving its tab must leave a pane the tab can still show.
-	if current == INVALID_NODE && shown_count(l, l.root) <= 1 {return INVALID_NODE, false}
+	if current == INVALID_NODE && shown_count(l, l.root) <= 1 && stack_successor(l, node) == INVALID_NODE {
+		return INVALID_NODE, false
+	}
 	if reserve(&l.nodes, len(l.nodes) + 2) != nil {return INVALID_NODE, false}
 	if !remove(l, node) {return INVALID_NODE, false}
 	added, inserted := slot_insert_pane(l, slot, pane, target, direction, root)
@@ -259,6 +263,7 @@ transfer_pane_to_slot :: proc(
 	// A tab must keep a pane it can show when it still holds linked panes.
 	if link_root(source, node) == INVALID_NODE &&
 	   shown_count(source, source.root) <= 1 &&
+	   stack_successor(source, node) == INVALID_NODE &&
 	   pane_count(source) > 1 {return INVALID_NODE, false}
 	// Content is a reference owned elsewhere, so it may appear once in a tree.
 	if find_content(destination, pane.content) != INVALID_NODE {return INVALID_NODE, false}

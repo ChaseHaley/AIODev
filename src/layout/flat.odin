@@ -20,7 +20,8 @@ clone :: proc(l: ^Layout, allocator := context.allocator) -> (Layout, runtime.Al
 
 // One node of a tree flattened root first: a split comes before its first subtree, which comes before its
 // second, and names both by index, so the first pane under any node is the first pane at or after it.
-// `linked` and `floating` mark the root of a linked slot or a floating group.
+// `linked` and `floating` mark the root of a linked slot or a floating group. A `stacked` split is part of a
+// stack, whose `hidden` panes wait behind the one it shows.
 Flat_Node :: struct {
 	split:         bool,
 	axis:          Axis,
@@ -30,6 +31,8 @@ Flat_Node :: struct {
 	linked:        bool,
 	floating:      bool,
 	float:         Float,
+	stacked:       bool,
+	hidden:        bool,
 }
 
 // Appends the tree in flat form and returns the index of its focused pane, 0 when focus is elsewhere.
@@ -53,6 +56,7 @@ flatten_node :: proc(l: ^Layout, id: Node_Id, out: ^[dynamic]Flat_Node, focus: ^
 			linked   = node.linked,
 			floating = node.floating,
 			float    = node.float,
+			hidden   = node.hidden,
 		}
 		append(out, flat)
 		if id == l.focus {focus^ = index}
@@ -64,6 +68,7 @@ flatten_node :: proc(l: ^Layout, id: Node_Id, out: ^[dynamic]Flat_Node, focus: ^
 			linked   = node.linked,
 			floating = node.floating,
 			float    = node.float,
+			stacked  = node.stacked,
 		}
 		append(out, flat)
 		first := flatten_node(l, node.first, out, focus)
@@ -76,11 +81,12 @@ flatten_node :: proc(l: ^Layout, id: Node_Id, out: ^[dynamic]Flat_Node, focus: ^
 
 // Rebuilds `l` from flat nodes; node i of the tree is flat node i, so the caller can find each pane again.
 // Every node must be reached exactly once from the root at 0, so cycles, shared children and orphans fail,
-// as do unknown content kinds and axes and NaN ratios. Ratios and floating bounds are brought into range,
-// focus order follows the flat order, and focus starts on `focus` or else the first pane; the tree comes
-// back in the split view. A linked or floating group holds no other group, a slot holds only `linkable`
-// content, and a tree left with no shown pane takes its detached panes back. A failure frees the nodes it
-// allocated.
+// as do unknown content kinds and axes, NaN ratios and stacks holding anything but panes. Ratios and floating
+// bounds are brought into range, focus order follows the flat order, and focus starts on `focus` or else the
+// first pane; the tree comes back in the split view. A linked or floating group holds no other group, a slot
+// holds only `linkable` content, only a stack's root carries a mark, each stack shows one pane, the focused
+// one when it holds focus, and a tree left with no shown pane takes its detached panes back. A failure frees
+// the nodes it allocated.
 @(require_results)
 unflatten :: proc(
 	l: ^Layout,
@@ -96,7 +102,7 @@ unflatten :: proc(
 	nodes, nodes_error := make([dynamic]Node, count, allocator)
 	if nodes_error != nil {return false}
 	l^ = {nodes = nodes}
-	if !unflatten_node(l, flat, 0, visited, linkable, false, false) {
+	if !unflatten_node(l, flat, 0, visited, linkable, false, false, false) {
 		destroy(l)
 		return false
 	}
@@ -107,6 +113,8 @@ unflatten :: proc(
 		for node, i in flat {if !node.split {focused = i; break}}
 	}
 	l.focus = Node_Id(focused)
+	stacks_repair(l)
+	stack_show(l, l.focus)
 	float_stack_restore(l)
 	links_repair(l)
 	return true
@@ -119,34 +127,39 @@ unflatten_node :: proc(
 	index: int,
 	visited: []bool,
 	linkable: bit_set[Content_Kind],
-	in_slot, in_float: bool,
+	in_slot, in_float, in_stack: bool,
 ) -> bool {
 	if index < 0 || index >= len(flat) || visited[index] {return false}
 	visited[index] = true
 	node := flat[index]
+	// A pane inside a linked or floating group, or a stack, cannot introduce another detached group.
+	nested := in_slot || in_float || in_stack
 	if !node.split {
 		if node.content.kind > max(Content_Kind) {return false}
 		l.next_pane_order += 1
-		// A pane inside a linked or floating group cannot introduce another detached group.
-		floating := node.floating && !in_slot && !in_float && !node.linked
-		linked := node.linked && !in_slot && !in_float && node.content.kind in linkable
+		floating := node.floating && !nested && !node.linked
+		linked := node.linked && !nested && node.content.kind in linkable
 		l.nodes[index] = Pane {
 			content  = node.content,
 			order    = l.next_pane_order,
 			linked   = linked,
 			floating = floating,
 			float    = floating ? float_import(node.float) : {},
+			hidden   = node.hidden,
 		}
 		return true
 	}
 	if node.axis != .Horizontal && node.axis != .Vertical {return false}
 	if math.is_nan(node.ratio) {return false}
 	// A linked or floating slot holds no nested slots; only linkable content can have a linked window.
-	floating := node.floating && !in_slot && !in_float && !node.linked
-	linked := node.linked && !in_slot && !in_float && !floating
+	floating := node.floating && !nested && !node.linked
+	linked := node.linked && !nested && !floating
 	nested_slot, nested_float := in_slot || linked, in_float || floating
-	if !unflatten_node(l, flat, node.first, visited, linkable, nested_slot, nested_float) ||
-	   !unflatten_node(l, flat, node.second, visited, linkable, nested_slot, nested_float) {
+	if !unflatten_node(l, flat, node.first, visited, linkable, nested_slot, nested_float, node.stacked) ||
+	   !unflatten_node(l, flat, node.second, visited, linkable, nested_slot, nested_float, node.stacked) {
+		return false
+	}
+	if node.stacked && (!stack_member(l, Node_Id(node.first)) || !stack_member(l, Node_Id(node.second))) {
 		return false
 	}
 	if linked {
@@ -160,8 +173,22 @@ unflatten_node :: proc(
 		linked   = linked,
 		floating = floating,
 		float    = floating ? float_import(node.float) : {},
+		stacked  = node.stacked,
 	}
 	return true
+}
+
+// Whether `id` may sit inside a stack: a pane, or a stacked split.
+@(private)
+stack_member :: proc(l: ^Layout, id: Node_Id) -> bool {
+	switch node in l.nodes[id] {
+	case Vacant:
+	case Pane:
+		return true
+	case Split:
+		return node.stacked
+	}
+	return false
 }
 
 @(private)

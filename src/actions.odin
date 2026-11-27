@@ -223,6 +223,20 @@ Action :: enum u32 {
 	Arrange_Panes,
 	App_Lua_Types,
 	Settings_Lua_Path,
+	Pane_Tab_Next,
+	Pane_Tab_Previous,
+	Pane_Tab_Move_Left,
+	Pane_Tab_Move_Right,
+	Pane_Tab_1,
+	Pane_Tab_2,
+	Pane_Tab_3,
+	Pane_Tab_4,
+	Pane_Tab_5,
+	Pane_Tab_6,
+	Pane_Tab_7,
+	Pane_Tab_8,
+	Pane_Tab_9,
+	Pane_Add_Tab,
 }
 
 // Everything one command is: its name and title, default shortcuts, what it does when a linked window
@@ -857,6 +871,46 @@ ACTIONS :: [Action]Command_Descriptor {
 	.Settings_Lua_Path = {
 		"settings.lua_path", "Show init.lua path", nil, .Host, {hidden = true, control = .Unnamed},
 	},
+	.Pane_Tab_Next = {
+		"pane.tab_next", "Next tab in pane", {{.Page_Down, {.Control, .Alt}}}, .Local, {},
+	},
+	.Pane_Tab_Previous = {
+		"pane.tab_previous", "Previous tab in pane", {{.Page_Up, {.Control, .Alt}}}, .Local, {},
+	},
+	.Pane_Tab_Move_Left = {
+		"pane.tab_move_left", "Move tab left in pane", {{.Page_Up, {.Control, .Alt, .Shift}}}, .Local, {},
+	},
+	.Pane_Tab_Move_Right = {
+		"pane.tab_move_right", "Move tab right in pane", {{.Page_Down, {.Control, .Alt, .Shift}}}, .Local, {},
+	},
+	.Pane_Tab_1 = {
+		"pane.tab_select_1", "Select tab 1 in pane", nil, .Local, {param = {family = .Tab, index = 0}},
+	},
+	.Pane_Tab_2 = {
+		"pane.tab_select_2", "Select tab 2 in pane", nil, .Local, {param = {family = .Tab, index = 1}},
+	},
+	.Pane_Tab_3 = {
+		"pane.tab_select_3", "Select tab 3 in pane", nil, .Local, {param = {family = .Tab, index = 2}},
+	},
+	.Pane_Tab_4 = {
+		"pane.tab_select_4", "Select tab 4 in pane", nil, .Local, {param = {family = .Tab, index = 3}},
+	},
+	.Pane_Tab_5 = {
+		"pane.tab_select_5", "Select tab 5 in pane", nil, .Local, {param = {family = .Tab, index = 4}},
+	},
+	.Pane_Tab_6 = {
+		"pane.tab_select_6", "Select tab 6 in pane", nil, .Local, {param = {family = .Tab, index = 5}},
+	},
+	.Pane_Tab_7 = {
+		"pane.tab_select_7", "Select tab 7 in pane", nil, .Local, {param = {family = .Tab, index = 6}},
+	},
+	.Pane_Tab_8 = {
+		"pane.tab_select_8", "Select tab 8 in pane", nil, .Local, {param = {family = .Tab, index = 7}},
+	},
+	.Pane_Tab_9 = {
+		"pane.tab_select_9", "Select tab 9 in pane", nil, .Local, {param = {family = .Tab, index = 8}},
+	},
+	.Pane_Add_Tab = {"pane.add_tab", "Add tab to pane", nil, .Local, {}},
 }
 
 // What help says about a command beyond its usage and title: a summary, and the command's own help for
@@ -1719,6 +1773,15 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		tab_show(app, w, tab_shown_step(w.workspace, w.workspace.selected, -1))
 	case .Tab_1, .Tab_2, .Tab_3, .Tab_4, .Tab_5, .Tab_6, .Tab_7, .Tab_8, .Tab_9:
 		if param.index < len(w.workspace.tabs) {tab_show(app, w, param.index)}
+	case .Pane_Tab_Next, .Pane_Tab_Previous:
+		_ = pane_tab_step(app, w, action == .Pane_Tab_Next ? 1 : -1)
+	case .Pane_Tab_Move_Left, .Pane_Tab_Move_Right:
+		_ = pane_tab_move(app, w, action == .Pane_Tab_Move_Right ? 1 : -1)
+	case .Pane_Tab_1, .Pane_Tab_2, .Pane_Tab_3, .Pane_Tab_4, .Pane_Tab_5, .Pane_Tab_6, .Pane_Tab_7, .Pane_Tab_8,
+	     .Pane_Tab_9:
+		_ = pane_tab_select(app, w, param.index)
+	case .Pane_Add_Tab:
+		_ = pane_tab_add_shell(app, w, window_tree(w).focus)
 	case .Last_Tab:
 		if len(w.workspace.tabs) > 0 {tab_show(app, w, len(w.workspace.tabs) - 1)}
 	case .Focus_Previous, .Focus_Next:

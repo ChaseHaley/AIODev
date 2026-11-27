@@ -346,9 +346,12 @@ pane_focus :: proc(app: ^App, w: ^Window, node: layout.Node_Id) {
 		cursor_crossing_forget(w)
 	}
 	filled := layout.fill_floating(tree)
+	// A hidden tab comes to the front of its stack, and shows in place of the tab that showed.
+	revealed := layout.pane_hidden(tree, node)
 	floats_changed := layout.focus_set(tree, node)
 	// A single-pane view shows the pane focus moves to, as a zoomed float shows its focused pane.
-	if filled != layout.fill_floating(tree) || (pane_view_solo(w) && !layout.is_floating(tree, node)) {
+	solo := pane_view_solo(w) && !layout.is_floating(tree, node)
+	if revealed || solo || filled != layout.fill_floating(tree) {
 		window_relayout(app, w)
 	} else if floats_changed || layout.float_zoomed(tree, node) {
 		window_floats_layout(app, w)
