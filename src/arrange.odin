@@ -13,12 +13,20 @@ import "cosmos:host"
 @(private)
 GHOST_DURATION :: 120 * time.Millisecond
 
-// A pane drag is the app's only one, so a press here cancels a pane drag held in any other window.
-pane_drag_press :: proc(app: ^App, w: ^Window, node: layout.Node_Id, x, y: f32) {
+// A pane drag is the app's only one, so a press here cancels a pane drag held in any other window. `offset`
+// is where a header tab holds the pane; `whole` carries every pane of its place.
+pane_drag_press :: proc(
+	app: ^App,
+	w: ^Window,
+	node: layout.Node_Id,
+	x, y: f32,
+	offset: f32 = 0,
+	whole := false,
+) {
 	for i := len(app.windows) - 1; i >= 0; i -= 1 {
 		if i < len(app.windows) && app.windows[i] != w {pane_drag_cancel(app, app.windows[i])}
 	}
-	drag_press(w, x, y, Pane_Grab{selected_tab(w.workspace), node})
+	drag_press(w, x, y, Pane_Grab{selected_tab(w.workspace), node}, Pane_Hold{offset, whole})
 }
 
 // The active pane drag in w, or nil.
@@ -85,7 +93,8 @@ nearest_side :: proc(r: layout.Rect, x, y: f32) -> layout.Direction {
 
 // Where the pane `grab` holds would land on `drop` in w, and whether it fits there: the target's card for a
 // swap, the new tab's place, otherwise the pane's card in a trial of the move the drop would make. A header
-// drag's outline and a keyboard move (pane_steps.odin) both measure their drop here.
+// drag's outline and a keyboard move (pane_steps.odin) both measure their drop here. `whole` moves every pane
+// of the grabbed pane's place.
 @(private)
 pane_drop_preview :: proc(
 	app: ^App,
@@ -93,6 +102,7 @@ pane_drop_preview :: proc(
 	grab: Pane_Grab,
 	w: ^Window,
 	drop: ^Pane_Drop,
+	whole := false,
 ) -> (
 	layout.Rect,
 	Drop_Fit,
@@ -102,17 +112,19 @@ pane_drop_preview :: proc(
 		content, is_pane := layout.pane_content(&grab.source.tree, grab.node)
 		if !is_pane {return {}, .Refused}
 		panes := [?]layout.Pane_Rect{{content = content, rect = window_content_area(app, w)}}
-		drop.reorders_tab = pane_to_tab_reorders(app, w, grab.source, grab.node)
+		drop.reorders_tab = pane_to_tab_reorders(app, w, grab.source, grab.node, whole)
 		if !drop.reorders_tab && !pane_minimum_allows(app, w, panes[:], nil, notify_failure = false) {
 			return {}, .Too_Small
 		}
 		return pane_new_tab_ghost(app, w), .Fits
 	case .Swap:
+		// Whole places trade only as panes do, one for one.
+		if whole {return {}, .Refused}
 		for pane in w.panes {if pane.node == drop.target {return pane.rect, .Fits}}
 		return {}, .Refused
-	case .Beside, .Edge, .Region:
+	case .Beside, .Edge, .Region, .Join, .Reorder:
 	}
-	op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop^)
+	op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop^, whole)
 	if !resolved {return {}, pane_drop_refusal(source_window, grab.source, w, drop^)}
 	result := pane_trial_operation(app, w, op)
 	#partial switch result.error {
@@ -165,7 +177,7 @@ pane_destination_same :: proc(a, b: Pane_Destination) -> bool {
 	case Pane_Drop:
 		y, ok := b.(Pane_Drop)
 		return ok && x.window == y.window && x.tab == y.tab && x.place == y.place && x.target == y.target &&
-			x.direction == y.direction
+			x.direction == y.direction && x.index == y.index
 	case Drop_Workspace_Dropdown, Drop_Tear_Off:
 	}
 	return false
@@ -173,11 +185,13 @@ pane_destination_same :: proc(a, b: Pane_Destination) -> bool {
 
 // Tracks a header drag; returns whether the drag owns the pointer.
 pane_drag_move :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> bool {
+	hold: Pane_Hold
+	if pressed, held := w.drag.(Drag_Pressed); held {hold = pressed.hold}
 	if grab, passed := drag_threshold_passed(w, x, y); passed {
 		pane, is_pane := grab.(Pane_Grab)
 		if !is_pane {return false}
 		visit := Drag_Visit{window = w.id, original_index = w.workspace.selected}
-		_ = drag_activate(w, Pane_Carry{grab = pane, visit = visit}, x, y)
+		_ = drag_activate(w, Pane_Carry{grab = pane, hold = hold, visit = visit}, x, y)
 	}
 	a, carry := pane_drag_state(w)
 	if a == nil {return false}
@@ -229,7 +243,7 @@ pane_drag_outside :: proc(
 ) {
 	next: Pane_Destination
 	if swap {
-	} else if pane_window_source_can_lose(app, carry.source, carry.node) {
+	} else if !carry.whole && pane_window_source_can_lose(app, carry.source, carry.node) {
 		next = Drop_Tear_Off{}
 		_ = tear_off_preview_ensure(app, a, true)
 	} else {
@@ -256,15 +270,22 @@ pane_drag_target_move :: proc(
 	x, y: f32,
 	swap, changed_window: bool,
 ) -> bool {
-	if !window_linked(w) && pane_workspace_drag_move(app, source_window, w, x, y, swap) {return true}
+	// A whole place goes only where its panes can stay together, which a workspace's dropdown is not.
+	if !window_linked(w) && !carry.whole && pane_workspace_drag_move(app, source_window, w, x, y, swap) {
+		return true
+	}
 	tabs := pane_drop_tabs(app, w, x, y, swap)
 	pane_drag_hover(app, source_window, carry, w, tabs.destination, tabs.on_tab, swap,
 		host.clock_now(&app.clock))
-	next := pane_drop_place(app, w, x, y, tabs, carry.source, carry.node, swap)
-	if pane_destination_same(carry.destination, next) && !changed_window {return true}
+	next := pane_drop_place(app, w, x, y, tabs, carry.source, carry.node, swap, whole = carry.whole)
+	if pane_destination_same(carry.destination, next) && !changed_window {
+		// A tab moved along its row follows the pointer.
+		if drop, placed := next.(Pane_Drop); placed && drop.place == .Reorder {w.dirty = true}
+		return true
+	}
 	rect: layout.Rect
 	if drop, placed := &next.(Pane_Drop); placed {
-		rect, drop.fit = pane_drop_preview(app, source_window, carry.grab, w, drop)
+		rect, drop.fit = pane_drop_preview(app, source_window, carry.grab, w, drop, carry.whole)
 	}
 	shown := pane_drag_ghost_shown(a)
 	pane_drag_retarget(app, source_window, a, next)
@@ -323,9 +344,11 @@ pane_drop_tabs :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> Drop_Tab
 }
 
 // Where a pane dropped at x, y lands, before its fit is judged: New tab on that zone, beside the focused
-// pane of the tab under the pointer, along a window edge in its band, or beside the pane under the pointer
-// on its nearest side. `source` and `node` name the pane being moved, which is no target for itself; files
-// dragged in have none. `edges` is false where a window offers no edge dock. Nil lands nowhere.
+// pane of the tab under the pointer, along a window edge in its band, into a place whose header row is
+// under the pointer, or beside the pane under the pointer on its nearest side. `source` and `node` name the
+// pane being moved, `whole` with every pane of its place; it is no target for itself, though a tab sharing
+// its place with others splits that place from its sides. Files dragged in have no source and never join a
+// place. `edges` is false where a window offers no edge dock. Nil lands nowhere.
 @(private, require_results)
 pane_drop_place :: proc(
 	app: ^App,
@@ -336,12 +359,20 @@ pane_drop_place :: proc(
 	node: layout.Node_Id,
 	swap: bool,
 	edges := true,
+	whole := false,
 ) -> Pane_Destination {
 	destination := tabs.destination
 	target, direction := layout.INVALID_NODE, layout.Direction.Left
-	root := false
+	place := Pane_Place.Beside
+	index := 0
 	area := window_content_area(app, w)
-	band := min(24 * w.scale, area.width / 5, area.height / 5)
+	header: Maybe(layout.Pane_Rect)
+	if source != nil && !swap && !tabs.over_rail && tabs.on_tab < 0 {
+		if pane, _, over := pane_header_hit(w, x, y); over {header = pane}
+	}
+	// Over a header the edge band narrows, so the headers along the window's edges take most drops.
+	reach := f32(header != nil ? 8 : 24)
+	band := min(reach * w.scale, area.width / 5, area.height / 5)
 	if destination != nil && tabs.on_tab >= 0 && tabs.on_tab < len(w.workspace.tabs) {
 		if destination != source && !swap {
 			target = destination.tree.focus
@@ -353,6 +384,7 @@ pane_drop_place :: proc(
 	   x < f32(w.width) &&
 	   y >= window_title_height(w) &&
 	   y < f32(w.height) {
+		tree := window_tree(w)
 		if edges &&
 		   !swap &&
 		   !tabs.over_float &&
@@ -360,26 +392,39 @@ pane_drop_place :: proc(
 				   x >= area.x + area.width - band ||
 				   y < area.y + band ||
 				   y >= area.y + area.height - band) {
-			root, direction, target = true, nearest_side(area, x, y), destination.tree.focus
-			if destination == source && node == destination.tree.root {target, root = layout.INVALID_NODE, false}
-		} else if pane, found := layout.hit_test(w.panes[:], x, y);
-		   found && (destination != source || pane.node != node) {
-			target, direction = pane.node, nearest_side(pane.rect, x, y)
+			place, direction, target = .Edge, nearest_side(area, x, y), destination.tree.focus
+			moved := whole ? layout.stack_root(&source.tree, node) : node
+			if destination == source && moved == destination.tree.root {target = layout.INVALID_NODE}
+		} else if row, over := header.?; over {
+			own := destination == source && layout.stack_root(tree, row.node) == layout.stack_root(tree, node)
+			if !own {
+				place, target = .Join, row.node
+				index = pane_header_drop_index(app, w, row, x)
+			} else if !whole && layout.stack_count(tree, node) >= 2 {
+				place, target = .Reorder, layout.stack_successor(tree, node)
+				index = pane_header_drop_index(app, w, row, x, layout.stack_index(tree, node))
+			}
+		} else if pane, found := layout.hit_test(w.panes[:], x, y); found {
+			if destination != source || pane.node != node {
+				target, direction = pane.node, nearest_side(pane.rect, x, y)
+			} else if !whole && source != nil && layout.stack_count(tree, node) >= 2 {
+				target, direction = layout.stack_successor(tree, node), nearest_side(pane.rect, x, y)
+			}
 		}
 	}
 	if swap && destination != source {target = layout.INVALID_NODE}
 	// Each place keeps only the fields it uses, so the same place compares equal wherever the pointer is.
 	switch {
 	case tabs.new_tab:
-		return Pane_Drop{w.id, destination, .New_Tab, layout.INVALID_NODE, .Left, .Fits, false}
+		return Pane_Drop{w.id, destination, .New_Tab, layout.INVALID_NODE, .Left, .Fits, false, 0}
 	case target == layout.INVALID_NODE:
 		return nil
 	case swap:
-		return Pane_Drop{w.id, destination, .Swap, target, .Left, .Fits, false}
-	case root:
-		return Pane_Drop{w.id, destination, .Edge, target, direction, .Fits, false}
+		return Pane_Drop{w.id, destination, .Swap, target, .Left, .Fits, false, 0}
+	case place == .Join || place == .Reorder:
+		return Pane_Drop{w.id, destination, place, target, .Left, .Fits, false, index}
 	}
-	return Pane_Drop{w.id, destination, .Beside, target, direction, .Fits, false}
+	return Pane_Drop{w.id, destination, place, target, direction, .Fits, false, 0}
 }
 
 // Sends the outline's place to `rect`: it eases there and fades in, as every drop kind does, so crossing
@@ -465,7 +510,12 @@ pane_drag_release :: proc(app: ^App, w: ^Window) -> bool {
 		pane_drag_restore(app, w, carry)
 		return true
 	}
-	if pane_drop_commit(app, w, carry.grab, destination_window, drop) {return true}
+	carried, _ := layout.pane_content(&carry.source.tree, carry.node)
+	if pane_drop_commit(app, w, carry.grab, destination_window, drop, carry.whole) {
+		// The tab moved along its row settles into its new slot from where it was let go (D-069).
+		if drop.place == .Reorder {pane_header_tab_settle(app, w, carried, a.pointer.x - carry.offset)}
+		return true
+	}
 	pane_drag_restore(app, w, carry)
 	if drop.place != .New_Tab {
 		pane_drop_refused(app, pane_drop_refusal(w, carry.source, destination_window, drop))
@@ -540,6 +590,10 @@ pane_drag_label :: proc(drop: Pane_Drop, opening := false) -> string {
 		return "Swap panes"
 	case .Edge:
 		return "Dock to workspace edge"
+	case .Join:
+		return "Add as tab"
+	case .Reorder:
+		return "Move tab"
 	case .Beside, .Region:
 	}
 	return opening ? "Open here" : "Move pane here"

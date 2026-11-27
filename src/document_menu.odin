@@ -86,6 +86,7 @@ Link_Placement :: enum u8 {
 	Split_Down,
 	Float,
 	Tab,
+	Tab_Here,
 	Linked_Window,
 }
 
@@ -203,6 +204,7 @@ LINK_PLACEMENTS := [Link_Placement]struct {
 	.Split_Down    = {"Down split", .Split_Down},
 	.Float         = {"Float", .Float_Pane},
 	.Tab           = {"New tab", .Layout_Top},
+	.Tab_Here      = {"Tab here", .Add},
 	.Linked_Window = {"Linked window", .Window_Out},
 }
 
@@ -315,6 +317,7 @@ link_choice_default :: proc(
 		case .Down_Split: return .Split_Down
 		case .Float: return .Float
 		case .Tab: return .Tab
+		case .Tab_Here: return .Tab_Here
 		case .Linked_Window: return .Linked_Window
 		case .Own_Window: return .Default
 		}
@@ -354,6 +357,7 @@ pane_placement_of :: proc(placement: Link_Placement) -> Pane_Placement {
 	case .Split_Down: return .Split_Down
 	case .Float: return .Float
 	case .Tab: return .Tab
+	case .Tab_Here: return .Stack
 	case .Linked_Window: return .Linked_Window
 	}
 	return .Split_Auto
@@ -368,6 +372,7 @@ opener_pane_placement :: proc(placement: settings.Opener_Placement) -> (Pane_Pla
 	case .Down_Split: return .Split_Down, true
 	case .Float: return .Float, true
 	case .Tab: return .Tab, true
+	case .Tab_Here: return .Stack, true
 	case .Linked_Window: return .Linked_Window, true
 	case .Own_Window:
 	}

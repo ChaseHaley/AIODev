@@ -14,16 +14,20 @@ import "cosmos:host"
 
 // A pane operation resolved to the trees that own the panes: `source` holds the pane at `node` and
 // `destination` receives it, the same tab for a move within one tree. A linked destination names the `slot`
-// the pane joins, with `target` resolved into its tab's tree; otherwise `slot` is INVALID.
+// the pane joins, with `target` resolved into its tab's tree; otherwise `slot` is INVALID. A Join or
+// Reorder puts the pane at `index` of its new place's tab order; `whole` moves every pane of its place.
 Pane_Operation :: struct {
 	place:               Pane_Place,
 	source, destination: ^Tab,
 	node, target, slot:  layout.Node_Id,
 	direction:           layout.Direction,
+	index:               int,
+	whole:               bool,
 }
 
 // Carries out `op` on `source` and `destination`, the operation's own trees or copies of them, returning the
-// node that then holds the pane. A new tab is not a tree operation and never resolves to one.
+// node that then holds the pane. A new tab is not a tree operation and never resolves to one, and a linked
+// slot takes no pane into a place's tabs.
 @(require_results)
 pane_operation_apply :: proc(
 	op: Pane_Operation,
@@ -32,6 +36,7 @@ pane_operation_apply :: proc(
 	layout.Node_Id,
 	bool,
 ) {
+	if op.whole {return pane_place_apply(op, source, destination)}
 	edge := op.place == .Edge
 	within := op.source == op.destination
 	linked := op.slot != layout.INVALID_NODE
@@ -43,6 +48,10 @@ pane_operation_apply :: proc(
 	case op.place == .Region:
 		if !within || linked {return layout.INVALID_NODE, false}
 		return layout.dock_pane(source, op.node, op.direction, op.target)
+	case op.place == .Join || op.place == .Reorder:
+		if linked {return layout.INVALID_NODE, false}
+		if within {return layout.stack_join(source, op.node, op.target, op.index)}
+		return layout.transfer_to_stack(source, destination, op.node, op.target, op.index)
 	case linked && within:
 		return layout.slot_take_pane(source, op.node, op.slot, op.target, op.direction, edge)
 	case linked:
@@ -53,6 +62,81 @@ pane_operation_apply :: proc(
 		return layout.move_pane(source, op.node, op.target, op.direction)
 	}
 	return layout.transfer_pane(source, destination, op.node, op.target, op.direction, edge)
+}
+
+// The most panes a place moves together; a larger place moves a pane at a time.
+@(private = "file")
+PANE_PLACE_MOVE_MAX :: 64
+
+// Carries out a whole place's `op` on copies of the trees, which replace them once every pane has moved, so a
+// move that fails part way changes nothing. A whole place never swaps, reorders or enters a linked slot.
+@(private = "file", require_results)
+pane_place_apply :: proc(op: Pane_Operation, source, destination: ^layout.Layout) -> (layout.Node_Id, bool) {
+	if op.place == .Swap || op.place == .Region || op.place == .New_Tab || op.place == .Reorder ||
+	   op.slot != layout.INVALID_NODE {return layout.INVALID_NODE, false}
+	within := source == destination
+	source_copy, err := layout.clone(source, source.nodes.allocator)
+	if err != nil {return layout.INVALID_NODE, false}
+	destination_copy: layout.Layout
+	into := &source_copy
+	if !within {
+		destination_copy, err = layout.clone(destination, destination.nodes.allocator)
+		if err != nil {
+			layout.destroy(&source_copy)
+			return layout.INVALID_NODE, false
+		}
+		into = &destination_copy
+	}
+	shown, moved := pane_place_move(op, &source_copy, into)
+	if !moved {
+		layout.destroy(&source_copy)
+		if !within {layout.destroy(&destination_copy)}
+		return layout.INVALID_NODE, false
+	}
+	layout.destroy(source)
+	source^ = source_copy
+	if !within {
+		layout.destroy(destination)
+		destination^ = destination_copy
+	}
+	return shown, true
+}
+
+// Moves the place holding `op.node`: the pane it shows goes as `op` takes a pane, or each pane joins the
+// target's place in turn, and the others follow it into its new place in their order; it shows there.
+@(private = "file", require_results)
+pane_place_move :: proc(op: Pane_Operation, source, destination: ^layout.Layout) -> (layout.Node_Id, bool) {
+	nodes: [PANE_PLACE_MOVE_MAX]layout.Node_Id
+	contents: [PANE_PLACE_MOVE_MAX]layout.Content
+	count := layout.stack_panes(source, op.node, nodes[:])
+	if count == 0 || count > len(nodes) {return layout.INVALID_NODE, false}
+	for i in 0 ..< count {contents[i], _ = layout.pane_content(source, nodes[i])}
+	shown, _ := layout.pane_content(source, op.node)
+	anchor := shown
+	if op.place == .Join {
+		anchor, _ = layout.pane_content(destination, op.target)
+	} else {
+		single := op
+		single.whole = false
+		if _, moved := pane_operation_apply(single, source, destination); !moved {return layout.INVALID_NODE, false}
+	}
+	within := source == destination
+	for content, i in contents[:count] {
+		if op.place != .Join && content == shown {continue}
+		node := layout.find_content(source, content)
+		target := layout.find_content(destination, anchor)
+		index := op.place == .Join ? op.index + i : i
+		joined: bool
+		if within {
+			_, joined = layout.stack_join(source, node, target, index)
+		} else {
+			_, joined = layout.transfer_to_stack(source, destination, node, target, index)
+		}
+		if !joined {return layout.INVALID_NODE, false}
+	}
+	placed := layout.find_content(destination, shown)
+	_ = layout.stack_show(destination, placed)
+	return placed, true
 }
 
 // Whether a drop from `source_window` into `w` reaches across a linked window, so the panes involved are
@@ -81,6 +165,7 @@ pane_drop_operation :: proc(
 	node: layout.Node_Id,
 	w: ^Window,
 	drop: Pane_Drop,
+	whole := false,
 ) -> (
 	Pane_Operation,
 	bool,
@@ -94,6 +179,8 @@ pane_drop_operation :: proc(
 		target    = drop.target,
 		slot      = layout.INVALID_NODE,
 		direction = drop.direction,
+		index     = drop.index,
+		whole     = whole,
 	}
 	if !pane_drop_crosses_link(source_window, w) {
 		if drop.tab == source || drop.place == .Swap {
@@ -103,7 +190,10 @@ pane_drop_operation :: proc(
 		}
 		return pane_transfer_operation(app, w, source, drop.tab, op)
 	}
-	if drop.place == .Swap || drop.place == .Region {return {}, false}
+	// A place's tabs and a whole place stay out of linked windows: their slots hold single panes.
+	if drop.place == .Swap || drop.place == .Region || drop.place == .Join || drop.place == .Reorder || whole {
+		return {}, false
+	}
 	home, source_linked, allowed := pane_source_leaves(app, source, node)
 	if !allowed {return {}, false}
 	destination_linked := window_linked(w)
@@ -163,7 +253,7 @@ pane_transfer_operation :: proc(
 
 // Carries out a pane drop from `source_window` on `drop` in `w`, as pane_drop_operation resolves it once
 // linked windows have settled: settling can rebuild a tree, so the pane and its target are found again by
-// what they show.
+// what they show. `whole` moves every pane of the grabbed pane's place, which stays out of linked windows.
 @(require_results)
 pane_drop_commit :: proc(
 	app: ^App,
@@ -171,17 +261,19 @@ pane_drop_commit :: proc(
 	grab: Pane_Grab,
 	w: ^Window,
 	drop: Pane_Drop,
+	whole := false,
 ) -> bool {
 	content, is_pane := layout.pane_content(&grab.source.tree, grab.node)
 	if !is_pane {return false}
 	if drop.place == .New_Tab {
-		if !window_linked(source_window) {return pane_to_tab(app, w, grab.source, grab.node)}
+		if !window_linked(source_window) {return pane_to_tab(app, w, grab.source, grab.node, whole)}
+		if whole {return false}
 		if window_linked(w) || !pane_link_reconcile(app, source_window) {return false}
 		home, linked := pane_link_home(app, content)
 		return linked && pane_to_tab(app, w, home.tab, home.node)
 	}
 	if !pane_drop_crosses_link(source_window, w) {
-		op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop)
+		op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop, whole)
 		if !resolved {return false}
 		if op.source == op.destination {return pane_rearrange(app, w, op)}
 		return pane_operation_move(app, w, op)
@@ -192,7 +284,7 @@ pane_drop_commit :: proc(
 	settled := drop
 	if targeted {settled.target = layout.find_content(&drop.tab.tree, target)}
 	node := layout.find_content(&grab.source.tree, content)
-	op, resolved := pane_drop_operation(app, source_window, grab.source, node, w, settled)
+	op, resolved := pane_drop_operation(app, source_window, grab.source, node, w, settled, whole)
 	return resolved && pane_operation_move(app, w, op)
 }
 
@@ -367,16 +459,25 @@ pane_content_can_join :: proc(content: layout.Content, destination: ^Workspace, 
 	return !workspace_content_outside_tab(destination, content, source)
 }
 
-// Dropping a tab's root on New Tab in its own workspace moves that tab to the end.
-pane_to_tab_reorders :: proc(app: ^App, w: ^Window, source: ^Tab, node: layout.Node_Id) -> bool {
-	return node == source.tree.root && pane_source_workspace(app, source) == w.workspace
+// Dropping a tab's root on New Tab in its own workspace moves that tab to the end; so does dropping a whole
+// place that is all its tab holds.
+pane_to_tab_reorders :: proc(
+	app: ^App,
+	w: ^Window,
+	source: ^Tab,
+	node: layout.Node_Id,
+	whole := false,
+) -> bool {
+	moved := whole ? layout.stack_root(&source.tree, node) : node
+	return moved == source.tree.root && pane_source_workspace(app, source) == w.workspace
 }
 
+// Moves the pane at `node` of `source`, or with `whole` every pane of its place, to a new tab of w.
 @(require_results)
-pane_to_tab :: proc(app: ^App, w: ^Window, source: ^Tab, node: layout.Node_Id) -> bool {
+pane_to_tab :: proc(app: ^App, w: ^Window, source: ^Tab, node: layout.Node_Id, whole := false) -> bool {
 	source_workspace := pane_source_workspace(app, source)
 	if source_workspace == nil || int(node) >= len(source.tree.nodes) {return false}
-	if pane_to_tab_reorders(app, w, source, node) {
+	if pane_to_tab_reorders(app, w, source, node, whole) {
 		for tab, index in w.workspace.tabs {
 			if tab != source {continue}
 			tab_move(app, w, index, len(w.workspace.tabs) - 1)
@@ -397,7 +498,7 @@ pane_to_tab :: proc(app: ^App, w: ^Window, source: ^Tab, node: layout.Node_Id) -
 		return false
 	}
 	move := pane_move_begin(app, w, source, node)
-	tree, separated := layout.separate_pane(&source.tree, node)
+	tree, separated := pane_separate(&source.tree, node, whole)
 	if !separated {
 		pane_move_enter(app, move)
 		tab_record_free(tab)
@@ -408,6 +509,39 @@ pane_to_tab :: proc(app: ^App, w: ^Window, source: ^Tab, node: layout.Node_Id) -
 	tab_record_commit(app, w.workspace, tab)
 	pane_move_finish(app, move, tab)
 	return true
+}
+
+// Takes the pane at `node` out of `source` into a tree of its own, or with `whole` its place's panes in
+// their order, showing the same pane. A place that cannot all move leaves `source` as it was.
+@(private = "file", require_results)
+pane_separate :: proc(source: ^layout.Layout, node: layout.Node_Id, whole: bool) -> (layout.Layout, bool) {
+	if !whole {return layout.separate_pane(source, node)}
+	nodes: [PANE_PLACE_MOVE_MAX]layout.Node_Id
+	contents: [PANE_PLACE_MOVE_MAX]layout.Content
+	count := layout.stack_panes(source, node, nodes[:])
+	if count == 0 || count > len(nodes) {return {}, false}
+	for i in 0 ..< count {contents[i], _ = layout.pane_content(source, nodes[i])}
+	shown, _ := layout.pane_content(source, node)
+	remaining, err := layout.clone(source, source.nodes.allocator)
+	if err != nil {return {}, false}
+	tree, separated := layout.separate_pane(&remaining, node)
+	if !separated {
+		layout.destroy(&remaining)
+		return {}, false
+	}
+	for content, i in contents[:count] {
+		if content == shown {continue}
+		member, target := layout.find_content(&remaining, content), layout.find_content(&tree, shown)
+		if _, joined := layout.transfer_to_stack(&remaining, &tree, member, target, i); !joined {
+			layout.destroy(&remaining)
+			layout.destroy(&tree)
+			return {}, false
+		}
+	}
+	_ = layout.stack_show(&tree, layout.find_content(&tree, shown))
+	layout.destroy(source)
+	source^ = remaining
+	return tree, true
 }
 
 pane_keep_open :: proc(app: ^App, w: ^Window) {

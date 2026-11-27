@@ -128,6 +128,19 @@ a_split_beside_a_stacked_pane_goes_beside_the_whole_stack :: proc(t: ^testing.T)
 }
 
 @(test)
+a_split_beside_a_stack_in_its_own_window_stays_in_that_window :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	_, b, c := tree_with_stack(t, &l)
+	slot := layout.stack_root(&l, b)
+	testing.expect(t, layout.set_linked(&l, slot, true))
+	below, err := layout.split_direction(&l, c, .Down, 0.5, terminal(4))
+	testing.expect_value(t, err, nil)
+	testing.expect(t, layout.link_root(&l, below) != layout.INVALID_NODE)
+	testing.expect_value(t, layout.link_root(&l, below), layout.link_root(&l, c))
+}
+
+@(test)
 joining_moves_a_pane_into_a_stack_at_its_place :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)

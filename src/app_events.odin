@@ -184,7 +184,8 @@ app_events_settle :: proc(app: ^App) {
 }
 
 // Reports layout.changed when a listed workspace's arrangement differs from the last tick's: the
-// workspaces, their tabs in order, and each tree's splits, ratios, floats and zoom. Focus, names and
+// workspaces, their tabs in order, and each tree's splits, ratios, floats, stacks and zoom, and schedules
+// the layout save, so a change no input event led to (a command, a script) is kept too. Focus, names and
 // grid sizes have events of their own. The digest is taken every tick, without allocating, because the
 // revision advances whether or not anyone listens; changes within one tick make one revision.
 app_events_layout_track :: proc(app: ^App) {
@@ -201,6 +202,7 @@ app_events_layout_track :: proc(app: ^App) {
 	if digest == app.events_layout {return}
 	app.events_layout = digest
 	events.layout_changed(&app.events)
+	layout_state_touch(app)
 }
 
 @(private, require_results)
@@ -217,13 +219,13 @@ app_events_tree_digest :: proc(digest: u64, tree: ^layout.Layout) -> u64 {
 			d = app_events_mix(d, 1)
 			d = app_events_mix(d, u64(n.content.kind) << 32 | u64(n.content.id))
 			d = app_events_mix(d, n.order)
-			d = app_events_mix(d, app_events_flags(n.linked, n.floating))
+			d = app_events_mix(d, app_events_flags(n.linked, n.floating) | u64(n.hidden) << 2)
 			d = app_events_float_digest(d, n.float)
 		case layout.Split:
 			d = app_events_mix(d, 2)
 			d = app_events_mix(d, u64(n.axis) << 32 | u64(transmute(u32)n.ratio))
 			d = app_events_mix(d, u64(n.first) << 32 | u64(n.second))
-			d = app_events_mix(d, app_events_flags(n.linked, n.floating))
+			d = app_events_mix(d, app_events_flags(n.linked, n.floating) | u64(n.stacked) << 2)
 			d = app_events_float_digest(d, n.float)
 		}
 	}

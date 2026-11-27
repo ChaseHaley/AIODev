@@ -212,7 +212,7 @@ editing_an_opener_field_writes_its_key :: proc(t: ^testing.T) {
 		field:          settings.Opener_Field,
 		value, message: string,
 	} {
-		{.Placement, "left", "Expected auto, right, down, float, tab, linked or window."},
+		{.Placement, "left", "Expected auto, right, down, float, tab, tab-here, linked or window."},
 		{.Offers, "both", "Choose files, folders or both."},
 		{.Offers, "none", "Choose files, folders or both."},
 		{.Name, "  ", "A link program needs a name."},

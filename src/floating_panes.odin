@@ -455,13 +455,14 @@ floating_new :: proc(app: ^App, w: ^Window) {
 }
 
 // Float or Dock Pane: lifts the focused tiled pane above the others, or docks a floating one back where
-// it came from.
+// it came from. A tab of a stack leaves the stack first and floats alone.
 floating_toggle :: proc(app: ^App, w: ^Window) {
 	tree := window_tree(w)
 	node := tree.focus
 	if layout.is_floating(tree, node) {
 		if !layout.set_floating(tree, node, false) {return}
-	} else if !layout.set_floating(tree, node, true, floating_bounds_new(w, tree)) {
+	} else if lifted := pane_tab_take_out(app, w, tree, node);
+	   !layout.set_floating(tree, lifted, true, floating_bounds_new(w, tree)) {
 		notify(app, .Info, "The tab keeps one tiled pane; split it before floating this one.")
 		return
 	}

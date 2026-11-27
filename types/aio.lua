@@ -63,6 +63,7 @@ aio = {}
 ---@overload fun(name: "mode.enter", fields: aio.fields.mode.enter): aio.Reply?, string?, integer?
 ---@overload fun(name: "mode.exit", fields?: aio.fields.mode.exit): aio.Reply?, string?, integer?
 ---@overload fun(name: "mode.exit_all", fields?: aio.fields.mode.exit_all): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.add_tab", fields?: aio.fields.pane.add_tab): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.agent_changes", fields?: aio.fields.pane.agent_changes): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.arrange", fields?: aio.fields.pane.arrange): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.balance", fields?: aio.fields.pane.balance): aio.Reply?, string?, integer?
@@ -138,6 +139,10 @@ aio = {}
 ---@overload fun(name: "pane.split_left", fields?: aio.fields.pane.split_left): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.split_right", fields?: aio.fields.pane.split_right): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.split_up", fields?: aio.fields.pane.split_up): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.stack_down", fields?: aio.fields.pane.stack_down): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.stack_left", fields?: aio.fields.pane.stack_left): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.stack_right", fields?: aio.fields.pane.stack_right): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.stack_up", fields?: aio.fields.pane.stack_up): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.status", fields?: aio.fields.pane.status): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.swap_down", fields?: aio.fields.pane.swap_down): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.swap_left", fields?: aio.fields.pane.swap_left): aio.Reply?, string?, integer?
@@ -146,6 +151,19 @@ aio = {}
 ---@overload fun(name: "pane.swap_right", fields?: aio.fields.pane.swap_right): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.swap_to_neovim", fields?: aio.fields.pane.swap_to_neovim): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.swap_up", fields?: aio.fields.pane.swap_up): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_move_left", fields?: aio.fields.pane.tab_move_left): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_move_right", fields?: aio.fields.pane.tab_move_right): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_next", fields?: aio.fields.pane.tab_next): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_previous", fields?: aio.fields.pane.tab_previous): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_1", fields?: aio.fields.pane.tab_select_1): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_2", fields?: aio.fields.pane.tab_select_2): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_3", fields?: aio.fields.pane.tab_select_3): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_4", fields?: aio.fields.pane.tab_select_4): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_5", fields?: aio.fields.pane.tab_select_5): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_6", fields?: aio.fields.pane.tab_select_6): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_7", fields?: aio.fields.pane.tab_select_7): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_8", fields?: aio.fields.pane.tab_select_8): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.tab_select_9", fields?: aio.fields.pane.tab_select_9): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_neovim_markdown", fields?: aio.fields.pane.toggle_neovim_markdown): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_web_navigator", fields?: aio.fields.pane.toggle_web_navigator): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.zoom", fields?: aio.fields.pane.zoom): aio.Reply?, string?, integer?
@@ -288,9 +306,11 @@ function aio.view() end
 ---@field root? aio.ViewNode The tiled tree; nil when every pane floats or the tab shows none.
 ---@field floats aio.ViewFloat[]
 
----A leaf holds pane; a split holds split, ratio, first and second.
+---A leaf holds pane; a split holds split, ratio, first and second. Panes sharing one place as tabs are one
+---leaf whose tabs lists them in tab order and whose pane is the one shown (nil when it is not a terminal).
 ---@class aio.ViewNode
 ---@field pane? integer
+---@field tabs? integer[]
 ---@field split? "right"|"down"
 ---@field ratio? number The first child's share.
 ---@field first? aio.ViewNode
@@ -744,6 +764,7 @@ aio.pane_id = 0
 ---@field workspace_name? string
 ---@field tab integer
 ---@field focused boolean
+---@field hidden boolean
 ---@field status string
 ---@field exit_code integer
 ---@field directory? string
@@ -837,6 +858,7 @@ aio.pane_id = 0
 
 ---@class aio.ViewNodeReport
 ---@field pane integer
+---@field tabs? integer[]
 ---@field split? string
 ---@field ratio number
 ---@field first integer
@@ -1455,6 +1477,19 @@ function aio.float.set_bounds(fields) end
 
 ---The pane.* commands.
 aio.pane = {}
+
+---The fields of pane.add_tab.
+---@class aio.fields.pane.add_tab
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Add tab to pane
+---
+---Opens a shell as a new tab in the focused pane's place, after the tab it shows, in the directory a split would start in.
+---@param fields? aio.fields.pane.add_tab
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.add_tab(fields) end
 
 ---The fields of pane.agent_changes.
 ---@class aio.fields.pane.agent_changes
@@ -2362,6 +2397,58 @@ function aio.pane.split_right(fields) end
 ---@return integer? status
 function aio.pane.split_up(fields) end
 
+---The fields of pane.stack_down.
+---@class aio.fields.pane.stack_down
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Add pane as a tab below
+---
+---Moves the focused pane into the place Focus finds that way in this window, as its last tab, and keeps focus on it.
+---@param fields? aio.fields.pane.stack_down
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.stack_down(fields) end
+
+---The fields of pane.stack_left.
+---@class aio.fields.pane.stack_left
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Add pane as a tab to the left
+---
+---Moves the focused pane into the place Focus finds that way in this window, as its last tab, and keeps focus on it.
+---@param fields? aio.fields.pane.stack_left
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.stack_left(fields) end
+
+---The fields of pane.stack_right.
+---@class aio.fields.pane.stack_right
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Add pane as a tab to the right
+---
+---Moves the focused pane into the place Focus finds that way in this window, as its last tab, and keeps focus on it.
+---@param fields? aio.fields.pane.stack_right
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.stack_right(fields) end
+
+---The fields of pane.stack_up.
+---@class aio.fields.pane.stack_up
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Add pane as a tab above
+---
+---Moves the focused pane into the place Focus finds that way in this window, as its last tab, and keeps focus on it.
+---@param fields? aio.fields.pane.stack_up
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.stack_up(fields) end
+
 ---The fields of pane.status.
 ---@class aio.fields.pane.status
 
@@ -2452,6 +2539,175 @@ function aio.pane.swap_to_neovim(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.pane.swap_up(fields) end
+
+---The fields of pane.tab_move_left.
+---@class aio.fields.pane.tab_move_left
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Move tab left in pane
+---
+---Moves the focused pane's tab one place toward the start of its place's tabs.
+---@param fields? aio.fields.pane.tab_move_left
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_move_left(fields) end
+
+---The fields of pane.tab_move_right.
+---@class aio.fields.pane.tab_move_right
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Move tab right in pane
+---
+---Moves the focused pane's tab one place toward the end of its place's tabs.
+---@param fields? aio.fields.pane.tab_move_right
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_move_right(fields) end
+
+---The fields of pane.tab_next.
+---@class aio.fields.pane.tab_next
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Next tab in pane
+---
+---Shows the next pane sharing the focused pane's place as a tab, wrapping to the first; a pane alone stays.
+---@param fields? aio.fields.pane.tab_next
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_next(fields) end
+
+---The fields of pane.tab_previous.
+---@class aio.fields.pane.tab_previous
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Previous tab in pane
+---
+---Shows the previous pane sharing the focused pane's place as a tab, wrapping to the last; a pane alone stays.
+---@param fields? aio.fields.pane.tab_previous
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_previous(fields) end
+
+---The fields of pane.tab_select_1.
+---@class aio.fields.pane.tab_select_1
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 1 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_1
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_1(fields) end
+
+---The fields of pane.tab_select_2.
+---@class aio.fields.pane.tab_select_2
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 2 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_2
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_2(fields) end
+
+---The fields of pane.tab_select_3.
+---@class aio.fields.pane.tab_select_3
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 3 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_3
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_3(fields) end
+
+---The fields of pane.tab_select_4.
+---@class aio.fields.pane.tab_select_4
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 4 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_4
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_4(fields) end
+
+---The fields of pane.tab_select_5.
+---@class aio.fields.pane.tab_select_5
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 5 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_5
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_5(fields) end
+
+---The fields of pane.tab_select_6.
+---@class aio.fields.pane.tab_select_6
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 6 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_6
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_6(fields) end
+
+---The fields of pane.tab_select_7.
+---@class aio.fields.pane.tab_select_7
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 7 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_7
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_7(fields) end
+
+---The fields of pane.tab_select_8.
+---@class aio.fields.pane.tab_select_8
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 8 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_8
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_8(fields) end
+
+---The fields of pane.tab_select_9.
+---@class aio.fields.pane.tab_select_9
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Select tab 9 in pane
+---
+---Shows the tab at that position, from 1, among the panes sharing the focused pane's place.
+---@param fields? aio.fields.pane.tab_select_9
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.tab_select_9(fields) end
 
 ---The fields of pane.toggle_neovim_markdown.
 ---@class aio.fields.pane.toggle_neovim_markdown

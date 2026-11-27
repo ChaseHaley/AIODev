@@ -111,8 +111,9 @@ view_tab_report :: proc(tab: ^Tab, index: int, selected: bool, w: ^Window) -> cl
 }
 
 // A floating root is reported separately, while its old slot contributes nothing to the tiled tree.
-// Nonterminal panes have a different id domain, so only terminal leaves enter this report. Returns the
-// node's 1-based position in nodes, or 0 when nothing under it is reported.
+// Nonterminal panes have a different id domain, so only terminal leaves enter this report. A stack of panes
+// sharing one place is one leaf listing its panes as tabs, the one it shows as pane. Returns the node's
+// 1-based position in nodes, or 0 when nothing under it is reported.
 @(private = "file")
 view_node_report :: proc(
 	tree: ^layout.Layout,
@@ -131,6 +132,10 @@ view_node_report :: proc(
 		report.pane = node.content.id
 	case layout.Split:
 		if node.floating && !include_float {return 0}
+		if node.stacked {
+			if !view_stack_report(tree, id, &report) {return 0}
+			break
+		}
 		first := view_node_report(tree, node.first, false, nodes, used)
 		second := view_node_report(tree, node.second, false, nodes, used)
 		if first == 0 {return second}
@@ -141,4 +146,24 @@ view_node_report :: proc(
 	nodes[used^] = report
 	used^ += 1
 	return used^
+}
+
+// Fills a stack's leaf: its terminal panes in tab order and the one it shows; false when it has none.
+@(private = "file")
+view_stack_report :: proc(
+	tree: ^layout.Layout,
+	root: layout.Node_Id,
+	report: ^cli_protocol.View_Node_Report,
+) -> bool {
+	panes := make([]layout.Node_Id, layout.stack_count(tree, root), context.temp_allocator)
+	layout.stack_panes(tree, root, panes)
+	tabs := make([dynamic]u32, 0, len(panes), context.temp_allocator)
+	for pane in panes {
+		content, _ := layout.pane_content(tree, pane)
+		if content.kind != .Terminal {continue}
+		append(&tabs, content.id)
+		if !layout.pane_hidden(tree, pane) {report.pane = content.id}
+	}
+	report.tabs = tabs[:]
+	return len(tabs) > 0
 }

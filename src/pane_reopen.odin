@@ -22,20 +22,25 @@ Closed_Item :: struct {
 Closed_Record :: struct {
 	// The tab's position, and the whole tab or, for a pane, a tab holding just it to bring back when
 	// its own tab is gone.
-	index:  int,
-	tab:    Saved_Tab,
+	index:       int,
+	tab:         Saved_Tab,
 	// For a pane: the panes it was split from, and how it sat against them.
-	beside: []layout.Content,
+	beside:      []layout.Content,
 	// The lasting keys of the terminals among `beside`, empty for other panes, so they are found
 	// again after they too were closed and reopened as new sessions.
-	keys:   []string `json:"keys,omitempty"`,
-	axis:   layout.Axis,
-	before: bool,
-	share:  f32,
+	keys:        []string `json:"keys,omitempty"`,
+	axis:        layout.Axis,
+	before:      bool,
+	share:       f32,
 	// It was in a linked window, so it returns there when its neighbours still are.
-	linked: bool,
+	linked:      bool,
 	// It floated above its tab, so it returns floating at the same place.
-	float:  []Saved_Float `json:"float,omitempty"`,
+	float:       []Saved_Float `json:"float,omitempty"`,
+	// It shared its place with other panes as tabs: those panes in tab order, their keys as for `beside`,
+	// and its own place in the tab order, so it returns there while any of them still is.
+	stack:       []layout.Content `json:"stack,omitempty"`,
+	stack_keys:  []string `json:"stack_keys,omitempty"`,
+	stack_index: int `json:"stack_index,omitempty"`,
 }
 
 closed_destroy :: proc(app: ^App) {
@@ -75,38 +80,69 @@ closed_record_tab :: proc(app: ^App, workspace: ^Workspace, index: int) {
 	closed_push(app, {workspace = workspace.id, tab = tab.id}, {index = index, tab = saved})
 }
 
-// Remembers a pane before it closes; a tab's only pane is remembered as the tab.
+// Remembers a pane before it closes; a tab's only pane is remembered as the tab. A pane sharing its place
+// with other tabs is placed against the panes beside the whole stack.
 closed_record_pane :: proc(app: ^App, workspace: ^Workspace, tab_index: int, node: layout.Node_Id) {
 	if tab_index < 0 || tab_index >= len(workspace.tabs) {return}
 	tab := workspace.tabs[tab_index]
 	content, is_pane := layout.pane_content(&tab.tree, node)
 	if !is_pane || !closed_remembers(app, content) {return}
-	sibling, axis, before, share, split := layout.placement(&tab.tree, node)
-	if !split {
+	count := layout.stack_count(&tab.tree, node)
+	sibling, axis, before, share, split := layout.placement(&tab.tree, layout.stack_root(&tab.tree, node))
+	if !split && count < 2 {
 		closed_record_tab(app, workspace, tab_index)
 		return
 	}
+	if !split {share = 0.5}
 	beside := make([dynamic]layout.Content, context.temp_allocator)
-	layout.contents(&tab.tree, sibling, &beside)
-	keys := make([]string, len(beside), context.temp_allocator)
-	for neighbour, i in beside {
-		if !pane_owns_session(neighbour.kind) {continue}
-		if entry := session_find(app, neighbour.id); entry != nil {keys[i] = entry.key}
+	if split {layout.contents(&tab.tree, sibling, &beside)}
+	stack := make([dynamic]layout.Content, 0, count, context.temp_allocator)
+	for i in 0 ..< count {
+		mate := layout.stack_pane_at(&tab.tree, node, i)
+		if mate == node {continue}
+		if mate_content, mate_is_pane := layout.pane_content(&tab.tree, mate); mate_is_pane {
+			append(&stack, mate_content)
+		}
 	}
 	nodes := []Saved_Node{layout_pane_encode(app, content, pane_processes(app))}
 	floating, is_floating := layout.float_of(&tab.tree, node)
 	record := Closed_Record {
-		index  = tab_index,
-		tab    = {name = tab.name, nodes = nodes},
-		beside = beside[:],
-		keys   = keys,
-		axis   = axis,
-		before = before,
-		share  = share,
-		linked = layout.link_root(&tab.tree, node) != layout.INVALID_NODE,
-		float  = layout_float_encode(is_floating, floating),
+		index       = tab_index,
+		tab         = {name = tab.name, nodes = nodes},
+		beside      = beside[:],
+		keys        = closed_keys(app, beside[:]),
+		axis        = axis,
+		before      = before,
+		share       = share,
+		linked      = layout.link_root(&tab.tree, node) != layout.INVALID_NODE,
+		float       = layout_float_encode(is_floating, floating),
+		stack       = stack[:],
+		stack_keys  = closed_keys(app, stack[:]),
+		stack_index = layout.stack_index(&tab.tree, node),
 	}
 	closed_push(app, {workspace = workspace.id, tab = tab.id, pane = true}, record)
+}
+
+// The lasting keys of the terminals among `contents`, empty for other panes, in temporary memory.
+@(private)
+closed_keys :: proc(app: ^App, contents: []layout.Content) -> []string {
+	keys := make([]string, len(contents), context.temp_allocator)
+	for content, i in contents {
+		if !pane_owns_session(content.kind) {continue}
+		if entry := session_find(app, content.id); entry != nil {keys[i] = entry.key}
+	}
+	return keys
+}
+
+// Points recorded panes that were closed and reopened since at their new sessions, found by key.
+@(private)
+closed_find_again :: proc(app: ^App, contents: []layout.Content, keys: []string) {
+	for key, i in keys {
+		if key == "" || i >= len(contents) {continue}
+		for &entry in app.sessions {
+			if entry.key == key {contents[i].id = entry.id; break}
+		}
+	}
 }
 
 @(private)
@@ -180,22 +216,18 @@ closed_reopen_tab :: proc(app: ^App, w: ^Window, item: Closed_Item, record: ^Clo
 	tab_show(app, w, to)
 }
 
-// Returns the pane beside the panes it was split from when they are still together; otherwise
-// beside one of them, or beside the focused pane.
+// Returns the pane to the stack it was a tab of while any of that stack's panes is left; otherwise beside
+// the panes it was split from when they are still together, beside one of them, or beside the focused pane.
 @(private)
 closed_reopen_pane :: proc(app: ^App, w: ^Window, tab_index: int, record: ^Closed_Record) {
 	tab := w.workspace.tabs[tab_index]
+	if closed_reopen_stack(app, w, tab_index, record) {return}
 	if len(record.float) == 1 {
 		closed_reopen_floating(app, w, tab_index, record)
 		return
 	}
 	// Neighbours that were closed and reopened since are new sessions under the same keys.
-	for key, i in record.keys {
-		if key == "" || i >= len(record.beside) {continue}
-		for &entry in app.sessions {
-			if entry.key == key {record.beside[i].id = entry.id; break}
-		}
-	}
+	closed_find_again(app, record.beside, record.keys)
 	target := layout.find_group(&tab.tree, record.beside)
 	for content in record.beside {
 		if target != layout.INVALID_NODE {break}
@@ -213,6 +245,36 @@ closed_reopen_pane :: proc(app: ^App, w: ^Window, tab_index: int, record: ^Close
 	pane_focus(app, w, added)
 	tab_update_title(app, tab)
 	window_relayout(app, w)
+}
+
+// Puts the pane back as a tab of its stack, at its place in the tab order, and shows it; in a linked slot,
+// its window shows it. False when none of the stack's panes is left.
+@(private)
+closed_reopen_stack :: proc(app: ^App, w: ^Window, tab_index: int, record: ^Closed_Record) -> bool {
+	closed_find_again(app, record.stack, record.stack_keys)
+	tree := &w.workspace.tabs[tab_index].tree
+	mate: layout.Content
+	found := false
+	for content in record.stack {
+		if layout.find_content(tree, content) != layout.INVALID_NODE {mate, found = content, true; break}
+	}
+	if !found {return false}
+	linked := pane_link_window_of(app, mate)
+	// The window's own arrangement is stored first, which may rebuild the slot.
+	if linked != nil && !pane_link_reconcile(app, linked) {return true}
+	added, placed := closed_pane_restore(app, tree, Closed_Tab{layout.find_content(tree, mate)}, record)
+	if !placed {return true}
+	if w.workspace.selected != tab_index {tab_select(app, w, tab_index)}
+	if linked != nil {
+		content, _ := layout.pane_content(tree, added)
+		pane_link_joined(app, linked, content, focus = true)
+		pane_link_activate(linked)
+		return true
+	}
+	pane_focus(app, w, added)
+	tab_update_title(app, w.workspace.tabs[tab_index])
+	window_relayout(app, w)
+	return true
 }
 
 @(private)
@@ -275,11 +337,18 @@ closed_fits :: proc(
 	return pane_trial_evaluate(app, w, tree, &trial, added, true).error == .None
 }
 
-// Where a reopened pane goes in its tree: beside a tiled pane, or floating within its saved bounds.
+// Where a reopened pane goes in its tree: beside a tiled pane, floating within its saved bounds, or as a
+// tab of a pane's stack.
 @(private)
 Closed_Place :: union {
 	layout.Node_Id,
 	layout.Rect,
+	Closed_Tab,
+}
+
+@(private)
+Closed_Tab :: struct {
+	target: layout.Node_Id,
 }
 
 // Opens the closed pane's session and places it, closing the session again when it cannot be placed.
@@ -343,6 +412,9 @@ closed_place :: proc(
 		return node, err == nil
 	case layout.Rect:
 		node, err := layout.float_new(tree, content, at)
+		return node, err == nil
+	case Closed_Tab:
+		node, err := layout.stack_insert(tree, at.target, record.stack_index, content)
 		return node, err == nil
 	}
 	return layout.INVALID_NODE, false

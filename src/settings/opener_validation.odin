@@ -54,6 +54,7 @@ OPENER_PLACEMENT_NAME :: [Opener_Placement]string {
 	.Down_Split    = "down",
 	.Float         = "float",
 	.Tab           = "tab",
+	.Tab_Here      = "tab-here",
 	.Linked_Window = "linked",
 	.Own_Window    = "window",
 }
@@ -63,6 +64,7 @@ OPENER_PLACEMENT_LABEL :: [Opener_Placement]string {
 	.Down_Split    = "Down split",
 	.Float         = "Float",
 	.Tab           = "New tab",
+	.Tab_Here      = "Tab here",
 	.Linked_Window = "Linked window",
 	.Own_Window    = "Own window",
 }
@@ -162,9 +164,9 @@ opener_problem_text :: proc(issue: Opener_Problem, ctx: Opener_Validation_Contex
 		if !file {return "Choose files, folders or both."}
 		return fmt.tprintf("invalid offers \"%s\", expected files, folders or \"files, folders\"", value)
 	case .Invalid_Placement:
-		if !file {return "Expected auto, right, down, float, tab, linked or window."}
+		if !file {return "Expected auto, right, down, float, tab, tab-here, linked or window."}
 		return fmt.tprintf(
-			"invalid placement \"%s\", expected auto, right, down, float, tab, linked or window",
+			"invalid placement \"%s\", expected auto, right, down, float, tab, tab-here, linked or window",
 			value,
 		)
 	}

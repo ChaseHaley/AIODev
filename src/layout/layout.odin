@@ -400,7 +400,8 @@ node_wrap :: proc(
 	frame: Float
 	floating, was_floating := node_float(l, anchor)
 	if was_floating {frame = floating^; node_set_float(l, anchor, false)}
-	linked := (join_slot || stacked) && node_linked(l, anchor)
+	// A pane placed beside a pane of a slot's stack stays in the slot, as one beside a pane inside it does.
+	linked := (join_slot || stacked || anchor != node) && node_linked(l, anchor)
 	if linked {node_set_linked(l, anchor, false)}
 	added_pane := pane
 	added_pane.hidden = false

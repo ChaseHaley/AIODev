@@ -157,6 +157,8 @@ Pane_Report :: struct {
 	tab:            int,
 	// Whether a window shows this pane focused and that window has keyboard focus.
 	focused:        bool,
+	// Whether another pane sharing its place as a tab is shown instead.
+	hidden:         bool,
 	// A PANE_STATUS_WORDS word.
 	status:         string,
 	exit_code:      u32,
@@ -165,8 +167,8 @@ Pane_Report :: struct {
 	pid:            Maybe(u32) `json:"pid,omitempty"`,
 	// What the tab strip calls the pane's tab.
 	tab_name:       string `json:"tab_name,omitempty"`,
-	// Where the tab's split arrangement puts the pane; absent while no window shows its workspace or
-	// the pane is in a linked window.
+	// Where the tab's split arrangement puts the pane; absent while no window shows its workspace, the
+	// pane is in a linked window or it is hidden behind another tab.
 	rect:           Maybe(Rect) `json:"rect,omitempty"`,
 	// The terminal's size in cells; absent once the pane has closed.
 	grid:           Maybe(Grid) `json:"grid,omitempty"`,
@@ -265,9 +267,12 @@ View_Tab_Report :: struct {
 	floats:       []View_Float_Report,
 }
 
-// Exactly one of pane or split is set. Omitted branches collapse into their surviving child.
+// A leaf sets pane, a split sets split; omitted branches collapse into their surviving child. Panes sharing
+// one place as tabs make one leaf: tabs lists them in tab order and pane is the one shown, 0 when the place
+// shows a pane of another kind.
 View_Node_Report :: struct {
 	pane:   u32 `json:"pane,omitempty"`,
+	tabs:   []u32 `json:"tabs,omitempty"`,
 	// right or down; ratio is the first child's share.
 	split:  string `json:"split,omitempty"`,
 	ratio:  f32 `json:"ratio,omitempty"`,

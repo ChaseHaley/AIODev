@@ -62,6 +62,10 @@ pane_content_menu_choose :: proc(
 		pane_content_menu_split(app, w, split, kind, value)
 		return
 	}
+	if add, adds := mode.(Profile_Menu_Add_Tab); adds {
+		pane_content_menu_add_tab(app, w, add, kind, value)
+		return
+	}
 	if !pane_minimum_single(app, w) {return}
 	content, made := pane_content_make(app, kind, value)
 	if !made {return}
@@ -72,6 +76,23 @@ pane_content_menu_choose :: proc(
 	}
 	layout_state_touch(app)
 	rail_overlay_dismiss(app, w)
+}
+
+// Opens the chosen content as a new tab of the place showing the menu's pane, after the tab it shows.
+@(private)
+pane_content_menu_add_tab :: proc(
+	app: ^App, w: ^Window, add: Profile_Menu_Add_Tab, kind: layout.Content_Kind, value: string,
+) {
+	node := pane_content_menu_node(w, add.pane)
+	if node == layout.INVALID_NODE {return}
+	content, made := pane_content_make(app, kind, value)
+	if !made {return}
+	if pane_tab_attach(app, w, w.workspace, w.workspace.selected, node, content, true) {
+		layout_state_touch(app)
+		return
+	}
+	pane_content_discard(app, content)
+	notify(app, .Error, "Could not add a tab.")
 }
 
 @(private)

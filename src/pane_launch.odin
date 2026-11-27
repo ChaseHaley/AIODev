@@ -67,10 +67,13 @@ Pane_Placement :: enum u8 {
 	Tab,
 	// A split that moves straight into a linked window of its own.
 	Linked_Window,
+	// A tab in the pane's own place, after the one it shows, which it shows in front (D-110).
+	Stack,
 }
 
-// The window that places beside the pane at `node` of w, and the pane there to place beside. A split stays
-// in w, linked or not; anything else belongs to the window showing the tab, beside its focused pane.
+// The window that places beside the pane at `node` of w, and the pane there to place beside. A split or a
+// tab in the pane's place stays in w, linked or not; anything else belongs to the window showing the tab,
+// beside its focused pane.
 @(require_results)
 pane_placement_window :: proc(
 	app: ^App,
@@ -82,7 +85,7 @@ pane_placement_window :: proc(
 	beside: layout.Node_Id,
 	found: bool,
 ) {
-	if !window_linked(w) || placement_splits(placement) {return w, node, true}
+	if !window_linked(w) || placement_splits(placement) || placement == .Stack {return w, node, true}
 	acting = pane_link_acting_window(app, w)
 	if window_linked(acting) {return nil, layout.INVALID_NODE, false}
 	return acting, window_tree(acting).focus, true
@@ -169,6 +172,8 @@ pane_place :: proc(
 		// A refused link leaves the content showing in the split, which the notice explains.
 		opened = true
 		if !pane_link_open(app, w, layout.find_content(tree, content)) {window_relayout(app, w)}
+	case .Stack:
+		opened = pane_tab_attach(app, w, workspace, tab_index, node, content, focus)
 	}
 	if opened {layout_state_touch(app)}
 	return opened

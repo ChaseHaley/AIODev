@@ -74,9 +74,11 @@ function aio.view() end
 ---@field root? aio.ViewNode The tiled tree; nil when every pane floats or the tab shows none.
 ---@field floats aio.ViewFloat[]
 
----A leaf holds pane; a split holds split, ratio, first and second.
+---A leaf holds pane; a split holds split, ratio, first and second. Panes sharing one place as tabs are one
+---leaf whose tabs lists them in tab order and whose pane is the one shown (nil when it is not a terminal).
 ---@class aio.ViewNode
 ---@field pane? integer
+---@field tabs? integer[]
 ---@field split? "right"|"down"
 ---@field ratio? number The first child's share.
 ---@field first? aio.ViewNode

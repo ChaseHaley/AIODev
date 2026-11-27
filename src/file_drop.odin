@@ -136,7 +136,7 @@ file_drop_place :: proc(app: ^App, w: ^Window, x, y: f32, tabs: Drop_Tabs) -> Pa
 	if next != nil {return next}
 	tab, tree := selected_tab(w.workspace), window_tree(w)
 	if tab == nil || tree == nil {return nil}
-	return Pane_Drop{w.id, tab, .Beside, tree.focus, .Right, .Fits, false}
+	return Pane_Drop{w.id, tab, .Beside, tree.focus, .Right, .Fits, false, 0}
 }
 
 // The rectangle a new pane would take at `drop`, and whether it fits there. A new tab is a tile on the
@@ -167,7 +167,7 @@ file_drop_preview :: proc(app: ^App, w: ^Window, drop: Pane_Drop) -> (layout.Rec
 		case .Minimum:
 			return result.rect, .Too_Small
 		}
-	case .Swap, .Region:
+	case .Swap, .Region, .Join, .Reorder:
 	}
 	return {}, .Refused
 }
@@ -325,7 +325,7 @@ file_drop_attach :: proc(
 			return failure == .None
 		case .New_Tab:
 			return pane_new_tab(app, w, workspace, content, true)
-		case .Swap, .Region:
+		case .Swap, .Region, .Join, .Reorder:
 			return false
 		}
 	}

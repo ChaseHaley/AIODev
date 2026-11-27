@@ -84,14 +84,15 @@ pane_interest :: proc(app: ^App, pane: Workspace_Pane) -> Pane_Interest {
 	return program.launch.harness != .None ? .Agent : .Program
 }
 
-// The pane a tab with several panes stacks behind its focused one: the most telling of the others,
-// then the one whose status comes first, then the first in the layout. False for a tab of one pane.
+// The pane a tab with several shown panes stacks behind its focused one: the most telling of the others,
+// then the one whose status comes first, then the first in the layout. Panes hidden behind another tab of
+// their place are left out. False for a tab of one shown pane.
 tab_pane_behind :: proc(app: ^App, tab: ^Tab, index: int) -> (best: Workspace_Pane, found: bool) {
 	best_interest: Pane_Interest
 	best_status: Status_Summary
 	walk := workspace_tab_panes(app, &tab.tree, index)
 	for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
-		if pane.node == tab.tree.focus {continue}
+		if pane.node == tab.tree.focus || layout.pane_hidden(&tab.tree, pane.node) {continue}
 		interest := pane_interest(app, pane)
 		status: Status_Summary
 		status_summary_add(app, &status, pane.status)

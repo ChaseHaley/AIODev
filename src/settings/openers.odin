@@ -29,6 +29,8 @@ Opener_Placement :: enum u8 {
 	Down_Split,
 	Float,
 	Tab,
+	// A tab in the place of the pane the link is in, shown in front (D-110).
+	Tab_Here,
 	Linked_Window,
 	Own_Window,
 }

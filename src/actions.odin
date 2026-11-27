@@ -237,6 +237,10 @@ Action :: enum u32 {
 	Pane_Tab_8,
 	Pane_Tab_9,
 	Pane_Add_Tab,
+	Pane_Stack_Left,
+	Pane_Stack_Right,
+	Pane_Stack_Up,
+	Pane_Stack_Down,
 }
 
 // Everything one command is: its name and title, default shortcuts, what it does when a linked window
@@ -911,6 +915,22 @@ ACTIONS :: [Action]Command_Descriptor {
 		"pane.tab_select_9", "Select tab 9 in pane", nil, .Local, {param = {family = .Tab, index = 8}},
 	},
 	.Pane_Add_Tab = {"pane.add_tab", "Add tab to pane", nil, .Local, {}},
+	.Pane_Stack_Left = {
+		"pane.stack_left", "Add pane as a tab to the left", nil, .Local,
+		{param = {family = .Toward, direction = .Left}},
+	},
+	.Pane_Stack_Right = {
+		"pane.stack_right", "Add pane as a tab to the right", nil, .Local,
+		{param = {family = .Toward, direction = .Right}},
+	},
+	.Pane_Stack_Up = {
+		"pane.stack_up", "Add pane as a tab above", nil, .Local,
+		{param = {family = .Toward, direction = .Up}},
+	},
+	.Pane_Stack_Down = {
+		"pane.stack_down", "Add pane as a tab below", nil, .Local,
+		{param = {family = .Toward, direction = .Down}},
+	},
 }
 
 // What help says about a command beyond its usage and title: a summary, and the command's own help for
@@ -1186,7 +1206,46 @@ COMMAND_HELP :: #partial [Action]Command_Help {
 		"file exists; aio types and aio config check ask it for the folder.",
 		nil,
 	},
+	.Pane_Tab_Next = {
+		"Shows the next pane sharing the focused pane's place as a tab, wrapping to the first; a pane alone " +
+		"stays.",
+		nil,
+	},
+	.Pane_Tab_Previous = {
+		"Shows the previous pane sharing the focused pane's place as a tab, wrapping to the last; a pane " +
+		"alone stays.",
+		nil,
+	},
+	.Pane_Tab_Move_Left = {"Moves the focused pane's tab one place toward the start of its place's tabs.", nil},
+	.Pane_Tab_Move_Right = {"Moves the focused pane's tab one place toward the end of its place's tabs.", nil},
+	.Pane_Tab_1 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_2 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_3 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_4 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_5 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_6 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_7 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_8 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Tab_9 = {PANE_TAB_SELECT_HELP, nil},
+	.Pane_Add_Tab = {
+		"Opens a shell as a new tab in the focused pane's place, after the tab it shows, in the directory " +
+		"a split would start in.",
+		nil,
+	},
+	.Pane_Stack_Left = {PANE_STACK_HELP, nil},
+	.Pane_Stack_Right = {PANE_STACK_HELP, nil},
+	.Pane_Stack_Up = {PANE_STACK_HELP, nil},
+	.Pane_Stack_Down = {PANE_STACK_HELP, nil},
 }
+
+@(private)
+PANE_TAB_SELECT_HELP ::
+	"Shows the tab at that position, from 1, among the panes sharing the focused pane's place."
+
+@(private)
+PANE_STACK_HELP ::
+	"Moves the focused pane into the place Focus finds that way in this window, as its last tab, and " +
+	"keeps focus on it."
 
 @(require_results)
 register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
@@ -1782,6 +1841,8 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		_ = pane_tab_select(app, w, param.index)
 	case .Pane_Add_Tab:
 		_ = pane_tab_add_shell(app, w, window_tree(w).focus)
+	case .Pane_Stack_Left, .Pane_Stack_Right, .Pane_Stack_Up, .Pane_Stack_Down:
+		_ = pane_tab_join_toward(app, w, param.direction)
 	case .Last_Tab:
 		if len(w.workspace.tabs) > 0 {tab_show(app, w, len(w.workspace.tabs) - 1)}
 	case .Focus_Previous, .Focus_Next:

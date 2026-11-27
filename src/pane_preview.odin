@@ -44,8 +44,8 @@ pane_header_refusals :: proc(
 		refused[.Split_Down] = refusal
 	}
 	if !layout.is_floating(window_tree(w), pane.node) {
-		refused[.Dock] = pane_trial_float(w, pane.node)
-		refused[.Linked_Window] = pane_trial_link(w, pane)
+		refused[.Dock] = pane_trial_float(app, w, pane.node)
+		refused[.Linked_Window] = pane_trial_link(app, w, pane)
 	}
 	return
 }
@@ -82,6 +82,8 @@ pane_header_card :: proc(
 		return pane_preview_split(app, w, pane.node, .Right, "Right-click to choose what opens to the right.")
 	case .Split_Down:
 		return pane_preview_split(app, w, pane.node, .Down, "Right-click to choose what opens below.")
+	case .Add_Tab:
+		return {description = "Right-click to choose what opens as a tab."}
 	case .Zoom:
 		return pane_preview_view(app, w, pane.node, .Toggle_Zoom)
 	case .Fill_Window:
@@ -224,26 +226,32 @@ pane_preview_view :: proc(
 	return {description = description, preview = preview}
 }
 
-// Floats `node` on a copy of the window's tree, as Float would; .Last_Tiled when the tab would keep none.
+// Floats `node` on a copy of the window's tree, as Float would, and returns where it floats there;
+// .Last_Tiled when the tab would keep none.
 @(private = "file")
 pane_trial_float_layout :: proc(
+	app: ^App,
 	w: ^Window,
 	node: layout.Node_Id,
 ) -> (
 	layout.Layout,
+	layout.Node_Id,
 	Pane_Header_Refusal,
 	bool,
 ) {
 	tree := window_tree(w)
 	trial, copy_error := layout.clone(tree, context.temp_allocator)
-	if copy_error != nil {return {}, .None, false}
-	if !layout.set_floating(&trial, node, true, floating_bounds_new(w, tree)) {return {}, .Last_Tiled, false}
-	return trial, .None, true
+	if copy_error != nil {return {}, node, .None, false}
+	floated := pane_tab_take_out(app, w, &trial, node)
+	if !layout.set_floating(&trial, floated, true, floating_bounds_new(w, tree)) {
+		return {}, node, .Last_Tiled, false
+	}
+	return trial, floated, .None, true
 }
 
 @(private = "file")
-pane_trial_float :: proc(w: ^Window, node: layout.Node_Id) -> Pane_Header_Refusal {
-	_, refusal, _ := pane_trial_float_layout(w, node)
+pane_trial_float :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> Pane_Header_Refusal {
+	_, _, refusal, _ := pane_trial_float_layout(app, w, node)
 	return refusal
 }
 
@@ -251,15 +259,16 @@ pane_trial_float :: proc(w: ^Window, node: layout.Node_Id) -> Pane_Header_Refusa
 @(private = "file")
 pane_preview_float :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> Tooltip_Card {
 	description := "Lift this pane above the tab, in this window, to move and size freely."
-	trial, _, floated := pane_trial_float_layout(w, node)
-	if !floated {return {description = description}}
-	return {description = description, preview = pane_preview_of(app, w, &trial, .None, false, node)}
+	trial, floated, _, ok := pane_trial_float_layout(app, w, node)
+	if !ok {return {description = description}}
+	return {description = description, preview = pane_preview_of(app, w, &trial, .None, false, floated)}
 }
 
 // Links `pane` on a copy of the window's tree, as Linked window would. A linked window's own button
 // returns the pane to its tab, which is never refused.
 @(private = "file")
 pane_trial_link_layout :: proc(
+	app: ^App,
 	w: ^Window,
 	pane: layout.Pane_Rect,
 ) -> (
@@ -271,13 +280,15 @@ pane_trial_link_layout :: proc(
 	if !CONTENT_POLICY[pane.content.kind].linkable {return {}, .Not_Linkable, false}
 	trial, copy_error := layout.clone(window_tree(w), context.temp_allocator)
 	if copy_error != nil {return {}, .None, false}
-	if !layout.set_linked(&trial, pane.node, true) {return {}, .Keeps_One, false}
+	if !layout.set_linked(&trial, pane_tab_take_out(app, w, &trial, pane.node), true) {
+		return {}, .Keeps_One, false
+	}
 	return trial, .None, true
 }
 
 @(private = "file")
-pane_trial_link :: proc(w: ^Window, pane: layout.Pane_Rect) -> Pane_Header_Refusal {
-	_, refusal, _ := pane_trial_link_layout(w, pane)
+pane_trial_link :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> Pane_Header_Refusal {
+	_, refusal, _ := pane_trial_link_layout(app, w, pane)
 	return refusal
 }
 
@@ -286,7 +297,7 @@ pane_trial_link :: proc(w: ^Window, pane: layout.Pane_Rect) -> Pane_Header_Refus
 pane_preview_linked :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> Tooltip_Card {
 	if window_linked(w) {return {description = "Put this pane back in its tab's window."}}
 	description := "Move this pane to a window of its own. It stays part of this tab."
-	trial, _, linked := pane_trial_link_layout(w, pane)
+	trial, _, linked := pane_trial_link_layout(app, w, pane)
 	if !linked {return {description = description}}
 	preview := pane_preview_of(app, w, &trial, .None, false, layout.INVALID_NODE)
 	preview.away = {pane.rect.width, pane.rect.height}

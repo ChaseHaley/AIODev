@@ -192,6 +192,27 @@ pane_link_split :: proc(
 	return true
 }
 
+// Adds `content` as a tab of the stack holding the pane at `node` of linked window w's copy, after the tab
+// it shows. Like pane_link_split, the new pane joins the slot in the tab's tree.
+@(require_results)
+pane_link_tab_add :: proc(
+	app: ^App,
+	w: ^Window,
+	node: layout.Node_Id,
+	content: layout.Content,
+	focus: bool,
+) -> bool {
+	beside, is_pane := layout.pane_content(window_tree(w), node)
+	if !is_pane || !pane_link_reconcile(app, w) {return false}
+	home, found := pane_link_home(app, beside)
+	if !found {return false}
+	tree := &home.tab.tree
+	after := layout.stack_index(tree, layout.stack_shown(tree, home.node)) + 1
+	if _, err := layout.stack_insert(tree, home.node, after, content); err != nil {return false}
+	pane_link_joined(app, w, content, focus)
+	return true
+}
+
 // The window showing the pane's tab, or the app's window when nothing shows it.
 @(private)
 pane_link_host :: proc(app: ^App, w: ^Window) -> ^Window {
@@ -256,13 +277,16 @@ pane_link_open :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> bool {
 	}
 	focus_leave(app, w)
 	defer focus_enter(app, w)
-	if !layout.set_linked(tree, node, true) {
+	// A tab of a stack leaves it first, so it alone goes to the new window.
+	leaving := pane_tab_take_out(app, w, tree, node)
+	if !layout.set_linked(tree, leaving, true) {
+		if leaving != node {window_relayout(app, w)}
 		notify(app, .Info, PANE_HEADER_REFUSAL_TEXT[.Keeps_One])
 		return false
 	}
-	linked := pane_link_window_create(app, tree, node, w.workspace)
+	linked := pane_link_window_create(app, tree, leaving, w.workspace)
 	if linked == nil {
-		if !layout.set_linked(tree, node, false) {log.error("returning the unlinked pane failed")}
+		if !layout.set_linked(tree, leaving, false) {log.error("returning the unlinked pane failed")}
 		notify(app, .Error, "Could not open a linked window. The pane was preserved.")
 		return false
 	}

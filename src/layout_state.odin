@@ -94,6 +94,9 @@ Saved_Node :: struct {
 	// A floating pane's place above the tiling, likewise a slice of at most one.
 	float:     []Saved_Float `json:"float,omitempty"`,
 	documents: []Document `json:"documents,omitempty"`,
+	// A split holding a stack of panes in one place, and a pane behind its stack's shown one.
+	stacked:   bool `json:"stacked,omitempty"`,
+	hidden:    bool `json:"hidden,omitempty"`,
 }
 
 // Bounds are fractions of the tab's content area; see layout.Float.
@@ -306,6 +309,7 @@ layout_tree_encode :: proc(
 		}
 		if node.linked {layout_link_encode(app, flat[i:], &nodes[i])}
 		nodes[i].float = layout_float_encode(node.floating, node.float)
+		nodes[i].stacked, nodes[i].hidden = node.stacked, node.hidden
 	}
 	return nodes, focus, true
 }
@@ -750,6 +754,8 @@ layout_tree_decode :: proc(saved: ^Saved_Tab, tree: ^layout.Layout) -> bool {
 			second  = node.second,
 			content = {kind = node.content},
 			linked  = node.linked,
+			stacked = node.stacked,
+			hidden  = node.hidden,
 		}
 		if len(node.float) == 1 {flat[i].floating, flat[i].float = true, layout_float_decode(node.float[0])}
 	}

@@ -162,6 +162,9 @@
     "pane_actions": {
       "lane": "headless"
     },
+    "pane_area_tabs": {
+      "lane": "headless"
+    },
     "pane_close_latency": {
       "lane": "headless"
     },

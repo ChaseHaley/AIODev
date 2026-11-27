@@ -815,7 +815,7 @@ link_menu_opens_a_markdown_file_in_each_place_copies_it_and_shows_its_folder :: 
 	point_at(s, w, &w.document_menu.menu, open)
 	testing.expect(t, app.document_submenu_shown(w))
 	testing.expect_value(t, w.document_menu.submenu.items[placement_row(w, .Split_Right)].shortcut, "Default")
-	testing.expect_value(t, len(w.document_menu.submenu.items), 5)
+	testing.expect_value(t, len(w.document_menu.submenu.items), 6)
 	held := strings.clone(held_target(w))
 	defer delete(held)
 
@@ -839,6 +839,15 @@ link_menu_opens_a_markdown_file_in_each_place_copies_it_and_shows_its_folder :: 
 	focused, _ = layout.focused_content(app.window_tree(w))
 	testing.expect_value(t, focused.kind, layout.Content_Kind.Markdown)
 
+	// Tab here opens it as a tab in the terminal's place, in front; focusing the terminal shows it again.
+	if !menu_on_path(t, &f, terminal, {.Control}) {return}
+	choose_placement(s, w, &w.document_menu.menu, link_row(w, .Open), .Tab_Here)
+	focused, _ = layout.focused_content(tree)
+	testing.expect_value(t, focused.kind, layout.Content_Kind.Markdown)
+	testing.expect_value(t, layout.stack_count(tree, tree.focus), 2)
+	testing.expect_value(t, layout.stack_shown(tree, layout.find_content(tree, terminal)), tree.focus)
+	app.pane_focus(s, w, layout.find_content(tree, terminal))
+
 	if !menu_on_path(t, &f, terminal, {.Control}) {return}
 	choose_placement(s, w, &w.document_menu.menu, link_row(w, .Open), .Tab)
 	testing.expect_value(t, len(w.workspace.tabs), 2)
@@ -853,7 +862,7 @@ link_menu_opens_a_markdown_file_in_each_place_copies_it_and_shows_its_folder :: 
 		testing.expect_value(t, shown.kind, layout.Content_Kind.Markdown)
 		testing.expect_value(t, app.pane_link_window_of(s, shown), linked)
 	}
-	testing.expect_value(t, len(s.markdown_panes), 5)
+	testing.expect_value(t, len(s.markdown_panes), 6)
 
 	// The system's handler, the copy and the folder each act on the file the menu holds.
 	if !menu_on_path(t, &f, terminal, {.Control}) {return}

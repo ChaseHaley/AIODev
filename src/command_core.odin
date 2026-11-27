@@ -276,6 +276,7 @@ pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Repor
 				tab            = pane.tab + 1,
 				focused        = linked != nil ? linked_focus : w != nil && w.focused &&
 					workspace.selected == pane.tab && window_tree(w).focus == pane.node,
+				hidden         = layout.pane_hidden(&workspace.tabs[pane.tab].tree, pane.node),
 				status         = cli_protocol.PANE_STATUS_WORDS[PANE_STATUS[status.kind]],
 				exit_code      = status.exit_code,
 				directory      = entry.header.launch_directory,

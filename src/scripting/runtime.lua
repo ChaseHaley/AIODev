@@ -153,7 +153,7 @@ function aio.invoke(name, args) return field(name, args, 'result') end
 
 -- app.view lists each tab's nodes flat, because its JSON cannot hold pointers: roots and split
 -- children are 1-based positions in the tab's nodes, 0 for none. Lua gets the trees nested, a leaf
--- as {pane} and a split as {split, ratio, first, second}, and no nodes list.
+-- as {pane, tabs} and a split as {split, ratio, first, second}, and no nodes list.
 local function nest_view(view)
 	if type(view) ~= 'table' or type(view.workspaces) ~= 'table' then return view end
 	for _, workspace in ipairs(view.workspaces) do
@@ -163,7 +163,7 @@ local function nest_view(view)
 			local function node(index, depth)
 				local raw = type(index) == 'number' and depth <= #nodes and nodes[index]
 				if type(raw) ~= 'table' then return nil end
-				if raw.split == nil then return {pane = raw.pane} end
+				if raw.split == nil then return {pane = raw.pane, tabs = raw.tabs} end
 				return {split = raw.split, ratio = raw.ratio or 0, first = node(raw.first, depth + 1),
 					second = node(raw.second, depth + 1)}
 			end

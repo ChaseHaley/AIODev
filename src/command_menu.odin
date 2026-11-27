@@ -64,6 +64,7 @@ Command_Choice :: enum u8 {
 	Split_Down,
 	Float,
 	Tab,
+	Tab_Here,
 	Linked_Window,
 	Type,
 	Edit,
@@ -121,6 +122,7 @@ COMMAND_CHOICES := [Command_Choice]struct {
 	.Split_Down      = {"Run in down split", .Split_Down},
 	.Float           = {"Run in float", .Float_Pane},
 	.Tab             = {"Run in new tab", .Layout_Top},
+	.Tab_Here        = {"Run as a tab here", .Add},
 	.Linked_Window   = {"Run in linked window", .Window_Out},
 	.Type            = {"Type into this pane", .Command},
 	.Edit            = {"Edit…", .Document},
@@ -675,6 +677,7 @@ command_placement :: proc(choice: Command_Choice) -> Pane_Placement {
 	case .Split_Down: return .Split_Down
 	case .Float: return .Float
 	case .Tab: return .Tab
+	case .Tab_Here: return .Stack
 	case .Linked_Window: return .Linked_Window
 	}
 	return .Split_Right
@@ -700,7 +703,7 @@ command_choose :: proc(app: ^App, w: ^Window, row: int, choice: Command_Choice) 
 	content := state.content
 	id := strings.clone(entry.id, context.temp_allocator)
 	switch choice {
-	case .Split_Right, .Split_Down, .Float, .Tab, .Linked_Window:
+	case .Split_Right, .Split_Down, .Float, .Tab, .Tab_Here, .Linked_Window:
 		overlay_close(app, w)
 		command_run(app, w, content, id, command_placement(choice))
 	case .Type:

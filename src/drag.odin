@@ -21,10 +21,11 @@ Drag :: union {
 	Drag_Active,
 }
 
-// Below the threshold: a release here is still a click.
+// Below the threshold: a release here is still a click. A pane grab keeps how it holds the pane.
 Drag_Pressed :: struct {
 	origin: [2]f32,
 	grab:   Drag_Grab,
+	hold:   Pane_Hold,
 }
 
 Drag_Grab :: union #no_nil {
@@ -37,6 +38,14 @@ Drag_Grab :: union #no_nil {
 Pane_Grab :: struct {
 	source: ^Tab,
 	node:   layout.Node_Id,
+}
+
+// How a pane header press holds its pane: a press on a header tab holds it `offset` pixels from the tab's
+// left edge; one on the empty part of a tab row carries the `whole` place, its panes in their order with the
+// one it shows.
+Pane_Hold :: struct {
+	offset: f32,
+	whole:  bool,
 }
 
 // A press on a marked tab, which carries every marked tab.
@@ -66,6 +75,7 @@ Drag_Carry :: union #no_nil {
 
 Pane_Carry :: struct {
 	using grab:  Pane_Grab,
+	using hold:  Pane_Hold,
 	destination: Pane_Destination,
 	visit:       Drag_Visit,
 	// The drop outline as x, y, width and height, and its fade in.
@@ -151,19 +161,26 @@ Pane_Place :: enum u8 {
 	// Along the `direction` edge of `target`, a split holding the pane in its own tree: a keyboard move's
 	// step outward (layout.step_plan), which no drag makes.
 	Region,
+	// Into the place of `target`, at `index` of its tab order among the panes already there: a drop on a
+	// pane header's row (D-110).
+	Join,
+	// To `index` of its own place's tab order among the other panes there: a tab moved along its own row.
+	Reorder,
 }
 
 // A pane landing in `window`, which shows `tab`: the plan the outline measures and the release carries out.
 // `target` is a pane of the tree the window shows; a new tab has none. `fit` is the trial's verdict.
 Pane_Drop :: struct {
-	window:    input.Window_Id,
-	tab:       ^Tab,
-	place:     Pane_Place,
-	target:    layout.Node_Id,
-	direction: layout.Direction,
-	fit:       Drop_Fit,
+	window:       input.Window_Id,
+	tab:          ^Tab,
+	place:        Pane_Place,
+	target:       layout.Node_Id,
+	direction:    layout.Direction,
+	fit:          Drop_Fit,
 	// A New_Tab drop of the source's root in its own workspace only reorders that tab.
 	reorders_tab: bool,
+	// Where a Join or Reorder puts the pane in its place's tab order.
+	index:        int,
 }
 
 // Tabs in the order their own strip or rail shows as they move.
@@ -342,8 +359,8 @@ drag_involves :: proc(w: ^Window, id: input.Window_Id) -> bool {
 }
 
 // Idle → Pressed.
-drag_press :: proc(w: ^Window, x, y: f32, grab: Drag_Grab) {
-	w.drag = Drag_Pressed{{x, y}, grab}
+drag_press :: proc(w: ^Window, x, y: f32, grab: Drag_Grab, hold := Pane_Hold{}) {
+	w.drag = Drag_Pressed{{x, y}, grab, hold}
 }
 
 // The pressed drag's grab, once the pointer has left the threshold around the press.
@@ -453,11 +470,14 @@ drag_destroy :: proc(w: ^Window) {
 when AIO_CONTROL {
 	// The window's pane or tab drag in the terms its journeys check, with the tab slots it opens.
 	drag_state_report :: proc(r: ^State_Report, w: ^Window) {
-		pane, tab, shown, root, new_tab, tear_off: bool
+		pane, tab, shown, root, new_tab, tear_off, whole: bool
 		// A pane drag's visited window; the window a tab drag offers its tabs to.
 		window, preview: input.Window_Id
 		thumbnail: Drag_Thumbnail
 		ghost: [4]f32
+		// The pane drop's place, "none" without one, and its index in a tab order.
+		place: Maybe(Pane_Place)
+		index := -1
 		if pressed, ok := w.drag.(Drag_Pressed); ok {
 			if _, grabbed := pressed.grab.(Pane_Grab); grabbed {window = w.id}
 		} else if a := drag_active(w); a != nil {
@@ -468,9 +488,12 @@ when AIO_CONTROL {
 			case Pane_Carry:
 				pane = true
 				shown = pane_drag_ghost_shown(a)
+				whole = carry.whole
 				if drop, placed := carry.destination.(Pane_Drop); placed {
 					root = drop.place == .Edge
 					new_tab = drop.place == .New_Tab
+					place = drop.place
+					if drop.place == .Join || drop.place == .Reorder {index = drop.index}
 				}
 				window = carry.visit.window
 				for m, i in carry.ghost {ghost[i] = m.target}
@@ -500,6 +523,11 @@ when AIO_CONTROL {
 		state_value(r, "panes.drop.thumbnail", pane && thumbnail.shown)
 		state_valuef(r, "panes.drop.thumbnail_size", "%dx%d", pane_thumbnail.width, pane_thumbnail.height)
 		state_valuef(r, "panes.drop.rect", "%g,%g,%g,%g", ghost[0], ghost[1], ghost[2], ghost[3])
+		if p, placed := place.?; placed {state_word(r, "panes.drop.place", p)} else {
+			state_text(r, "panes.drop.place", "none")
+		}
+		state_value(r, "panes.drop.index", index)
+		state_value(r, "panes.drag.whole", whole)
 	}
 }
 

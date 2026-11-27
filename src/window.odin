@@ -51,6 +51,8 @@ Pane_View :: struct {
 	// they are hidden; and whether the last draw showed a status, without which it lands at once.
 	header_status:       ui.Motion,
 	header_status_drawn: bool,
+	// The tab row the header shows while the pane's place holds several; see pane_headers.odin.
+	header_tabs:         Pane_Header_Tabs_State,
 }
 
 Window :: struct {
@@ -83,6 +85,8 @@ Window :: struct {
 	tab_incoming: Tab_Incoming,
 	// The pane under the pointer. Its header shows its buttons, as the focused pane's does.
 	header_pane: Maybe(layout.Content),
+	// The hovered header tab's tooltip, which the tooltip keeps while it shows.
+	header_tip: [256]u8,
 	// The glyph's map of the panes the view hides, while it shows.
 	hidden_panes: Hidden_Panes_State,
 	list: render.Draw_List,
@@ -525,14 +529,24 @@ window_floats_layout :: proc(app: ^App, w: ^Window) {
 }
 
 // What follows placing w.panes[first:], for the full and the floats-only relayout alike: the dividers,
-// the views of panes no longer shown, each placed pane's grid and cached drawing, and the capsules.
+// the views of panes no longer shown, each placed pane's grid and cached drawing, the grids of the panes
+// hidden behind it, and the capsules.
 @(private)
 window_panes_placed :: proc(app: ^App, w: ^Window, first: int) {
 	window_dividers(app, w)
 	window_views_prune(w)
+	tree := window_tree(w)
 	for pane in w.panes[first:] {
 		pane_fit(app, w, pane)
 		for &view in w.pane_views {if view.content == pane.content {view.valid = false}}
+		// A hidden tab keeps its place's size, so showing it never resizes its program.
+		for i in 0 ..< layout.stack_count(tree, pane.node) {
+			hidden := pane
+			hidden.node = layout.stack_pane_at(tree, pane.node, i)
+			if hidden.node == pane.node {continue}
+			hidden.content, _ = layout.pane_content(tree, hidden.node)
+			pane_grid_fit(app, w, hidden)
+		}
 	}
 	floating_capsules_refresh(app, w)
 	// Any pane's room can change when one moves, so every pane's buttons are measured again.
@@ -558,16 +572,33 @@ window_views_prune :: proc(w: ^Window) {
 // Sizes a pane's terminal to its rectangle and makes sure the window keeps a view for it.
 @(private)
 pane_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
+	terminal := pane_grid_fit(app, w, pane)
+	if pane_view(w, pane.content) != nil {return}
+	if !terminal {
+		cached, _ := pane_view_create(pane.content, false)
+		if _, err := append(&w.pane_views, cached); err != nil {
+			log.error("storing a pane's header state failed")
+		}
+		return
+	}
+	cached, created := pane_view_create(pane.content, true)
+	if !created {
+		log.error("creating a terminal view failed")
+		return
+	}
+	if _, err := append(&w.pane_views, cached); err != nil {
+		pane_view_destroy(&cached)
+		log.error("storing a terminal view failed")
+	}
+}
+
+// Sizes the terminal or Neovim grid of the pane's content to its rectangle; true when it has a terminal.
+@(private)
+pane_grid_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> bool {
 	entry := workspace_session_for_content(app, pane.content)
 	if entry == nil {
 		if pane.content.kind == .Neovim {neovim_pane_fit(app, w, pane)}
-		if pane_view(w, pane.content) == nil {
-			cached, _ := pane_view_create(pane.content, false)
-			if _, err := append(&w.pane_views, cached); err != nil {
-				log.error("storing a pane's header state failed")
-			}
-		}
-		return
+		return false
 	}
 	box := pane_box(
 		w.metrics,
@@ -583,17 +614,7 @@ pane_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 			events.push(&app.events, .Pane_Resized, Event_Pane_Size{entry.id, g.columns, g.rows})
 		}
 	}
-	if pane_view(w, pane.content) == nil {
-		cached, created := pane_view_create(pane.content, true)
-		if !created {
-			log.error("creating a terminal view failed")
-			return
-		}
-		if _, err := append(&w.pane_views, cached); err != nil {
-			pane_view_destroy(&cached)
-			log.error("storing a terminal view failed")
-		}
-	}
+	return true
 }
 
 // The one lookup of the state a window keeps for the pane showing `content`; nil when it has none.
