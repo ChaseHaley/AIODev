@@ -49,10 +49,12 @@ function Area {
     return @($left, $top, ($right-$left), ($bottom-$top))
 }
 function Px([double] $X, [double] $Y) { return "$([int]$X),$([int]$Y)" }
+# A point on the header's title: past the badge (8-24 DIPs and its menu target to 33) and inside the 40 DIPs
+# of title the header keeps however narrow it is (32-72), where no button can sit.
 function Grab {
     $r = Focused-Rect
     $scale = [double](Read-State)['window.scale']
-    return Px ($r[0]+[math]::Min(80*$scale,$r[2]/3)) ($r[1]+14*$scale)
+    return Px ($r[0]+[math]::Min(48*$scale,$r[2]/3)) ($r[1]+14*$scale)
 }
 function Shot([string] $Label) {
     & (Join-Path $repo 'tools/win32.ps1') -Name $name -Shot (Join-Path $directory "$Label.png") -Frame | Out-Null
