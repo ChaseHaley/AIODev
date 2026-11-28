@@ -745,6 +745,11 @@ when AIO_CONTROL {
 			tree := window_tree(w)
 			state_value(r, state_key("pane.%d.tabs", pane.node), layout.stack_count(tree, pane.node))
 			state_value(r, state_key("pane.%d.tab_index", pane.node), layout.stack_index(tree, pane.node))
+			// Where each header button it can show sits, as a narrow header drops some; journeys click these.
+			for rect, button in pane_header_layout(w, pane).buttons {
+				if rect.width <= 0 {continue}
+				state_rect(r, state_key("pane.%d.button.%v", pane.node, button), rect)
+			}
 		}
 	}
 

@@ -71,17 +71,15 @@ function Shot([string] $Label) {
     & (Join-Path $repo 'tools/win32.ps1') -Name $name -Shot (Join-Path $directory "$Label.png")
     if ($LASTEXITCODE -ne 0) { throw 'Screenshot failed.' }
 }
-# Buttons are 24 DIPs from the header's right end inward, with a 9-DIP divider gap after each group:
-# Links | Split right, Split down, Add tab | Zoom, Fill window | Float, Linked window | Close.
+# Clicks a button of the focused pane's header where the app reports it, as a narrow header drops some buttons
+# and moves the rest.
 function Header-Button([ValidateSet('split_right','split_down','zoom','close')][string] $Action) {
     $s = Read-State
-    $r = $s["pane.$($s['panes.focused']).rect"] -split ',' | ForEach-Object { [double]$_ }
-    $scale = [double]$s['window.scale']
-    $slot = @{split_right=7; split_down=6; zoom=4; close=0}[$Action]
-    $gaps = @{split_right=3; split_down=3; zoom=2; close=0}[$Action]
-    $x = [int]($r[0]+$r[2]-(16+24*$slot+9*$gaps)*$scale)
-    $y = [int]($r[1]+14*$scale)
-    Invoke-Aio mouse click "$x,$y" --px
+    $button = @{split_right='Split_Right'; split_down='Split_Down'; zoom='Zoom'; close='Close'}[$Action]
+    $key = "pane.$($s['panes.focused']).button.$button"
+    if (-not $s.ContainsKey($key)) { throw "the focused pane's header shows no $button button" }
+    $r = $s[$key] -split ',' | ForEach-Object { [double]$_ }
+    Invoke-Aio mouse click "$([int]($r[0]+$r[2]/2)),$([int]($r[1]+$r[3]/2))" --px
 }
 function Assert-Origin {
     $s = Read-State
