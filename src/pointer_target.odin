@@ -209,8 +209,8 @@ pointer_surfaces := [Pointer_Target]host.Pointer_Surface(App, Window, Pointer_Ta
 		leave = web_leave, holds = true,
 	},
 	.Neovim_Page      = {
-		claims = neovim_claims, hover = neovim_hover, press = neovim_press, release = neovim_release,
-		cancel = neovim_cancel, holds = true,
+		claims = neovim_claims, hover = neovim_hover, leave = neovim_leave, press = neovim_press,
+		release = neovim_release, cancel = neovim_cancel, holds = true,
 	},
 	.Content          = {
 		claims = content_claims, hover = content_hover, press = content_press, release = content_release,

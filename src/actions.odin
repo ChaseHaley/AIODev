@@ -87,6 +87,7 @@ Action :: enum u32 {
 	Toggle_Web_Navigator,
 	Open_Neovim,
 	Swap_Pane_Neovim,
+	Toggle_Neovim_Markdown,
 	Agent_Changes,
 	Duplicate_Tab,
 	Move_Tab_Left,
@@ -486,6 +487,10 @@ ACTIONS :: [Action]Command_Descriptor {
 	.Swap_Pane_Neovim = {
 		"pane.swap_to_neovim", "Swap pane to Neovim", {{.G, {.Control, .Shift}}}, .Local,
 		{keywords = "nvim vim editor change replace"},
+	},
+	.Toggle_Neovim_Markdown = {
+		"pane.toggle_neovim_markdown", "Toggle rich Markdown rendering", nil, .Local,
+		{keywords = "nvim vim markdown preview raw"},
 	},
 	.Agent_Changes = {"pane.agent_changes", "Open agent changes", nil, .Local, {accepted = {.Float}}},
 	.Duplicate_Tab = {"tab.duplicate", "Duplicate tab", nil, .Host, {}},
@@ -996,6 +1001,11 @@ COMMAND_HELP :: #partial [Action]Command_Help {
 		"keeps running behind it and shows again when Neovim quits; Neovim starts in the pane's folder.",
 		nil,
 	},
+	.Toggle_Neovim_Markdown = {
+		"Toggles AIODev's rich Markdown renderer on or off for the focused Neovim window, equivalent to " +
+		":AioMarkdownToggle.",
+		nil,
+	},
 	.Agent_Changes = {
 		"Opens Agent changes beside the focused pane, for that pane's agent. Each run opens another pane.",
 		nil,
@@ -1284,7 +1294,7 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 		return entry != nil && entry.status != .Running
 	case .Edit_Markdown, .Open_Markdown_Default_App:
 		return markdown_focused(app, w) != nil
-	case .Open_Neovim, .Swap_Pane_Neovim:
+	case .Open_Neovim, .Swap_Pane_Neovim, .Toggle_Neovim_Markdown:
 		return neovim_installed(app)
 	}
 	return true
@@ -1448,6 +1458,9 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		if !shown || content.kind == .Neovim || !pane_content_menu_available(content.kind) {return {}}
 		directory := neovim_focused_directory(app, w)
 		pane_content_menu_choose(app, w, Profile_Menu_Swap_Pane{content}, .Neovim, directory)
+	case .Toggle_Neovim_Markdown:
+		if !neovim_installed(app) {return outcome_failure(.Failed, NEOVIM_MISSING)}
+		neovim_markdown_toggle_command(app, w)
 	case .Agent_Changes:
 		changes_open(app, w, .Float in invocation.given ? .Float : .Split_Auto)
 	case .New_Floating:

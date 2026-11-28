@@ -32,7 +32,7 @@ fixture_start :: proc(t: ^testing.T, f: ^Fixture, name: string, keep_directory :
 		f.directory = directory
 		f.file = strings.concatenate({directory, "\\doc.md"})
 		settings_path := strings.concatenate({directory, "/settings.ini"}, context.temp_allocator)
-		settings := idle_shell_settings(t, "cursor.blink = false\n")
+		settings := idle_shell_settings(t, "cursor.blink = false\nmarkdown.editor = builtin\n")
 		if !testing.expect_value(t, os.write_entire_file(settings_path, settings), nil) {return false}
 		if !testing.expect_value(t, os.write_entire_file(f.file, "# First\n\n[other](other.md)\n"), nil) {return false}
 	}

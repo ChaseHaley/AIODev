@@ -185,7 +185,7 @@ neovim_shell_take :: proc(app: ^App, pane: ^Neovim_Pane) -> u32 {
 		if entry := session_find(app, shell); entry != nil && entry.status == .Running {return shell}
 		session_close(app, shell)
 	}
-	if !app.settings.neovim.exit_to_shell {return 0}
+	if pane.markdown_pane || !app.settings.neovim.exit_to_shell {return 0}
 	shell, opened := session_open(app, directory = neovim_directory(pane))
 	if !opened {
 		notify(app, .Error, "Could not start a shell after Neovim quit.")

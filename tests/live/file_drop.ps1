@@ -97,6 +97,7 @@ $pwsh = (Get-Command pwsh.exe).Source
 control.enabled = true
 shell.command = $pwsh -NoLogo -NoProfile -NoExit
 cursor.blink = false
+markdown.editor = builtin
 window.columns = 120
 window.rows = 36
 "@ | Set-Content -LiteralPath $settings -Encoding utf8

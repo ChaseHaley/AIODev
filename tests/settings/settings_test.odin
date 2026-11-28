@@ -640,3 +640,27 @@ html_files_open_in_a_web_pane_by_default_and_parse_apart_from_web_links :: proc(
 	testing.expect(t, !off.pane.html_files)
 	testing.expect(t, off.pane.web_links)
 }
+
+@(test)
+markdown_editor_and_neovim_rich_markdown_settings_default_and_validate :: proc(t: ^testing.T) {
+	defaults, err := settings.defaults()
+	testing.expect_value(t, err, nil)
+	defer settings.destroy(&defaults)
+	testing.expect_value(t, defaults.markdown.editor, settings.Markdown_Editor.Neovim)
+	testing.expect(t, defaults.neovim.rich_markdown)
+
+	s, issues, parse_err := settings.parse("markdown.editor = builtin\nneovim.rich_markdown = false\n")
+	defer settings.destroy(&s)
+	defer settings.diagnostics_destroy(&issues)
+	testing.expect_value(t, parse_err, nil)
+	testing.expect_value(t, len(issues), 0)
+	testing.expect_value(t, s.markdown.editor, settings.Markdown_Editor.Builtin)
+	testing.expect(t, !s.neovim.rich_markdown)
+
+	bad, bad_issues, bad_err := settings.parse("markdown.editor = emacs\n")
+	defer settings.destroy(&bad)
+	defer settings.diagnostics_destroy(&bad_issues)
+	testing.expect_value(t, bad_err, nil)
+	testing.expect_value(t, len(bad_issues), 1)
+	testing.expect_value(t, bad.markdown.editor, settings.Markdown_Editor.Neovim)
+}

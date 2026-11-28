@@ -352,6 +352,7 @@ cursor_crossing_advances_while_the_destination_moves_every_frame :: proc(t: ^tes
 	defer palette_fixture_destroy(t, &f)
 	if !palette_fixture_create(t, &f, "cursor-moving-destination", second_window = false) {return}
 	s, w := &f.state, f.state.windows[0]
+	s.settings.markdown.editor = .Builtin
 	app.pane_split(s, w, .Right)
 	app.handle_event(s, platform.Focus_Event{w.id, true})
 	s.animations = true
@@ -386,6 +387,7 @@ markdown_float_masks_terminal_text_replayed_by_a_crossing_cursor :: proc(t: ^tes
 	defer palette_fixture_destroy(t, &f)
 	if !palette_fixture_create(t, &f, "cursor-markdown-occlusion", second_window = false) {return}
 	s, w := &f.state, f.state.windows[0]
+	s.settings.markdown.editor = .Builtin
 	app.pane_split(s, w, .Right)
 	app.handle_event(s, platform.Focus_Event{w.id, true})
 	right := app.window_tree(w).focus
@@ -451,6 +453,7 @@ blink_hidden_cursor_animates_in_cached_panes_and_across_focus :: proc(t: ^testin
 	defer palette_fixture_destroy(t, &f)
 	if !palette_fixture_create(t, &f, "cursor-hidden-blink", second_window = false) {return}
 	s, w := &f.state, f.state.windows[0]
+	s.settings.markdown.editor = .Builtin
 	app.pane_split(s, w, .Right)
 	app.handle_event(s, platform.Focus_Event{w.id, true})
 	s.animations = true

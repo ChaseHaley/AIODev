@@ -189,9 +189,32 @@ HEADING_WEIGHT_LABELS :: []string {
 	HEADING_WEIGHT_LABEL[Heading_Weight(1)],
 	HEADING_WEIGHT_LABEL[Heading_Weight(2)],
 }
+// Which editor opens Markdown files when Neovim is available (D-111).
+Markdown_Editor :: enum int {
+	Neovim,
+	Builtin,
+}
+MARKDOWN_EDITOR_NAME :: [Markdown_Editor]string {
+	.Neovim  = "neovim",
+	.Builtin = "builtin",
+}
+MARKDOWN_EDITOR_LABEL :: [Markdown_Editor]string {
+	.Neovim  = "Neovim (rich Markdown)",
+	.Builtin = "Built-in editor",
+}
+#assert(len(Markdown_Editor) == 2)
+MARKDOWN_EDITOR_NAMES :: []string {
+	MARKDOWN_EDITOR_NAME[Markdown_Editor(0)],
+	MARKDOWN_EDITOR_NAME[Markdown_Editor(1)],
+}
+MARKDOWN_EDITOR_LABELS :: []string {
+	MARKDOWN_EDITOR_LABEL[Markdown_Editor(0)],
+	MARKDOWN_EDITOR_LABEL[Markdown_Editor(1)],
+}
 // How Markdown panes set their text. Families are empty to follow the interface and shell fonts, and
 // a zero size follows the interface's; the ratios multiply the body size.
 Markdown_Settings :: struct {
+	editor:                        Markdown_Editor,
 	font_family, code_font_family: string,
 	font_size, line_height:        f64,
 	heading_sizes:                 [6]f64,
@@ -628,6 +651,7 @@ Neovim_Settings :: struct {
 	float_shadow:    bool,
 	float_blur:      int,
 	exit_to_shell:   bool,
+	rich_markdown:   bool,
 }
 Window_Settings :: struct {
 	columns, rows, padding: int,
@@ -1043,6 +1067,17 @@ SCHEMA :: [?]Schema_Entry {
 		valid = {0, 32767},
 		description = "Minimum content rows for a new pane or split. Zero disables the height check; existing " +
 			"panes may shrink.",
+	},
+	{
+		key = "markdown.editor",
+		title = "Markdown editor",
+		kind = .Enum,
+		offset = offset_of(Settings, markdown) + offset_of(Markdown_Settings, editor),
+		default_value = "neovim",
+		names = MARKDOWN_EDITOR_NAMES,
+		labels = MARKDOWN_EDITOR_LABELS,
+		description = "Opens Markdown files in AIODev's Neovim client with rich Markdown rendering when nvim " +
+			"is on PATH, or falls back to the built-in Markdown pane.",
 	},
 	{
 		key = "markdown.font_family",
@@ -1761,6 +1796,16 @@ SCHEMA :: [?]Schema_Entry {
 		description = "When Neovim quits in a pane it did not open over a shell, the pane becomes a shell of " +
 			"the default profile in Neovim's folder, as quitting Neovim in a terminal leaves its shell. Off, " +
 			"the pane closes. A pane opened over a shell always shows that shell again.",
+	},
+	{
+		key = "neovim.rich_markdown",
+		title = "Rich Markdown rendering",
+		kind = .Bool,
+		offset = offset_of(Settings, neovim) + offset_of(Neovim_Settings, rich_markdown),
+		default_value = "true",
+		description = "Render Markdown buffers inside Neovim windows with AIODev's proportional Markdown " +
+			"renderer while keeping splits, floats and Neovim editing controls native. Toggle per window with " +
+			":AioMarkdownToggle.",
 	},
 	{
 		key = "shell.default_profile",

@@ -42,6 +42,8 @@ Neovim_App :: struct {
 	neovim_deadline: time.Tick,
 	// The mouse button pressed on a Neovim pane, which its drags and release follow.
 	neovim_drag:     Neovim_Drag,
+	// Mouse drag selecting text inside a rich-Markdown Neovim window (WORK-685).
+	neovim_md_drag:  Neovim_Md_Drag,
 	// Wheel lines not yet sent, as Neovim scrolls by whole wheel events.
 	neovim_wheel:    [2]f32,
 	// Whether an nvim is on PATH, looked up the first time anything asks (neovim_installed).
@@ -99,6 +101,10 @@ Neovim_Pane :: struct {
 	// headless terminal that parses only the OSC 7501 reports Neovim's Progress events become, and its
 	// id is a session id of its own, by which status lists, notifications and jumps name the pane.
 	status:    Session_Entry,
+	// Per-window rich Markdown rendering state (WORK-685, D-111).
+	markdown:  Neovim_Markdown,
+	// Opened specifically to view/edit a Markdown file (AIODEV_ROLE=markdown; :q closes the pane).
+	markdown_pane: bool,
 }
 
 @(require_results)
@@ -109,6 +115,10 @@ neovim_find :: proc(app: ^App, id: u32) -> ^Neovim_Pane {
 
 @(private = "file")
 neovim_pane_destroy :: proc(pane: ^Neovim_Pane) {
+	if pane.started && !pane.exited {
+		_ = neovim.markdown_flush_autosave(&pane.client)
+	}
+	neovim_markdown_destroy(&pane.markdown)
 	neovim.destroy(&pane.client)
 	term_view.neovim_view_destroy(&pane.view)
 	if pane.status.session != nil {session_entry_destroy(&pane.status)}
@@ -134,10 +144,16 @@ neovim_app_destroy :: proc(state: ^Neovim_App) {
 // A pane that opens `file` (none for an empty buffer) at 1-based `line` (0 for Neovim's choice), in
 // `directory`. Neovim starts once the pane is laid out.
 @(require_results)
-neovim_pane_create :: proc(app: ^App, file, directory: string, line := 0) -> ^Neovim_Pane {
+neovim_pane_create :: proc(
+	app: ^App,
+	file, directory: string,
+	line := 0,
+	markdown_pane := false,
+) -> ^Neovim_Pane {
 	pane, err := new(Neovim_Pane)
 	if err != nil {return nil}
 	pane.line = line
+	pane.markdown_pane = markdown_pane
 	file_error, directory_error: runtime.Allocator_Error
 	pane.file, file_error = strings.clone(file)
 	pane.directory, directory_error = strings.clone(directory)
@@ -180,8 +196,8 @@ neovim_pane_remove :: proc(app: ^App, id: u32) {
 // What Neovim inherits beyond AIODev's own environment, as a shell in a pane does: the `aio` beside this
 // AIODev first on PATH and named by AIODEV_CLI, the instance name, and the theme record D-105 reads.
 @(private = "file")
-neovim_environment :: proc(app: ^App) -> []string {
-	environment := make([dynamic]string, 0, 4, context.temp_allocator)
+neovim_environment :: proc(app: ^App, pane: ^Neovim_Pane) -> []string {
+	environment := make([dynamic]string, 0, 5, context.temp_allocator)
 	if app.options.name != "" {append(&environment, fmt.tprintf("%s=%s", INSTANCE_VARIABLE, app.options.name))}
 	if app.cli_directory != "" {
 		append(&environment, fmt.tprintf(`%s=%s\%s`, CLI_VARIABLE, app.cli_directory, CLI_EXECUTABLE))
@@ -190,6 +206,9 @@ neovim_environment :: proc(app: ^App) -> []string {
 	}
 	if record := theme_record_path(app); record != "" {
 		append(&environment, fmt.tprintf("%s=%s", settings.NEOVIM_RECORD_VARIABLE, record))
+	}
+	if pane.markdown_pane {
+		append(&environment, "AIODEV_ROLE=markdown")
 	}
 	return environment[:]
 }
@@ -204,7 +223,12 @@ neovim_pane_start :: proc(app: ^App, pane: ^Neovim_Pane, columns, rows: int) {
 	directory := pane.directory
 	if directory == "" || !os.is_dir(directory) {directory = home_directory()}
 	options := neovim.Start {
-		argv = argv[:], cwd = directory, env = neovim_environment(app), columns = columns, rows = rows,
+		argv          = argv[:],
+		cwd           = directory,
+		env           = neovim_environment(app, pane),
+		columns       = columns,
+		rows          = rows,
+		rich_markdown = app.settings.neovim.rich_markdown,
 	}
 	app.neovim_signal.waker = host.waker_platform(&app.platform)
 	switch neovim.start(&pane.client, options, host.signal_waker(&app.neovim_signal)) {
@@ -243,7 +267,7 @@ neovim_pane_fit :: proc(app: ^App, w: ^Window, rect: layout.Pane_Rect) {
 }
 
 // A write to Neovim failed: it is gone, which the next poll reports as its exit.
-@(private = "file")
+@(private)
 neovim_lost :: proc(app: ^App) {
 	host.signal_raise(&app.neovim_signal)
 }
@@ -290,7 +314,13 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 		return
 	}
 	content := layout.Content{.Neovim, pane.id}
-	if polled.flushed {
+	if polled.markdown_changed {
+		neovim_md_prune(pane)
+	}
+	if polled.markdown_move {
+		neovim_md_process_visual_moves(app, pane)
+	}
+	if polled.flushed || polled.markdown_changed {
 		for w in app.windows {
 			for shown in w.panes {if shown.content == content {w.dirty = true}}
 		}
@@ -464,8 +494,9 @@ neovim_pane_draw :: proc(
 	box := pane_box(w.metrics, rect.rect, neovim_insets(app, w))
 	clip := render.Rect{rect.rect.x, rect.rect.y, rect.rect.width, rect.rect.height}
 	if render.push_layer(&w.list, clip, window_pane_radius(app, w)) != .None {return}
+	md_ctx := Neovim_Md_Draw_Ctx{app = app, w = w, pane = pane}
 	frame, result = term_view.neovim_build(&pane.view, &pane.client, app.fonts, &app.cache, &w.list,
-		box.origin, w.metrics, style, w.frame)
+		box.origin, w.metrics, style, w.frame, neovim_markdown_hook(&md_ctx))
 	moving := term_view.neovim_cursor_animating(&pane.view) || term_view.neovim_scroll_animating(&pane.view) ||
 		term_view.neovim_moves_animating(&pane.view)
 	if moving && !w.frame.resuming {w.frame_moved = true}
@@ -633,6 +664,7 @@ neovim_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	buffer: [NEOVIM_KEY_MAX]u8
 	notation := neovim_key_notation(e, buffer[:])
 	if notation == "" {return}
+	if notation != "g" && notation != "j" && notation != "k" {neovim_md_reset_goal(pane)}
 	if neovim.input(&pane.client, notation) != .None {neovim_lost(app)}
 	host.blink_reset(&w.cursor_blink, host.clock_now(&app.clock))
 	neovim_pointer_hide(app, w, pane)
@@ -715,7 +747,25 @@ neovim_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	return found && shown.content.kind == .Neovim
 }
 
+neovim_leave :: proc(_: ^App, w: ^Window) {
+	neovim_md_leave(w)
+}
+
 neovim_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_Move_Event) {
+	if app.neovim_md_drag.active && app.neovim_md_drag.window_id == w.id {
+		pane := neovim_find(app, app.neovim_md_drag.pane)
+		if pane == nil {
+			app.neovim_md_drag = {}
+			return
+		}
+		for shown in w.panes {
+			if shown.content == {.Neovim, pane.id} {
+				_ = neovim_md_hover(app, w, pane, shown, e)
+				return
+			}
+		}
+		return
+	}
 	drag := &app.neovim_drag
 	if drag.active && drag.window == w.id {
 		pane := neovim_find(app, drag.pane)
@@ -733,7 +783,17 @@ neovim_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mous
 		}
 		return
 	}
-	if owner != .Neovim_Page {return}
+	if owner != .Neovim_Page {
+		neovim_md_leave(w)
+		return
+	}
+	if shown, found := layout.hit_test(w.panes[:], f32(e.x), f32(e.y));
+	   found && shown.content.kind == .Neovim && f32(e.y) >= pane_body_rect(w, shown).y {
+		if pane := neovim_find(app, shown.content.id); pane != nil && neovim_md_hover(app, w, pane, shown, e) {
+			return
+		}
+	}
+	neovim_md_leave(w)
 	pointer_set(app, w, .Text)
 }
 
@@ -744,6 +804,7 @@ neovim_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane_focus(app, w, shown.node)
 	pane, cell, ok := neovim_cell_at(app, w, x, y)
 	if !ok {return}
+	if neovim_md_press(app, w, pane, shown, e) {return}
 	button: neovim.Mouse_Button
 	#partial switch e.button {
 	case .Left:
@@ -760,6 +821,7 @@ neovim_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 }
 
 neovim_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bool {
+	if neovim_md_release(app, w) {return true}
 	drag := app.neovim_drag
 	if !drag.active || drag.window != w.id {return false}
 	app.neovim_drag = {}
@@ -771,6 +833,7 @@ neovim_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bo
 
 // Capture loss ends a drag where it last was, so Neovim does not keep extending a selection.
 neovim_cancel :: proc(app: ^App, w: ^Window) {
+	neovim_md_cancel(app, w)
 	drag := app.neovim_drag
 	if !drag.active || drag.window != w.id {return}
 	app.neovim_drag = {}
@@ -785,6 +848,10 @@ neovim_cancel :: proc(app: ^App, w: ^Window) {
 neovim_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) -> bool {
 	pane, cell, ok := neovim_cell_at(app, w, f32(e.x), f32(e.y))
 	if !ok {return false}
+	if shown, found := layout.hit_test(w.panes[:], f32(e.x), f32(e.y));
+	   found && shown.content == {.Neovim, pane.id} && neovim_md_wheel(app, w, pane, shown, e) {
+		return true
+	}
 	app.neovim_wheel += [2]f32{e.delta_x, e.delta_y} * WHEEL_LINES
 	vertical := int(app.neovim_wheel.y)
 	horizontal := int(app.neovim_wheel.x)
@@ -899,6 +966,10 @@ when AIO_CONTROL {
 		state_value(r, state_key("%s.scrolling", prefix), term_view.neovim_scroll_animating(&p.view))
 		state_value(r, state_key("%s.sliding", prefix), term_view.neovim_moves_animating(&p.view))
 		state_value(r, state_key("%s.generation", prefix), s.generation)
+		rich_windows := 0
+		for mw in p.client.markdown.windows {if mw.enabled {rich_windows += 1}}
+		state_value(r, state_key("%s.markdown_windows", prefix), rich_windows)
+		state_word(r, state_key("%s.markdown_mode", prefix), p.client.markdown.mode)
 	}
 
 	// Screen row y as the grids compose it, trailing spaces trimmed.

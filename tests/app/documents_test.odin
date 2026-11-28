@@ -661,6 +661,7 @@ right_click_menu_opens_a_markdown_link_beside_the_pane :: proc(t: ^testing.T) {
 	defer palette_fixture_destroy(t, &f)
 	if !palette_fixture_create(t, &f, "documents-actions", false) {return}
 	s, w := &f.state, f.state.windows[0]
+	s.settings.markdown.editor = .Builtin
 	scopes, found := app.document_scopes(s, w.panes[0].content)
 	if !testing.expect(t, found) {return}
 	_ = app.document_pin(scopes, .Pane, {target = file})
@@ -791,6 +792,7 @@ link_menu_opens_a_markdown_file_in_each_place_copies_it_and_shows_its_folder :: 
 	f: Palette_Fixture
 	defer palette_fixture_destroy(t, &f)
 	if !palette_fixture_create(t, &f, "documents-link-places", false) {return}
+	f.state.settings.markdown.editor = .Builtin
 	root, root_error := os.make_directory_temp("", "aio-link-places-*", context.allocator)
 	if !testing.expect_value(t, root_error, nil) {return}
 	defer {testing.expect_value(t, os.remove_all(root), nil); delete(root)}
@@ -934,6 +936,7 @@ link_open_splits_the_longer_side_of_its_pane :: proc(t: ^testing.T) {
 	f: Palette_Fixture
 	defer palette_fixture_destroy(t, &f)
 	if !palette_fixture_create(t, &f, "documents-link-auto", false) {return}
+	f.state.settings.markdown.editor = .Builtin
 	root, root_error := os.make_directory_temp("", "aio-link-auto-*", context.allocator)
 	if !testing.expect_value(t, root_error, nil) {return}
 	defer {testing.expect_value(t, os.remove_all(root), nil); delete(root)}
@@ -984,6 +987,7 @@ link_menu_in_a_float_splits_that_float :: proc(t: ^testing.T) {
 	defer palette_fixture_destroy(t, &f)
 	s, w, _, ok := float_fixture(t, &f, "documents-link-float")
 	if !ok {return}
+	s.settings.markdown.editor = .Builtin
 	s.settings.pane.markdown_floating = true
 	root, root_error := os.make_directory_temp("", "aio-link-float-*", context.allocator)
 	if !testing.expect_value(t, root_error, nil) {return}

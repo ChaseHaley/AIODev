@@ -62,16 +62,14 @@ fold_index :: proc(f: ^Markdown_Folds, key: Markdown_Fold) -> int {
 	return -1
 }
 
-// Works out which blocks of the shown document are folded headings, once per pane revision.
-markdown_folds_sync :: proc(pane: ^Markdown_Pane) {
-	f := &pane.folds
-	document := markdown_document(pane)
+// Works out which blocks of `document` are folded headings, once per revision.
+markdown_folds_sync_doc :: proc(f: ^Markdown_Folds, document: ^markdown.Document, revision: u64) {
 	if document == nil {
 		clear(&f.folded)
 		return
 	}
-	if f.revision == pane.revision && len(f.folded) == len(document.blocks) {return}
-	f.revision = pane.revision
+	if f.revision == revision && len(f.folded) == len(document.blocks) {return}
+	f.revision = revision
 	resize(&f.folded, len(document.blocks))
 	if len(f.folds) == 0 {
 		for &folded in f.folded {folded = false}
@@ -80,25 +78,35 @@ markdown_folds_sync :: proc(pane: ^Markdown_Pane) {
 	for key, index in heading_keys(document) {f.folded[index] = key.nth >= 0 && fold_index(f, key) >= 0}
 }
 
-// Folds or unfolds heading block `heading` of the shown document.
-markdown_fold_toggle :: proc(pane: ^Markdown_Pane, heading: int) {
-	document := markdown_document(pane)
-	if document == nil || heading < 0 || heading >= len(document.blocks) {return}
+// Works out which blocks of the shown document are folded headings, once per pane revision.
+markdown_folds_sync :: proc(pane: ^Markdown_Pane) {
+	markdown_folds_sync_doc(&pane.folds, markdown_document(pane), pane.revision)
+}
+
+// Folds or unfolds heading block `heading` of `document`. Returns true when toggled.
+markdown_fold_toggle_doc :: proc(f: ^Markdown_Folds, document: ^markdown.Document, heading: int) -> bool {
+	if document == nil || heading < 0 || heading >= len(document.blocks) {return false}
 	key := heading_keys(document)[heading]
-	if key.nth < 0 {return}
-	f := &pane.folds
+	if key.nth < 0 {return false}
 	if at := fold_index(f, key); at >= 0 {
 		delete(f.folds[at].text)
 		ordered_remove(&f.folds, at)
 	} else {
 		owned, err := strings.clone(key.text)
-		if err != nil {return}
+		if err != nil {return false}
 		if _, append_error := append(&f.folds, Markdown_Fold{owned, key.nth}); append_error != nil {
 			delete(owned)
-			return
+			return false
 		}
 	}
-	pane.revision += 1
+	return true
+}
+
+// Folds or unfolds heading block `heading` of the shown document.
+markdown_fold_toggle :: proc(pane: ^Markdown_Pane, heading: int) {
+	if markdown_fold_toggle_doc(&pane.folds, markdown_document(pane), heading) {
+		pane.revision += 1
+	}
 }
 
 // The folded heading whose section hides block `block`, or -1 when it shows.
@@ -115,21 +123,31 @@ fold_covering :: proc(document: ^markdown.Document, folded: []bool, block: int) 
 	return -1
 }
 
-// Unfolds whatever hides the text at `offset` of the shown document, as a jump to a heading or a caret
-// moving into a folded section needs. Returns whether anything unfolded.
-markdown_fold_reveal :: proc(pane: ^Markdown_Pane, offset: int) -> bool {
-	document := markdown_document(pane)
-	if document == nil || len(pane.folds.folds) == 0 {return false}
+// Unfolds whatever hides the text at `offset` of `document`. Returns whether anything unfolded.
+markdown_fold_reveal_doc :: proc(
+	f: ^Markdown_Folds,
+	document: ^markdown.Document,
+	revision: ^u64,
+	offset: int,
+) -> bool {
+	if document == nil || len(f.folds) == 0 {return false}
 	block := markdown.block_at(document, offset)
 	if block < 0 {return false}
 	revealed := false
 	for {
-		markdown_folds_sync(pane)
-		cover := fold_covering(document, pane.folds.folded[:], block)
+		markdown_folds_sync_doc(f, document, revision^)
+		cover := fold_covering(document, f.folded[:], block)
 		if cover < 0 {return revealed}
-		markdown_fold_toggle(pane, cover)
+		if !markdown_fold_toggle_doc(f, document, cover) {return revealed}
+		revision^ += 1
 		revealed = true
 	}
+}
+
+// Unfolds whatever hides the text at `offset` of the shown document, as a jump to a heading or a caret
+// moving into a folded section needs. Returns whether anything unfolded.
+markdown_fold_reveal :: proc(pane: ^Markdown_Pane, offset: int) -> bool {
+	return markdown_fold_reveal_doc(&pane.folds, markdown_document(pane), &pane.revision, offset)
 }
 
 // The pane's view laid out for the document it shows, folds included, as its draw lays it out.

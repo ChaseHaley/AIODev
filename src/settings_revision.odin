@@ -191,6 +191,7 @@ settings_apply_running :: proc(app: ^App) {
 	) {notify(app, .Error, "Could not load an interface font.")}
 	apply_fonts(app)
 	markdown_style_apply(app)
+	neovim_markdown_settings_apply(app)
 	apply_theme(app)
 	for entry in app.sessions {
 		term.set_colors(entry.session, terminal_colors(app.settings.colors))

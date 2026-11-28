@@ -2427,3 +2427,196 @@ real_neovim_reports_its_working_directory :: proc(t: ^testing.T) {
 	}
 	nvim_exits(t, &c)
 }
+
+// ---- rich Markdown sync (WORK-685) ---------------------------------------------------------------
+
+@(test)
+markdown_lines_incremental_sync_and_offset_mapping :: proc(t: ^testing.T) {
+	c: neovim.Client
+	defer neovim.destroy(&c)
+
+	send_lines :: proc(c: ^neovim.Client, buf: i64, path: string, first, last: i64, lines: []string) -> neovim.Poll {
+		w: Writer
+		defer delete(w.bytes)
+		neovim.msgpack_write_array(&w, 3)
+		neovim.msgpack_write_uint(&w, 2)
+		neovim.msgpack_write_str(&w, "aiodev_md_lines")
+		neovim.msgpack_write_array(&w, 5)
+		neovim.msgpack_write_int(&w, buf)
+		neovim.msgpack_write_str(&w, path)
+		neovim.msgpack_write_int(&w, first)
+		neovim.msgpack_write_int(&w, last)
+		neovim.msgpack_write_array(&w, len(lines))
+		for line in lines {neovim.msgpack_write_str(&w, line)}
+		polled, _ := neovim.receive(c, w.bytes[:])
+		return polled
+	}
+
+	p := send_lines(&c, 7, "C:\\notes\\doc.md", 0, -1, {"# Title", "", "Hello world"})
+	testing.expect(t, p.markdown_changed)
+	buf := neovim.markdown_buffer_find(&c.markdown, 7)
+	if !testing.expect(t, buf != nil) {return}
+	testing.expect_value(t, buf.path, "C:\\notes\\doc.md")
+	testing.expect_value(t, neovim.markdown_buffer_text(buf), "# Title\n\nHello world")
+	testing.expect_value(t, neovim.markdown_pos_to_offset(buf, 3, 6), 15)
+	l, col := neovim.markdown_offset_to_pos(buf, 15)
+	testing.expect_value(t, l, 3)
+	testing.expect_value(t, col, 6)
+	s, e := neovim.markdown_line_bounds(buf, 1)
+	testing.expect_value(t, s, 0)
+	testing.expect_value(t, e, 7)
+
+	// Incremental replace of line 1..2 with two lines.
+	_ = send_lines(&c, 7, "C:\\notes\\doc.md", 1, 2, {"First", "Second"})
+	testing.expect_value(t, neovim.markdown_buffer_text(buf), "# Title\nFirst\nSecond\nHello world")
+
+	// Visual Block ranges across multi-byte UTF-8 and a shorter line.
+	_ = send_lines(&c, 7, "C:\\notes\\doc.md", 0, -1, {"ab café", "x", "12 3456"})
+	ranges: [dynamic][2]int
+	defer delete(ranges)
+	neovim.markdown_visual_block_ranges(buf, 1, 3, 3, 4, &ranges)
+	testing.expect_value(t, len(ranges), 2)
+	text := neovim.markdown_buffer_text(buf)
+	if len(ranges) == 2 {
+		testing.expect_value(t, text[ranges[0][0]:ranges[0][1]], "ca")
+		testing.expect_value(t, text[ranges[1][0]:ranges[1][1]], "34")
+	}
+
+	// Detach removes and frees the buffer.
+	w: Writer
+	defer delete(w.bytes)
+	neovim.msgpack_write_array(&w, 3)
+	neovim.msgpack_write_uint(&w, 2)
+	neovim.msgpack_write_str(&w, "aiodev_md_buf_detach")
+	neovim.msgpack_write_array(&w, 1)
+	neovim.msgpack_write_int(&w, 7)
+	_, err := neovim.receive(&c, w.bytes[:])
+	testing.expect_value(t, err, neovim.Error.None)
+	testing.expect(t, neovim.markdown_buffer_find(&c.markdown, 7) == nil)
+}
+
+md_has_window :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	return len(c.markdown.windows) > 0 && len(c.markdown.buffers) > 0
+}
+
+md_mode_is :: proc(c: ^neovim.Client, data: rawptr) -> bool {
+	return c.markdown.mode == (^neovim.Markdown_Mode)(data)^
+}
+
+md_enabled_is :: proc(c: ^neovim.Client, data: rawptr) -> bool {
+	want := (^bool)(data)^
+	return len(c.markdown.windows) > 0 && c.markdown.windows[0].enabled == want
+}
+
+md_has_matches :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	return c.markdown.hlsearch && len(c.markdown.windows) > 0 && len(c.markdown.windows[0].matches) > 0
+}
+
+md_has_move :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	return len(c.markdown.visual_moves) > 0
+}
+
+md_text_contains :: proc(c: ^neovim.Client, data: rawptr) -> bool {
+	if len(c.markdown.buffers) == 0 {return false}
+	return strings.contains(neovim.markdown_buffer_text(&c.markdown.buffers[0]), (^string)(data)^)
+}
+
+@(test)
+real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^testing.T) {
+	root, root_err := os.make_directory_temp("", "aio-nvim-md-*", context.allocator)
+	if !testing.expect_value(t, root_err, nil) {return}
+	defer delete(root)
+	defer os.remove_all(root)
+	md_path := fmt.tprintf("%s\\note.md", root)
+	txt_path := fmt.tprintf("%s\\code.txt", root)
+	initial := "# Heading\n\n- [ ] task item\n\nBody paragraph\n"
+	if !testing.expect_value(t, os.write_entire_file(md_path, initial), nil) {return}
+	if !testing.expect_value(t, os.write_entire_file(txt_path, "plain text\n"), nil) {return}
+
+	c: neovim.Client
+	defer neovim.destroy(&c)
+	err := neovim.start(&c, {
+		argv          = {"nvim", "--embed", "--clean", "-n", "-i", "NONE", "--", md_path},
+		cwd           = root,
+		columns       = 80,
+		rows          = 24,
+		rich_markdown = true,
+	}, host.Waker{})
+	if err == .Not_Found {
+		log.info("nvim is not on PATH; skipping real Neovim markdown test")
+		return
+	}
+	if !testing.expect_value(t, err, neovim.Error.None) {return}
+	if !testing.expect(t, wait_until(&c, nil, md_has_window), "markdown window/buffer never attached") {return}
+	mw := &c.markdown.windows[0]
+	testing.expect(t, mw.enabled)
+	testing.expect_value(t, c.markdown.mode, neovim.Markdown_Mode.Normal)
+	buf := neovim.markdown_buffer_find(&c.markdown, mw.buffer)
+	if !testing.expect(t, buf != nil) {return}
+	testing.expect(t, strings.contains(neovim.markdown_buffer_text(buf), "# Heading"))
+
+	// Enter Insert mode, edit, and leave Insert mode -> triggers autosave to disk.
+	testing.expect_value(t, neovim.input(&c, "A edited"), neovim.Error.None)
+	want_insert := neovim.Markdown_Mode.Insert
+	testing.expect(t, wait_until(&c, &want_insert, md_mode_is), "insert mode not reported")
+	want_edited := "# Heading edited"
+	testing.expect(t, wait_until(&c, &want_edited, md_text_contains), "incremental edit not synced")
+	testing.expect_value(t, neovim.input(&c, "<Esc>"), neovim.Error.None)
+	want_normal := neovim.Markdown_Mode.Normal
+	testing.expect(t, wait_until(&c, &want_normal, md_mode_is), "return to normal mode not reported")
+
+	// Wait briefly for InsertLeave autosave.
+	saved := false
+	began := time.tick_now()
+	for time.tick_since(began) < 3 * time.Second && !saved {
+		_ = neovim.poll(&c)
+		if data, rerr := os.read_entire_file(md_path, context.temp_allocator); rerr == nil {
+			saved = strings.contains(string(data), "# Heading edited")
+		}
+		if !saved {time.sleep(20 * time.Millisecond)}
+	}
+	testing.expect(t, saved, "InsertLeave did not autosave rich-Markdown buffer")
+
+	// Toggle rich Markdown off and back on via :AioMarkdownDisable / :AioMarkdownToggle.
+	testing.expect_value(t, neovim.input(&c, ":AioMarkdownDisable<CR>"), neovim.Error.None)
+	want_off := false
+	testing.expect(t, wait_until(&c, &want_off, md_enabled_is), ":AioMarkdownDisable did not disable")
+	testing.expect_value(t, neovim.input(&c, ":AioMarkdownToggle<CR>"), neovim.Error.None)
+	want_on := true
+	testing.expect(t, wait_until(&c, &want_on, md_enabled_is), ":AioMarkdownToggle did not re-enable")
+
+	// Search with / -> hlsearch matches arrive.
+	testing.expect_value(t, neovim.input(&c, "/Body<CR>"), neovim.Error.None)
+	testing.expect(t, wait_until(&c, nil, md_has_matches), "hlsearch matches not reported")
+
+	// gj emits visual-row move notification.
+	clear(&c.markdown.visual_moves)
+	testing.expect_value(t, neovim.input(&c, "gj"), neovim.Error.None)
+	if testing.expect(t, wait_until(&c, nil, md_has_move), "gj did not emit aiodev_md_visual_move") {
+		testing.expect_value(t, c.markdown.visual_moves[0].direction, 1)
+		testing.expect_value(t, c.markdown.visual_moves[0].count, 1)
+	}
+
+	// Checkbox toggle via nvim_buf_set_text is undoable with u.
+	buf_id := c.markdown.windows[0].buffer
+	testing.expect_value(t, neovim.markdown_toggle_task(&c, buf_id, 2, 3, 'x'), neovim.Error.None)
+	want_checked := "- [x] task item"
+	testing.expect(t, wait_until(&c, &want_checked, md_text_contains), "checkbox toggle did not sync")
+	testing.expect_value(t, neovim.input(&c, "u"), neovim.Error.None)
+	want_unchecked := "- [ ] task item"
+	testing.expect(t, wait_until(&c, &want_unchecked, md_text_contains), "u did not undo checkbox toggle")
+
+	// Opening a non-Markdown vsplit keeps only the Markdown window in c.markdown.windows.
+	testing.expect_value(t, neovim.input(&c, fmt.tprintf(":vsplit %s<CR>", txt_path)), neovim.Error.None)
+	// Wait for the split to become current_win (different from the markdown window).
+	md_win := c.markdown.windows[0].window
+	split_active := false
+	began = time.tick_now()
+	for time.tick_since(began) < 3 * time.Second && !split_active {
+		_ = neovim.poll(&c)
+		split_active = c.markdown.current_win != md_win && len(c.markdown.windows) == 1
+		if !split_active {time.sleep(10 * time.Millisecond)}
+	}
+	testing.expect(t, split_active, "non-markdown vsplit should not be marked as a markdown window")
+	nvim_exits(t, &c)
+}

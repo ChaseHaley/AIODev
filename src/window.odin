@@ -62,6 +62,8 @@ Window :: struct {
 	// Every text field caret this window draws; ui_text points here.
 	carets: ui.Carets,
 	using markdown_pointer: Markdown_Pointer,
+	neovim_md_hover: Neovim_Markdown_Hover,
+	neovim_md_clicks: ui.Click_Run,
 	using resources: Workspace_View_Resources,
 	// Tiled panes easing to the places a split or close gave them; see pane_motion.odin.
 	pane_motion: Pane_Motion,

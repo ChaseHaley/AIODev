@@ -119,6 +119,8 @@ Start :: struct {
 	cwd: string,
 	env: []string,
 	columns, rows: int,
+	// Whether rich Markdown rendering starts enabled for markdown buffers in this Neovim.
+	rich_markdown: bool,
 }
 
 Poll :: struct {
@@ -132,6 +134,10 @@ Poll :: struct {
 	quit_cancelled: bool,
 	// Neovim sent program status reports, which Client.status holds.
 	status: bool,
+	// Attached Markdown buffers or per-window state changed (WORK-685).
+	markdown_changed: bool,
+	// A rich-Markdown window requested a visual-row gj/gk step.
+	markdown_move: bool,
 }
 
 Mouse_Button :: enum u8 {
@@ -276,6 +282,8 @@ Client :: struct {
 	views: []Grid_View,
 	// OSC 7501 reports Neovim sent since the caller last cleared this, back to back (WORK-548).
 	status: [dynamic]u8,
+	// Rich Markdown buffer mirrors and per-window state (WORK-685).
+	markdown: Markdown_State,
 	// Redraw handlers set these; receive resets them and returns them.
 	events: Poll,
 	fault: Error,
@@ -342,6 +350,13 @@ start :: proc(c: ^Client, options: Start, wake: host.Waker, allocator := context
 		msgpack_write_array(&c.sent, 0)
 		failure = transmit(c)
 	}
+	if failure == .None {
+		notification_begin(c, "nvim_exec_lua", 2)
+		msgpack_write_str(&c.sent, MARKDOWN_LUA)
+		msgpack_write_array(&c.sent, 1)
+		msgpack_write_bool(&c.sent, options.rich_markdown)
+		failure = transmit(c)
+	}
 	if failure != .None {
 		destroy(c)
 		return failure
@@ -358,6 +373,7 @@ destroy :: proc(c: ^Client) {
 	delete(c.directory, c.allocator)
 	delete(c.buffer, c.allocator)
 	delete(c.status)
+	markdown_state_destroy(c)
 	delete(c.pool, c.allocator)
 	delete(c.views, c.allocator)
 	delete(c.screen.highlights, c.allocator)
@@ -546,6 +562,14 @@ notification_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 			return
 		}
 		c.events.status = true
+	case "aiodev_md_lines":
+		markdown_lines_handle(c, r)
+	case "aiodev_md_buf_detach":
+		markdown_detach_handle(c, r)
+	case "aiodev_md_state":
+		markdown_state_handle(c, r)
+	case "aiodev_md_visual_move":
+		markdown_visual_move_handle(c, r)
 	case "nvim_error_event":
 		params, params_error := msgpack_read(r)
 		if params_error != .None || params.kind != .Array || params.count != 2 {return}

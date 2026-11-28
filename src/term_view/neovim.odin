@@ -77,6 +77,32 @@ Neovim_Frame :: struct {
 	cursor_blinking: bool,
 }
 
+// Optional per-window viewport renderer (WORK-685, D-111): lets the caller replace a Window grid's
+// scrollable viewport with a custom view (such as rich Markdown) while margins, other splits,
+// floats, shadows, blur and the unified cursor compose normally around it.
+Neovim_Window_Hook :: struct {
+	data:          rawptr,
+	draw_viewport: proc(
+		data: rawptr,
+		grid: ^neovim.Grid_View,
+		viewport: render.Rect,
+		clip: render.Rect,
+		list: ^render.Draw_List,
+	) -> (
+		handled: bool,
+		result: render.Build_Status,
+	),
+	cursor_cell:   proc(
+		data: rawptr,
+		grid: ^neovim.Grid_View,
+		viewport: render.Rect,
+	) -> (
+		cell: render.Rect,
+		hidden: bool,
+		override: bool,
+	),
+}
+
 // Changing the cursor's shape or the grid's geometry puts the cursor where it is at once, as a
 // terminal's does.
 @(private)
@@ -464,6 +490,7 @@ neovim_build :: proc(
 	metrics: Metrics,
 	style: Neovim_Style,
 	frame_time: render.Frame_Time,
+	hook: Neovim_Window_Hook = {},
 ) -> (
 	frame: Neovim_Frame,
 	result: render.Build_Status,
@@ -477,7 +504,7 @@ neovim_build :: proc(
 		v.generation = s.generation
 	}
 	pane := list.layers[len(list.layers) - 1]
-	cursor := neovim_cursor_place(v, s, origin, metrics, style, frame_time, &frame)
+	cursor := neovim_cursor_place(v, s, origin, metrics, style, frame_time, &frame, hook)
 	b := Builder{list = list, cache = cache, fonts = fonts, metrics = metrics}
 	cursor_text: [2]int
 	windows_sliding := false
@@ -511,7 +538,7 @@ neovim_build :: proc(
 		body: Maybe(Neovim_Cursor_Body)
 		if grid.id == s.cursor_grid && cursor.moving {body = Neovim_Cursor_Body{cursor.paint, style.cursor_effects}}
 		start := len(list.glyphs)
-		result = neovim_grid_draw(v, &b, client, s, &grid, draw, style.family, layer, body)
+		result = neovim_grid_draw(v, &b, client, s, &grid, draw, style.family, layer, body, hook)
 		if result != .Ok || list.error != .None {return}
 		if grid.id == s.cursor_grid {cursor_text = {start, len(list.glyphs)}}
 	}
@@ -622,6 +649,7 @@ neovim_cursor_place :: proc(
 	style: Neovim_Style,
 	frame_time: render.Frame_Time,
 	frame: ^Neovim_Frame,
+	hook: Neovim_Window_Hook = {},
 ) -> (placed: Neovim_Cursor_Placed) {
 	grid: ^neovim.Grid_View
 	for &candidate in s.grids {if candidate.id == s.cursor_grid {grid = &candidate}}
@@ -630,8 +658,32 @@ neovim_cursor_place :: proc(
 		neovim_cursor_reset(v)
 		return
 	}
-	cell := neovim_cursor_cell(v, grid, row, column, origin, metrics)
-	placed.paint, placed.moving = neovim_cursor_begin(v, s, grid, cell, style, metrics, origin, frame_time)
+	cell: render.Rect
+	custom := false
+	if grid.kind == .Window && hook.cursor_cell != nil {
+		top, rows := neovim_viewport(grid)
+		if rows > 0 {
+			draw_origin := neovim_grid_origin(v, grid, origin, metrics)
+			viewport := render.Rect {
+				draw_origin.x, draw_origin.y + f32(top) * metrics.cell_height,
+				f32(grid.columns) * metrics.cell_width, f32(rows) * metrics.cell_height,
+			}
+			override_cell, hidden, override := hook.cursor_cell(hook.data, grid, viewport)
+			if override {
+				if hidden {
+					neovim_cursor_reset(v)
+					return
+				}
+				cell, custom = override_cell, true
+			}
+		}
+	}
+	if !custom {
+		cell = neovim_cursor_cell(v, grid, row, column, origin, metrics)
+	}
+	placed.paint, placed.moving = neovim_cursor_begin(
+		v, s, grid, cell, style, metrics, origin, frame_time, custom,
+	)
 	placed.present = true
 	blinking := s.mode.blink_on > 0 && s.mode.blink_off > 0
 	frame.cursor_blinking = blinking && style.focused
@@ -653,6 +705,7 @@ neovim_grid_draw :: proc(
 	family: font.Family,
 	pane: render.Layer,
 	body: Maybe(Neovim_Cursor_Body),
+	hook: Neovim_Window_Hook = {},
 ) -> render.Build_Status {
 	if reserve(&v.paints, grid.columns) != nil {
 		b.list.error = .Out_Of_Memory
@@ -660,8 +713,33 @@ neovim_grid_draw :: proc(
 	}
 	m := b.metrics
 	b.origin = draw.origin
-	scroll := neovim_scroll_of(v, grid.id)
 	top, rows := neovim_viewport(grid)
+	if grid.kind == .Window && hook.draw_viewport != nil && rows > 0 {
+		viewport := render.Rect {
+			draw.origin.x, draw.origin.y + f32(top) * m.cell_height, f32(grid.columns) * m.cell_width,
+			f32(rows) * m.cell_height,
+		}
+		clip := neovim_intersect(pane.clip, viewport)
+		handled, hook_result := hook.draw_viewport(hook.data, grid, viewport, clip, b.list)
+		if hook_result != .Ok || b.list.error != .None {return hook_result}
+		if handled {
+			if render.push_layer(b.list, pane.clip, pane.radius) != .None {return .Ok}
+			for y in 0 ..< grid.rows {
+				if y >= top && y < top + rows {continue}
+				cells := grid.cells[y * grid.columns:][:grid.columns]
+				row_top := draw.origin.y + f32(y) * m.cell_height
+				if result := neovim_row_draw(v, b, client, s, cells, draw, family, row_top); result != .Ok {
+					return result
+				}
+			}
+			if smear, ok := body.?; ok {
+				corners := caret.motion_corners(&v.cursor.motion)
+				caret.paint_body_draw(b.list, smear.paint, corners, smear.effects, v.cursor.progress)
+			}
+			return .Ok
+		}
+	}
+	scroll := neovim_scroll_of(v, grid.id)
 	moving := scroll != nil && scroll.position != 0 && scroll.rows == rows && scroll.columns == grid.columns
 	for y in 0 ..< grid.rows {
 		if moving && y >= top && y < top + rows {continue}
@@ -818,6 +896,7 @@ neovim_cursor_begin :: proc(
 	metrics: Metrics,
 	origin: [2]f32,
 	frame_time: render.Frame_Time,
+	custom_cell := false,
 ) -> (
 	paint: Cursor_Paint,
 	moving: bool,
@@ -842,6 +921,7 @@ neovim_cursor_begin :: proc(
 	c := &v.cursor
 	key := Neovim_Cursor_Key{paint.shape, metrics, origin, {s.columns, s.rows}}
 	at := [2]int{grid.column + s.cursor_column, grid.row + s.cursor_row}
+	if custom_cell {at = {int(math.round(cell.x)), int(math.round(cell.y))}}
 	if !c.present || c.key != key || c.effects != e || !caret.effects_active(e) || frame_time.display == {} {
 		c^ = {key = key, cell = at, present = true}
 		c.motion = {effects = e, target = cell, head = cell, tail = cell}

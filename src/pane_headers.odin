@@ -304,6 +304,9 @@ pane_header_draw :: proc(
 		status, status_text = pane_status_line(app, reporter)
 	}
 	mode_label, mode_color := shell_mode_header_pill(app, entry)
+	if mode_label == "" && pane.content.kind == .Neovim {
+		mode_label, mode_color = neovim_mode_header_pill(app, pane.content.id)
+	}
 	aside: f32
 	if view != nil {
 		view.header_status_drawn = status.glyph != .None || mode_label != "" || l.widget.width > 0

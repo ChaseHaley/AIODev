@@ -455,6 +455,11 @@ markdown_open_at :: proc(
 	floating := false,
 	heading := "",
 ) -> bool {
+	if markdown_uses_neovim(app) {
+		return neovim_markdown_open_at(
+			app, w, workspace, tab_index, node, path, direction, ratio, focus, floating, heading,
+		)
+	}
 	walk := workspace_panes(app, workspace)
 	for shown, ok := workspace_pane_next(&walk); ok; shown, ok = workspace_pane_next(&walk) {
 		if shown.content.kind != .Markdown {continue}
@@ -487,6 +492,9 @@ markdown_open_placed :: proc(
 	path: string,
 	placement: Pane_Placement,
 ) -> bool {
+	if markdown_uses_neovim(app) {
+		return neovim_markdown_open_placed(app, w, node, path, placement)
+	}
 	acting, beside, found := pane_placement_window(app, w, node, placement)
 	if !found {return false}
 	pane := markdown_pane_create(app, path, true)
@@ -548,6 +556,15 @@ control_markdown_open :: proc(
 	defer localpath.open_file_destroy(&file)
 	if file.confirm {return outcome_failure(.Failed, "that file type is not shown as Markdown")}
 	if .Float in invocation.given {
+		if markdown_uses_neovim(app) {
+			if !neovim_markdown_open_at(
+				app, w, target.workspace, target.pane.tab, target.pane.node, file.target,
+				focus = invocation.focus, floating = true,
+			) {
+				return outcome_failure(.Failed, "could not open the file")
+			}
+			return {}
+		}
 		pane := markdown_pane_create(app, file.target, true)
 		if pane == nil ||
 		   !pane_place(app, w, target.workspace, target.pane.tab, target.pane.node,

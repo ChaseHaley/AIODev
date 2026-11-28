@@ -1287,12 +1287,14 @@ draw_run :: proc(
 	find: Markdown_Find,
 	selected_from, selected_to: int,
 	selected_ink: Maybe(render.Color),
+	block_selection: []markdown.Match = nil,
 ) -> render.Build_Status {
 	m := &v.faces[run.face]
 	shown := text^
 	shown.size_px = m.size_px
 	pen := x
 	next := match_after(find.matches, int(run.start))
+	next_block := match_after(block_selection, int(run.start))
 	for r, at in string(doc.text[run.start:run.end]) {
 		advance := rune_advance(v, run.face, r)
 		if r != ' ' && r != '\t' && r != '\n' {
@@ -1300,7 +1302,11 @@ draw_run :: proc(
 				offset := int(run.start) + at
 				for next < len(find.matches) && find.matches[next].end <= offset {next += 1}
 				matched := next < len(find.matches) && find.matches[next].start <= offset
-				in_selection := offset >= selected_from && offset < selected_to
+				for next_block < len(block_selection) && block_selection[next_block].end <= offset {
+					next_block += 1
+				}
+				in_block := next_block < len(block_selection) && block_selection[next_block].start <= offset
+				in_selection := in_block || (offset >= selected_from && offset < selected_to)
 				ink := matched && !in_selection ? find.foreground : color
 				if selected, recolour := selected_ink.?; recolour && in_selection {ink = selected}
 				if result := ui.draw_glyph(&shown, list, g, pen, baseline, ink); result != .Ok {return result}
@@ -1375,6 +1381,8 @@ markdown_draw :: proc(
 	// The edit caret's text offset, or -1 for none.
 	caret := -1,
 	folds: Markdown_Folds = {hover = -1},
+	// Optional sorted non-overlapping selection ranges (for Neovim Visual Block mode).
+	block_selection: []markdown.Match = nil,
 ) -> render.Build_Status {
 	if render.push_layer(list, g.area, 0) != .None {return .Ok}
 	origin_y := g.top - f32(v.scroll)
@@ -1449,7 +1457,18 @@ markdown_draw :: proc(
 				continue
 			}
 			draw_matches(v, doc, list, find, run, x, line.top + origin_y, line.height)
-			if from < to && int(run.end) > from && int(run.start) < to {
+			if len(block_selection) > 0 {
+				for bi := match_after(block_selection, int(run.start));
+				    bi < len(block_selection) && block_selection[bi].start < int(run.end);
+				    bi += 1 {
+					start := max(block_selection[bi].start, int(run.start))
+					stop := min(block_selection[bi].end, int(run.end))
+					left := string_advance(v, run.face, string(doc.text[run.start:start]))
+					middle := string_advance(v, run.face, string(doc.text[start:stop]))
+					rect := render.Rect{x + left, line.top + origin_y, middle, line.height}
+					ui.draw_rect(list, {rect = rect, color = theme.text_selection})
+				}
+			} else if from < to && int(run.end) > from && int(run.start) < to {
 				start, stop := max(from, int(run.start)), min(to, int(run.end))
 				left := string_advance(v, run.face, string(doc.text[run.start:start]))
 				middle := string_advance(v, run.face, string(doc.text[start:stop]))
@@ -1459,6 +1478,7 @@ markdown_draw :: proc(
 			color := run_text_color(c, run)
 			result := draw_run(
 				v, doc, text, list, run, x, baseline, color, find, from, to, theme.text_selection_text,
+				block_selection,
 			)
 			if result != .Ok {return result}
 			thickness := max(1, math.round(v.scale))

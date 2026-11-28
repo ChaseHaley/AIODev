@@ -116,6 +116,9 @@
     "neovim_directory": {
       "lane": "headless"
     },
+    "neovim_markdown": {
+      "lane": "headless"
+    },
     "neovim_panes": {
       "lane": "headless"
     },

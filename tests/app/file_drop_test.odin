@@ -28,6 +28,7 @@ Drop_Fixture :: struct {
 @(private = "file", require_results)
 drop_fixture_create :: proc(t: ^testing.T, f: ^Drop_Fixture, name: string) -> bool {
 	if !palette_fixture_create(t, &f.palette, name, false) {return false}
+	f.palette.state.settings.markdown.editor = .Builtin
 	root, err := os.make_directory_temp("", "aio-file-drop-*", context.allocator)
 	if !testing.expect_value(t, err, nil) {return false}
 	f.root = root

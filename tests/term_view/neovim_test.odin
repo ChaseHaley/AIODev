@@ -621,3 +621,100 @@ neovim_see_through_floats_blur_what_shows_through :: proc(t: ^testing.T) {
 	testing.expectf(t, bled[2] > 20, "red shows through the float beside its cell: %v", bled)
 	testing.expect_value(t, cell_pixel(&f, blurred, 1, 3, edge, 1), [4]u8{0, 255, 0, 255})
 }
+
+// Per-window hook (WORK-685, D-111): replaces a Window grid's scrollable viewport with custom content
+// while keeping its top margin (winbar), floats above it in z-order, and overridden cursor placement.
+@(test)
+neovim_window_hook_replaces_viewport_preserves_margins_and_composes_floats_above :: proc(t: ^testing.T) {
+	f, ok := headless_create(t)
+	defer fixture_destroy(&f)
+	if !ok {return}
+	c: neovim.Client
+	defer neovim.destroy(&c)
+	v: term_view.Neovim_View
+	defer term_view.neovim_view_destroy(&v)
+
+	// Window grid 2 (win 1000) covers 20x4 with a 1-row green top margin (winbar); Float grid 3 covers
+	// columns 6..10 on row 2 in red.
+	w: neovim.Msgpack_Writer
+	redraw_begin(&w, 15)
+	write_highlight(&w, 1, 0x00FF00, 0) // green winbar
+	write_highlight(&w, 2, 0xFF0000, 0) // red float
+	redraw_event(&w, "grid_resize", 3)
+	write_ints(&w, 2, COLUMNS, ROWS)
+	redraw_event(&w, "win_pos", 6)
+	write_ints(&w, 2, 1000, 0, 0, COLUMNS, ROWS)
+	redraw_event(&w, "win_viewport_margins", 6)
+	write_ints(&w, 2, 1000, 1, 0, 0, 0)
+	write_blank_line(&w, 2, 0, 1, COLUMNS)
+	redraw_event(&w, "grid_resize", 3)
+	write_ints(&w, 3, 4, 1)
+	redraw_event(&w, "win_float_pos", 11)
+	write_ints(&w, 3, 1001)
+	neovim.msgpack_write_str(&w, "NW")
+	write_ints(&w, 2, 2, 6)
+	neovim.msgpack_write_bool(&w, true)
+	write_ints(&w, 50, 3, 2, 6)
+	write_blank_line(&w, 3, 0, 2, 4)
+	redraw_event(&w, "grid_cursor_goto", 3)
+	write_ints(&w, 2, 1, 0)
+	if !testing.expect(t, redraw_send(&c, &w)) {return}
+
+	Hook_State :: struct {
+		called:      bool,
+		cursor_rect: render.Rect,
+	}
+	hs := Hook_State{
+		cursor_rect = {
+			2 * f.metrics.cell_width,
+			2 * f.metrics.cell_height,
+			f.metrics.cell_width,
+			f.metrics.cell_height,
+		},
+	}
+	hook := term_view.Neovim_Window_Hook {
+		data = &hs,
+		draw_viewport = proc(
+			data: rawptr,
+			grid: ^neovim.Grid_View,
+			viewport: render.Rect,
+			clip: render.Rect,
+			list: ^render.Draw_List,
+		) -> (bool, render.Build_Status) {
+			if grid.window != 1000 {return false, .Ok}
+			(^Hook_State)(data).called = true
+			_ = render.push_layer(list, clip, 0)
+			_ = render.push_rect(list, {rect = viewport, color = {0, 0, 1, 1}})
+			return true, .Ok
+		},
+		cursor_cell = proc(
+			data: rawptr,
+			grid: ^neovim.Grid_View,
+			_: render.Rect,
+		) -> (render.Rect, bool, bool) {
+			if grid.window != 1000 {return {}, false, false}
+			return (^Hook_State)(data).cursor_rect, false, true
+		},
+	}
+	style := term_view.Neovim_Style {
+		family = f.family, focused = true, cursor_visible = true,
+		cursor_color = {1, 1, 0, 1}, cursor_text = {0, 0, 0, 1}, minimum_contrast = 1,
+		cursor_effects = {preset = .Off},
+	}
+	render.draw_list_reset(&f.list)
+	clip := render.Rect{0, 0, f.metrics.cell_width * COLUMNS, f.metrics.cell_height * ROWS}
+	testing.expect_value(t, render.push_layer(&f.list, clip, 0), render.Error.None)
+	frame, res := term_view.neovim_build(
+		&v, &c, f.fonts, &f.cache, &f.list, {0, 0}, f.metrics, style, frame_at(0), hook,
+	)
+	testing.expect_value(t, res, render.Build_Status.Ok)
+	testing.expect(t, hs.called)
+	testing.expect_value(t, render.frame_render(f.device, f.surface, &f.list, frame.background), render.Error.None)
+	pixels, err := render.surface_read_pixels(f.device, f.surface, context.temp_allocator)
+	testing.expect_value(t, err, render.Error.None)
+	// Pixels are BGRA: green margin on row 0, blue hook on row 1, red float on (7, 2), yellow cursor on (2, 2).
+	testing.expect_value(t, cell_pixel(&f, pixels, 0, 0, 1, 1), [4]u8{0, 255, 0, 255})
+	testing.expect_value(t, cell_pixel(&f, pixels, 0, 1, 1, 1), [4]u8{255, 0, 0, 255})
+	testing.expect_value(t, cell_pixel(&f, pixels, 7, 2, 1, 1), [4]u8{0, 0, 255, 255})
+	testing.expect_value(t, cell_pixel(&f, pixels, 2, 2, 1, 1), [4]u8{0, 255, 255, 255})
+}

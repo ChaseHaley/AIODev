@@ -96,6 +96,7 @@ right here.
 control.enabled = true
 shell.command = pwsh.exe -NoLogo -NoProfile -NoExit
 cursor.blink = false
+markdown.editor = builtin
 window.columns = 170
 window.rows = 50
 "@ | Set-Content -LiteralPath $settings -Encoding utf8

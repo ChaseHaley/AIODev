@@ -35,7 +35,7 @@ edit_fixture_start :: proc(
 	if !testing.expect_value(t, err, nil) {return nil, nil}
 	f.directory = directory
 	f.file = strings.concatenate({directory, "\\note.md"})
-	settings := idle_shell_settings(t, "cursor.blink = false\n")
+	settings := idle_shell_settings(t, "cursor.blink = false\nmarkdown.editor = builtin\n")
 	settings_path := strings.concatenate({directory, "/settings.ini"}, context.temp_allocator)
 	if !testing.expect_value(t, os.write_entire_file(settings_path, settings), nil) {return nil, nil}
 	if !testing.expect_value(t, os.write_entire_file(f.file, source), nil) {return nil, nil}

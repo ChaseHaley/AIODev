@@ -49,6 +49,7 @@ $lines | Set-Content -LiteralPath $plan -Encoding utf8
 control.enabled = true
 shell.command = pwsh.exe -NoLogo -NoProfile -NoExit
 cursor.blink = false
+markdown.editor = builtin
 window.columns = 170
 window.rows = 40
 "@ | Set-Content -LiteralPath $settings -Encoding utf8
