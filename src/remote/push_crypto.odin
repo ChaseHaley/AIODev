@@ -21,6 +21,9 @@ VAPID_PUB_LEN :: 65
 PUSH_AUTH_LEN :: 16
 PUSH_SALT_LEN :: 16
 PUSH_HEADER_LEN :: 86
+// The VAPID `sub` claim: a contact for the push service. Apple's service refuses every push with
+// 403 BadJwtToken when it names localhost, so it is the project's public address.
+VAPID_SUBJECT :: "https://github.com/ChaseHaley/AIODev"
 
 Push_Subscription :: struct {
 	endpoint: string `json:"endpoint"`,
@@ -118,7 +121,7 @@ vapid_auth_header :: proc(
 		sub: string `json:"sub"`,
 	}
 	claims_bytes, m_err := json.marshal(
-		Vapid_Claims{aud = aud, exp = exp_unix, sub = "mailto:aiodev@localhost"},
+		Vapid_Claims{aud = aud, exp = exp_unix, sub = VAPID_SUBJECT},
 		{},
 		context.temp_allocator,
 	)

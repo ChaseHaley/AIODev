@@ -191,9 +191,14 @@ push_worker_loop :: proc(t: ^thread.Thread) {
 
 		for sub in subs {
 			status := push_deliver_one(priv, pub, sub, transmute([]u8)msg.payload, msg.urgent)
-			if status == 404 || status == 410 {
+			switch {
+			case status == 404 || status == 410:
 				log.infof("remote: pruning expired push subscription (%d)", status)
 				push_worker_unsubscribe(pw, sub.endpoint)
+			case status < 200 || status >= 300:
+				// The endpoint itself is a capability URL; its origin names the push service.
+				origin, _ := endpoint_origin(sub.endpoint)
+				log.errorf("remote: Web Push to %s failed with HTTP status %d (0: not sent)", origin, status)
 			}
 		}
 		delete(msg.payload, runtime.heap_allocator())

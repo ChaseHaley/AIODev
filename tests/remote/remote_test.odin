@@ -265,6 +265,19 @@ vapid_es256_jwt_signs_and_verifies :: proc(t: ^testing.T) {
 	testing.expect(t, c_ok)
 	testing.expect(t, strings.contains(string(claims_raw), `"aud":"https://web.push.apple.com"`))
 	testing.expect(t, strings.contains(string(claims_raw), `"exp":1900000000`))
+	// Apple's push service answers 403 BadJwtToken to a subject at localhost, so no push reaches an iPhone.
+	Claims :: struct {
+		sub: string,
+	}
+	claims: Claims
+	testing.expect_value(t, json.unmarshal(claims_raw, &claims, allocator = context.temp_allocator), nil)
+	testing.expectf(
+		t,
+		(strings.has_prefix(claims.sub, "https://") || strings.has_prefix(claims.sub, "mailto:")) &&
+		!strings.contains(claims.sub, "localhost"),
+		"VAPID subject %q is not a contact Apple accepts",
+		claims.sub,
+	)
 	signing_input := jwt[:last_dot]
 	sig_b64 := jwt[last_dot + 1:]
 	sig, sig_ok := remote.base64url_decode(sig_b64, context.temp_allocator)
