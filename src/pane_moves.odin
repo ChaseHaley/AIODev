@@ -66,6 +66,13 @@ pane_operation_apply :: proc(
 	edge := op.place == .Edge
 	within := op.source == op.destination
 	linked := op.slot != layout.INVALID_NODE
+	// A pane dropped on a place with tabs goes beside the whole place, whose root is a split.
+	if op.place == .Beside && !linked && int(op.target) < len(destination.nodes) {
+		if _, beside_pane := destination.nodes[op.target].(layout.Pane); !beside_pane {
+			if within {return layout.move_pane_beside(source, op.node, op.target, op.direction)}
+			return layout.transfer_subtree(source, destination, op.node, op.target, op.direction, 0, false)
+		}
+	}
 	switch {
 	case op.place == .New_Tab:
 		return layout.INVALID_NODE, false

@@ -294,7 +294,10 @@ pane_drag_target_move :: proc(
 	tabs := pane_drop_tabs(app, w, x, y, swap)
 	pane_drag_hover(app, source_window, carry, w, tabs.destination, tabs.on_tab, swap,
 		host.clock_now(&app.clock))
-	next := pane_drop_place(app, w, x, y, tabs, carry.source, carry.node, swap, span = carry.span)
+	own := tabs.destination == carry.source
+	entered := place_drag_hover(app, w, carry, x, y, own, host.clock_now(&app.clock))
+	next := pane_drop_place(app, w, x, y, tabs, carry.source, carry.node, swap, span = carry.span,
+		entered = entered)
 	// Tabs moved along their own strip move live, as app tabs do; anywhere else they are back in their order.
 	if drop, placed := &next.(Pane_Drop); placed && drop.place == .Reorder {
 		drop.index = place_strip_drag_along(app, w, carry, x)
@@ -382,6 +385,7 @@ pane_drop_place :: proc(
 	swap: bool,
 	edges := true,
 	span := Pane_Span.Pane,
+	entered := layout.INVALID_NODE,
 ) -> Pane_Destination {
 	destination := tabs.destination
 	target, direction := layout.INVALID_NODE, layout.Direction.Left
@@ -431,7 +435,13 @@ pane_drop_place :: proc(
 			place, target = .Join, layout.stack_root(tree, row.node)
 			index = layout.stack_index(tree, shown) + 1
 		} else if pane, found := layout.hit_test(w.panes[:], x, y); found {
-			if !own || !node_under(tree, moved, pane.node) {
+			// A place with tabs takes a drop beside it whole, as one pane, until the drag enters it by resting
+			// on a tab of its strip: only then does a drop land beside a pane inside the tab it shows.
+			root := layout.stack_root(tree, pane.node)
+			whole, placed := place_rect_of(w, root)
+			if !swap && placed && layout.stack_count(tree, root) >= 2 && root != entered {
+				if !(own && moved == root) {target, direction = root, nearest_side(whole, x, y)}
+			} else if !own || !node_under(tree, moved, pane.node) {
 				target, direction = pane.node, nearest_side(pane.rect, x, y)
 			}
 		}

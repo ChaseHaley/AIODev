@@ -500,3 +500,44 @@ restoring_repairs_stacks_and_refuses_stacks_inside_tabs :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, !layout.unflatten(&l, stack_inside_tab, 1, {.Terminal}))
 }
+
+// A pane goes beside a whole place: out of a tab holding a split, from beside the place, and as a whole tab
+// of the place, which leaves the place with its other tab; the place keeps its other tabs.
+@(test)
+a_pane_moves_beside_a_whole_place :: proc(t: ^testing.T) {
+	{
+		l: layout.Layout
+		defer layout.destroy(&l)
+		_, b, c, d := tree_with_split_tab(t, &l)
+		l.focus = d
+		moved, ok := layout.move_pane_beside(&l, d, layout.stack_root(&l, b), .Right)
+		if !testing.expect(t, ok) {return}
+		testing.expect_value(t, l.focus, moved)
+		testing.expect_value(t, layout.stack_count(&l, moved), 1)
+		testing.expect_value(t, layout.stack_count(&l, b), 2)
+		testing.expect_value(t, layout.stack_root(&l, c), layout.stack_root(&l, b))
+		rects := placed(&l)
+		testing.expect_value(t, len(rects), 3)
+		testing.expect_value(t, rects[len(rects) - 1].content, terminal(4))
+	}
+	{
+		l: layout.Layout
+		defer layout.destroy(&l)
+		a, b, _ := tree_with_stack(t, &l)
+		moved, ok := layout.move_pane_beside(&l, a, layout.stack_root(&l, b), .Down)
+		if !testing.expect(t, ok) {return}
+		testing.expect_value(t, layout.stack_count(&l, moved), 1)
+		testing.expect_value(t, layout.stack_count(&l, b), 2)
+	}
+	{
+		l: layout.Layout
+		defer layout.destroy(&l)
+		_, b, c := tree_with_stack(t, &l)
+		moved, ok := layout.move_pane_beside(&l, c, layout.stack_root(&l, c), .Right)
+		if !testing.expect(t, ok) {return}
+		testing.expect_value(t, layout.stack_count(&l, moved), 1)
+		testing.expect_value(t, layout.stack_count(&l, b), 1)
+		testing.expect(t, !layout.pane_hidden(&l, b))
+		testing.expect_value(t, len(placed(&l)), 3)
+	}
+}

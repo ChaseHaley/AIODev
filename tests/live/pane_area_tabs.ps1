@@ -144,6 +144,32 @@ function Journey([int] $Dpi) {
         $s = State
         Check ($s['panes.count'] -eq '3' -and $s['panes.focused'] -eq $lower) "$tag a tab keeps its focused pane"
 
+        # A pane dragged over the place lands beside the whole place, not inside its tab; resting on the
+        # shown tab for a moment enters the place, and the drop lands beside the pane under the pointer.
+        $ptag = $tag -replace '^unified', 'placement'
+        $scale = [double]$s['window.scale']
+        $place = Rect $s['place.1.rect']
+        $side = "$([int]($place[0] + $place[2] - 40 * $scale)),$([int]($place[1] + $place[3] - 120 * $scale))"
+        $origin = Title-Point $s $left[0]
+        Aio mouse down $origin --px | Out-Null
+        Aio mouse move $side --px | Out-Null
+        $s = State
+        Check ($s['panes.drop.place'] -eq 'beside' -and $s['panes.drop.shown'] -eq 'true' -and
+            $s['panes.count'] -eq '3') "$tag a pane over a place goes beside the whole place"
+        Shot "$ptag-beside-place" | Out-Null
+        Aio mouse move (Point $s 'place.1.tab.2.rect' -12) --px | Out-Null
+        Start-Sleep -Milliseconds 500
+        Aio mouse move (Point $s 'place.1.tab.2.rect' -10) --px | Out-Null
+        Aio mouse move $side --px | Out-Null
+        $inside = State
+        Shot "$ptag-entered" | Out-Null
+        Aio mouse move $origin --px | Out-Null
+        Aio mouse up $origin --px | Out-Null
+        Check ($inside['panes.drop.place'] -eq 'beside' -and $inside['panes.drop.shown'] -eq 'true') `
+            "$tag resting on the shown tab enters the place"
+        $s = State
+        Check ($s['panes.count'] -eq '3' -and $s['place.1.shown'] -eq '1') "$tag the drag left the place as it was"
+
         # The pointer is the title bar's: the arrow on the shown tab, the hand on another.
         Aio mouse move (Point $s 'place.1.tab.2.rect' -12) --px | Out-Null
         Check ((State)['pointer.shape'] -eq 'arrow') "$tag the arrow on the shown tab"

@@ -90,6 +90,16 @@ Pane_Carry :: struct {
 	// The drop outline as x, y, width and height, and its fade in.
 	ghost:       [4]ui.Motion,
 	reveal:      ui.Motion,
+	// The place the drag entered by resting on a tab of its strip, by that tab's key: drops over its panes
+	// land beside a pane inside the tab it shows, not beside the whole place. Nil outside every place.
+	entered:     Maybe(layout.Content),
+	// The strip tab the pointer rests on, by key, and when resting there enters its place.
+	place_hover: Maybe(Place_Hover),
+}
+
+Place_Hover :: struct {
+	key: layout.Content,
+	at:  time.Tick,
 }
 
 // The window a pane drag is over, 0 outside every window, and the tab it showed on arrival, which leaving the
@@ -353,8 +363,9 @@ drag_hover_deadline :: proc(w: ^Window) -> (time.Tick, bool) {
 	if a == nil {return {}, false}
 	carry, pane := a.carry.(Pane_Carry)
 	if !pane {return {}, false}
-	hover, armed := carry.visit.hover.?
-	return hover.at, armed
+	if hover, armed := carry.visit.hover.?; armed {return hover.at, true}
+	place, resting := carry.place_hover.?
+	return place.at, resting
 }
 
 // Whether w's drag reaches window `id`: by visiting it, dropping there or preparing it.

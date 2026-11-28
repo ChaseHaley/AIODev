@@ -377,6 +377,35 @@ subtree_move :: proc(l: ^Layout, id, target: Node_Id, direction: Direction) -> b
 	return true
 }
 
+// Moves pane `node` beside `target`, any node, such as the root of a place with tabs, on its `direction`
+// side, as move_pane moves a pane beside a pane: a pane dropped on a place goes beside the whole place, out
+// of its tab when it was in one. A pane leaving the split `target` itself goes beside the node that takes
+// the split's place. Focus follows a focused pane; the tiling keeps a pane to show.
+@(require_results)
+move_pane_beside :: proc(l: ^Layout, node, target: Node_Id, direction: Direction) -> (Node_Id, bool) {
+	if node == target || int(node) >= len(l.nodes) || int(target) >= len(l.nodes) {
+		return INVALID_NODE, false
+	}
+	pane, ok := l.nodes[node].(Pane)
+	if _, vacant := l.nodes[target].(Vacant); !ok || vacant {return INVALID_NODE, false}
+	if node_linked(l, target) || link_root(l, target) != INVALID_NODE {return INVALID_NODE, false}
+	if pane_tiled(l, node) && float_root(l, target) != INVALID_NODE && pane_last_shown(l, node) {
+		return INVALID_NODE, false
+	}
+	if reserve(&l.nodes, len(l.nodes) + 2) != nil {return INVALID_NODE, false}
+	anchor := target
+	if parent := parent_of(l, node); parent == target {
+		branch := l.nodes[parent].(Split)
+		anchor = branch.first == node ? branch.second : branch.first
+	}
+	pane_settle(&pane)
+	focused := l.focus == node
+	if !remove(l, node) {return INVALID_NODE, false}
+	added := place_pane(l, anchor, pane, direction)
+	if focused {l.focus = added}
+	return added, true
+}
+
 // Moves pane `node`'s tab `delta` places along its place's order, where it shows; false past either end.
 @(require_results)
 stack_move :: proc(l: ^Layout, node: Node_Id, delta: int) -> bool {
