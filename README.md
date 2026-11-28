@@ -70,18 +70,22 @@ Releases are not code signed yet, so Windows SmartScreen may warn on first launc
 
 ## Neovim follows the theme
 
-Neovim run in an AIODev pane can follow the active theme, live. AIODev writes the theme to
-`<data folder>\nvim\current.json` whenever it changes and gives panes its path in `AIODEV_THEME_FILE`.
-The plugin that reads it is the `nvim` folder beside `aiodev.exe`. Add this to your `init.lua`:
+Neovim run in an AIODev pane can follow the active theme, live, through the `aiodev` colorscheme.
+AIODev writes the theme to `<data folder>\nvim\current.json` whenever it changes and gives panes its
+path in `AIODEV_THEME_FILE`. The plugin that reads it is the `nvim` folder beside `aiodev.exe`. Add
+this to your `init.lua`:
 
 ```lua
-if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim") require("aiodev_theme").setup() end
+if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim") require("aiodev_theme").setup() vim.cmd.colorscheme("aiodev") end
 ```
 
-The plugin sets `background`, applies the theme's colorscheme when it is installed and otherwise one
-generated from the theme's palette (`:colorscheme aiodev`). It installs nothing. Outside AIODev
-`AIODEV_CLI` is unset and nothing happens. Neovim configs that do not use the plugin and follow
-`background` also switch live, because AIODev reports light or dark to programs that ask for it.
+`setup()` never picks a colorscheme; theme changes recolour Neovim only while `aiodev` is the selected
+colorscheme. Then the plugin sets `background` and applies the theme's colorscheme when it is
+installed, and otherwise one generated from the theme's palette. Run any other `:colorscheme` and
+AIODev leaves it alone until you run `:colorscheme aiodev` again. It installs nothing. Outside
+AIODev `AIODEV_CLI` is unset and nothing happens. Neovim configs that do not use the plugin and
+follow `background` also switch live, because AIODev reports light or dark to programs that ask for
+it.
 
 The generated colorscheme covers Neovim's interface, Vim syntax, Tree-sitter captures, LSP semantic
 tokens, diagnostics and the groups of popular plugins (gitsigns, Telescope, fzf-lua, nvim-tree,

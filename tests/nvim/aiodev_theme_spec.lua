@@ -90,9 +90,9 @@ local function normal_background()
   return normal.bg and string.format("#%06x", normal.bg) or "none"
 end
 
--- Colorschemes that stand in for installed community plugins, as the real ones behave: they clear the
--- highlights and set 'background' and g:colors_name.
-for name, background in pairs({ ["tokyonight-day"] = "light", ["tokyonight-storm"] = "dark" }) do
+-- Colorschemes that stand in for installed community plugins and the user's own, as the real ones
+-- behave: they clear the highlights and set 'background' and g:colors_name.
+for name, background in pairs({ ["tokyonight-day"] = "light", ["tokyonight-storm"] = "dark", ["users-own"] = "dark" }) do
   vim.fn.mkdir(root .. "/community/colors", "p")
   write_file(
     root .. "/community/colors/" .. name .. ".lua",
@@ -133,14 +133,23 @@ end)()
 vim.api.nvim_create_autocmd("VimEnter", {
   once = true,
   callback = vim.schedule_wrap(guarded(function()
-    check("installed colorscheme applied at start", vim.g.colors_name == "tokyonight-storm", vim.g.colors_name)
-    check("background follows the record at start", vim.o.background == "dark", vim.o.background)
-
+    check("setup alone selects no colorscheme", vim.g.colors_name == nil, vim.g.colors_name)
     publish(record("day", true, "tokyonight-day"))
-    check("live: installed colorscheme follows a rewrite", wait_for(function()
+    vim.wait(400)
+    check("a theme change leaves an unselected colorscheme alone", vim.g.colors_name == nil and vim.o.background == "dark",
+      tostring(vim.g.colors_name) .. " " .. vim.o.background)
+
+    vim.cmd.colorscheme("aiodev")
+    check(":colorscheme aiodev hands over to the theme's installed colorscheme", wait_for(function()
       return vim.g.colors_name == "tokyonight-day"
     end), vim.g.colors_name)
-    check("live: background follows", vim.o.background == "light", vim.o.background)
+    check("background follows the record", vim.o.background == "light", vim.o.background)
+
+    publish(record("storm", false, "tokyonight-storm"))
+    check("live: installed colorscheme follows a rewrite", wait_for(function()
+      return vim.g.colors_name == "tokyonight-storm"
+    end), vim.g.colors_name)
+    check("live: background follows", vim.o.background == "dark", vim.o.background)
 
     publish(record("mocha", false, "catppuccin-mocha"))
     check("missing colorscheme falls back to the generated one", wait_for(function()
@@ -180,13 +189,30 @@ vim.api.nvim_create_autocmd("VimEnter", {
       return vim.g.colors_name == "tokyonight-storm" and vim.o.background == "dark"
     end), vim.g.colors_name)
 
-    vim.cmd.colorscheme("tokyonight-day")
+    vim.o.background = "light"
+    publish(record("day-again", true, "tokyonight-day"))
+    check("the community scheme's own reload keeps aiodev selected", wait_for(function()
+      return vim.g.colors_name == "tokyonight-day"
+    end), vim.g.colors_name)
+
+    vim.cmd.colorscheme("users-own")
+    publish(record("storm-ignored", false, "tokyonight-storm"))
+    vim.wait(400)
+    check("after switching away a theme change keeps the user's colorscheme", vim.g.colors_name == "users-own",
+      vim.g.colors_name)
+    publish(record("mocha-ignored", false, "catppuccin-mocha"))
+    vim.wait(400)
     vim.api.nvim_exec_autocmds("FocusGained", {})
     vim.wait(200)
-    check("focus without a change keeps the user's colorscheme", vim.g.colors_name == "tokyonight-day", vim.g.colors_name)
+    check("focus keeps the user's colorscheme", vim.g.colors_name == "users-own", vim.g.colors_name)
 
     vim.cmd.colorscheme("aiodev")
-    check(":colorscheme aiodev regenerates from the last record", normal_background() == "#101010", normal_background())
+    check(":colorscheme aiodev again shows the last record", vim.g.colors_name == "aiodev"
+      and normal_background() == "#101010", normal_background())
+    publish(record("day-followed", true, "tokyonight-day"))
+    check("reselected: theme changes are followed again", wait_for(function()
+      return vim.g.colors_name == "tokyonight-day"
+    end), vim.g.colors_name)
 
     io.stdout:write(failures == 0 and "ALL PASS\n" or string.format("%d FAILED\n", failures))
     io.stdout:flush()

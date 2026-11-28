@@ -80,10 +80,10 @@ vim.api.nvim_create_autocmd("VimEnter", { callback = vim.schedule_wrap(line) })
 '@
 $withPlugin = @'
 vim.opt.rtp:prepend([[__SCRATCH__]] .. "/community")
-if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim") require("aiodev_theme").setup() end
+if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim") require("aiodev_theme").setup() vim.cmd.colorscheme("aiodev") end
 '@
 New-Item -ItemType Directory -Force (Join-Path $scratch 'community/colors') | Out-Null
-foreach ($pair in @(@('tokyonight-day', 'light'), @('tokyonight-storm', 'dark'))) {
+foreach ($pair in @(@('tokyonight-day', 'light'), @('tokyonight-storm', 'dark'), @('users-own', 'dark'))) {
     [IO.File]::WriteAllText((Join-Path $scratch "community/colors/$($pair[0]).lua"),
         "vim.cmd('highlight clear') vim.o.background = '$($pair[1])' vim.g.colors_name = '$($pair[0])'")
 }
@@ -130,6 +130,17 @@ try {
     Wait-Log $followLog 'colors=aiodev background=light normal=#e1e2e7' 'plugin: customized theme naming aiodev'
     Set-Theme 'tokyonight-day'
     Wait-Log $followLog 'colors=tokyonight-day background=light normal=*' 'plugin: back to the community theme'
+    # A colorscheme the user picks stays: theme changes follow only while aiodev is selected.
+    Invoke-Aio key Esc | Out-Null
+    Invoke-Aio type ':colorscheme users-own' | Out-Null
+    Invoke-Aio key Enter | Out-Null
+    Wait-Log $followLog 'colors=users-own background=dark normal=*' 'plugin: the user switches away'
+    Set-Theme 'catppuccin-latte'
+    Start-Sleep -Milliseconds 1000
+    Wait-Log $followLog 'colors=users-own background=dark normal=*' 'plugin: a theme change keeps the user''s colorscheme'
+    Invoke-Aio type ':colorscheme aiodev' | Out-Null
+    Invoke-Aio key Enter | Out-Null
+    Wait-Log $followLog 'colors=aiodev background=light normal=#eff1f5' 'plugin: selecting aiodev again follows the theme'
     Stop-Nvim
 
     # Without the plugin, Neovim still hears light or dark: it enables mode 2031 and AIODev reports changes.

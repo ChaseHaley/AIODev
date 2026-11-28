@@ -91,10 +91,11 @@ Theme   Inside a pane, AIODEV_THEME_FILE points to the live theme JSON. Read it 
         ones such as colors.border. The file is updated when the theme changes. No aio call
         or Command line control setting is needed. In PowerShell 7:
         (Get-Content -LiteralPath $env:AIODEV_THEME_FILE -Raw | ConvertFrom-Json).colors.accent
-Neovim  To make Neovim in a pane follow the theme,
+Neovim  To make Neovim in a pane follow the theme, select the aiodev colorscheme;
         add this to init.lua (one line; the plugin is the nvim folder beside aio.exe):
         if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim");
-        require("aiodev_theme").setup() end
+        require("aiodev_theme").setup() vim.cmd.colorscheme("aiodev") end
+        Another :colorscheme stops the following until :colorscheme aiodev runs again.
 Hooks   aio agent-session runs from a Claude Code or Codex SessionStart hook, or an agy
         PreInvocation hook, and records the session the hook names, so the pane can resume it;
         the "Install agent session hooks" command sets it up.

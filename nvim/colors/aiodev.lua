@@ -1,1 +1,1 @@
-require("aiodev_theme").generate()
+require("aiodev_theme").select()
