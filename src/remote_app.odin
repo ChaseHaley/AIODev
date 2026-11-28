@@ -363,18 +363,31 @@ remote_api_tab_new :: proc(app: ^App, body: string) -> (int, string) {
 
 @(private)
 Remote_Theme_Json :: struct {
-	bg:       string `json:"bg"`,
-	surface:  string `json:"surface"`,
-	surface2: string `json:"surface2"`,
-	border:   string `json:"border"`,
-	fg:       string `json:"fg"`,
-	muted:    string `json:"muted"`,
-	accent:   string `json:"accent"`,
-	success:  string `json:"success"`,
-	warning:  string `json:"warning"`,
-	error:    string `json:"error"`,
-	termBg:   string `json:"termBg"`,
-	termFg:   string `json:"termFg"`,
+	window:        string `json:"window"`,
+	chrome:        string `json:"chrome"`,
+	pane:          string `json:"pane"`,
+	surface:       string `json:"surface"`,
+	hover:         string `json:"hover"`,
+	pressed:       string `json:"pressed"`,
+	border:        string `json:"border"`,
+	paneBorder:    string `json:"paneBorder"`,
+	paneFocus:     string `json:"paneFocus"`,
+	fg:            string `json:"fg"`,
+	muted:         string `json:"muted"`,
+	faint:         string `json:"faint"`,
+	accent:        string `json:"accent"`,
+	accentText:    string `json:"accentText"`,
+	accentSoft:    string `json:"accentSoft"`,
+	tabActive:     string `json:"tabActive"`,
+	tabActiveText: string `json:"tabActiveText"`,
+	tabIndicator:  string `json:"tabIndicator"`,
+	success:       string `json:"success"`,
+	warning:       string `json:"warning"`,
+	error:         string `json:"error"`,
+	info:          string `json:"info"`,
+	termBg:        string `json:"termBg"`,
+	termFg:        string `json:"termFg"`,
+	light:         bool   `json:"light"`,
 }
 
 @(private)
@@ -620,27 +633,44 @@ remote_snapshot_row_spans :: proc(s: ^term.Snapshot, row: int) -> []Remote_Span_
 @(private, require_results)
 remote_theme_json :: proc(app: ^App) -> Remote_Theme_Json {
 	return {
-		bg       = remote_color_hex(app.theme.window),
-		surface  = remote_color_hex(app.theme.surface),
-		surface2 = remote_color_hex(app.theme.hover),
-		border   = remote_color_hex(app.theme.border),
-		fg       = remote_color_hex(app.theme.text),
-		muted    = remote_color_hex(app.theme.muted),
-		accent   = remote_color_hex(app.theme.accent),
-		success  = remote_color_hex(app.theme.success),
-		warning  = remote_color_hex(app.theme.warning),
-		error    = remote_color_hex(app.theme.error),
-		termBg   = remote_rgb_hex(app.settings.colors.background),
-		termFg   = remote_rgb_hex(app.settings.colors.foreground),
+		window        = remote_color_css(app.theme.window),
+		chrome        = remote_color_css(app.theme.tab_bar),
+		pane          = remote_color_css(app.theme.pane),
+		surface       = remote_color_css(app.theme.surface),
+		hover         = remote_color_css(app.theme.hover),
+		pressed       = remote_color_css(app.theme.pressed),
+		border        = remote_color_css(app.theme.border),
+		paneBorder    = remote_color_css(app.theme.pane_border),
+		paneFocus     = remote_color_css(app.theme.pane_focus),
+		fg            = remote_color_css(app.theme.text),
+		muted         = remote_color_css(app.theme.muted),
+		faint         = remote_color_css(app.theme.faint),
+		accent        = remote_color_css(app.theme.accent),
+		accentText    = remote_color_css(app.theme.accent_text),
+		accentSoft    = remote_color_css(app.theme.selection),
+		tabActive     = remote_color_css(app.theme.tab_active),
+		tabActiveText = remote_color_css(app.theme.tab_active_text),
+		tabIndicator  = remote_color_css(app.theme.tab_indicator),
+		success       = remote_color_css(app.theme.success),
+		warning       = remote_color_css(app.theme.warning),
+		error         = remote_color_css(app.theme.error),
+		info          = remote_color_css(app.theme.info),
+		termBg        = remote_rgb_hex(app.settings.colors.background),
+		termFg        = remote_rgb_hex(app.settings.colors.foreground),
+		light         = app.settings.colors.light,
 	}
 }
 
 @(private, require_results)
-remote_color_hex :: proc(c: render.Color) -> string {
+remote_color_css :: proc(c: render.Color) -> string {
 	r := u8(clamp(c.r * 255 + 0.5, 0, 255))
 	g := u8(clamp(c.g * 255 + 0.5, 0, 255))
 	b := u8(clamp(c.b * 255 + 0.5, 0, 255))
-	return fmt.tprintf("#%02x%02x%02x", r, g, b)
+	if c.a >= 0.996 {
+		return fmt.tprintf("#%02x%02x%02x", r, g, b)
+	}
+	a := clamp(c.a, 0, 1)
+	return fmt.tprintf("rgba(%d, %d, %d, %.3f)", r, g, b, a)
 }
 
 @(private, require_results)

@@ -23,16 +23,24 @@
     pairInput: $('pair-input'),
     pairError: $('pair-error'),
     app: $('app'),
-    btnBack: $('btn-back'),
-    brandIcon: $('brand-icon'),
-    topTitle: $('topbar-title'),
-    topSub: $('topbar-sub'),
+    railSub: $('rail-sub'),
     connDot: $('conn-dot'),
+    paneConnDot: $('pane-conn-dot'),
     btnPush: $('btn-push'),
-    btnPaneMode: $('btn-pane-mode'),
+    btnPushPane: $('btn-push-pane'),
+    railTabs: $('rail-tabs'),
+    badgeNeeds: $('badge-needs'),
+    badgeNeedsMobile: $('badge-needs-mobile'),
+    badgePanes: $('badge-panes'),
     viewActivity: $('view-activity'),
     viewWorkspaces: $('view-workspaces'),
-    viewPane: $('view-pane'),
+    stageEmpty: $('stage-empty'),
+    paneCard: $('pane-card'),
+    btnBack: $('btn-back'),
+    paneShellBadge: $('pane-shell-badge'),
+    paneTitle: $('pane-title'),
+    paneSub: $('pane-sub'),
+    btnPaneMode: $('btn-pane-mode'),
     termScroll: $('term-scroll'),
     termHistory: $('term-history'),
     termScreen: $('term-screen'),
@@ -41,7 +49,6 @@
     composer: $('composer'),
     composerInput: $('composer-input'),
     tabbar: $('tabbar'),
-    badgeNeeds: $('badge-needs'),
     toast: $('toast'),
   };
 
@@ -51,6 +58,10 @@
     els.toast.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 2400);
+  }
+
+  function isDesktop() {
+    return window.matchMedia('(min-width: 860px)').matches;
   }
 
   async function api(path, opts = {}) {
@@ -79,20 +90,62 @@
 
   function applyTheme(theme) {
     if (!theme) return;
-    const r = document.documentElement.style;
+    const root = document.documentElement;
+    root.dataset.light = theme.light ? 'true' : 'false';
+    const r = root.style;
     const map = {
-      bg: '--bg', surface: '--surface', surface2: '--surface-2', border: '--border',
-      fg: '--fg', muted: '--muted', accent: '--accent',
-      success: '--success', warning: '--warning', error: '--error',
+      window: '--window', chrome: '--chrome', pane: '--pane', surface: '--surface',
+      hover: '--hover', pressed: '--pressed', border: '--border',
+      paneBorder: '--pane-border', paneFocus: '--pane-focus',
+      fg: '--fg', muted: '--muted', faint: '--faint',
+      accent: '--accent', accentText: '--accent-text', accentSoft: '--accent-soft',
+      tabActive: '--tab-active', tabActiveText: '--tab-active-text', tabIndicator: '--tab-indicator',
+      success: '--success', warning: '--warning', error: '--error', info: '--info',
       termBg: '--term-bg', termFg: '--term-fg',
     };
     for (const [k, cssVar] of Object.entries(map)) {
       if (theme[k]) r.setProperty(cssVar, theme[k]);
     }
-    if (theme.surface) {
+    if (theme.chrome) {
       const meta = $('meta-theme-color');
-      if (meta) meta.setAttribute('content', theme.surface);
+      if (meta) meta.setAttribute('content', theme.chrome);
     }
+  }
+
+  function shellBadgeText(proc, title) {
+    const s = ((proc || '') + ' ' + (title || '')).toLowerCase();
+    if (s.includes('pwsh') || s.includes('powershell')) return '>_';
+    if (s.includes('cmd')) return 'C:';
+    if (s.includes('wsl') || s.includes('bash') || s.includes('zsh') || s.includes('fish') || s.includes('sh')) return '$';
+    if (s.includes('claude')) return 'C';
+    if (s.includes('codex')) return 'X';
+    if (s.includes('agy')) return 'A';
+    return '>_';
+  }
+
+  function statusSvg(st) {
+    switch (st) {
+      case 'blocked':
+        return '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><line x1="8" y1="5" x2="8" y2="8.5"/><circle cx="8" cy="11.2" r="0.6" fill="currentColor"/></svg>';
+      case 'error':
+        return '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><line x1="5.8" y1="5.8" x2="10.2" y2="10.2"/><line x1="10.2" y1="5.8" x2="5.8" y2="10.2"/></svg>';
+      case 'done':
+        return '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><polyline points="5.5 8.2 7.2 10 10.7 6.2"/></svg>';
+      case 'working':
+        return '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="4.5" cy="4.5" r="1.2" fill="currentColor"/><circle cx="11.5" cy="5.5" r="1.2" fill="currentColor"/><circle cx="10.5" cy="11.5" r="1.2" fill="currentColor"/><circle cx="5" cy="11" r="1.2" fill="currentColor"/><path d="M5.5 4.8L10.3 5.4M11.3 6.7L10.7 10.3M9.3 11.4L6.2 11.1"/></svg>';
+      default:
+        return '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="4"/></svg>';
+    }
+  }
+
+  function setConnClass(cls) {
+    els.connDot.className = 'conn-dot ' + cls;
+    els.paneConnDot.className = 'conn-dot mobile-only ' + cls;
+  }
+
+  function setPushActive(active) {
+    els.btnPush.classList.toggle('active', active);
+    els.btnPushPane.classList.toggle('active', active);
   }
 
   async function refreshState() {
@@ -104,44 +157,84 @@
       const sel = data.workspaces.find((w) => w.selected) || data.workspaces[0];
       state.activeWorkspace = sel.id;
     }
-    updateNeedsBadge();
-    renderCurrent();
+    // On desktop, automatically open the focused/first pane if none is selected yet.
+    const panes = data.panes || [];
+    if (isDesktop() && !state.activePane && panes.length) {
+      const pref = panes.find((p) => p.focused) || panes[0];
+      if (pref) openPane(pref.id, { skipHash: true });
+    } else if (state.activePane && !panes.some((p) => p.id === state.activePane)) {
+      state.activePane = 0;
+      els.app.classList.remove('pane-open');
+    }
+    updateBadges();
+    renderAll();
   }
 
-  function updateNeedsBadge() {
+  function updateBadges() {
     const needs = state.activity.filter((a) => a.section === 'needs_you' && !a.quiet).length;
-    if (needs > 0) {
-      els.badgeNeeds.textContent = String(needs);
-      els.badgeNeeds.classList.remove('hidden');
+    const panes = (state.data && state.data.panes) ? state.data.panes.length : 0;
+    for (const el of [els.badgeNeeds, els.badgeNeedsMobile]) {
+      if (needs > 0) {
+        el.textContent = String(needs);
+        el.classList.remove('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    }
+    if (panes > 0) {
+      els.badgePanes.textContent = String(panes);
+      els.badgePanes.classList.remove('hidden');
     } else {
-      els.badgeNeeds.classList.add('hidden');
+      els.badgePanes.classList.add('hidden');
+    }
+    if (state.activity.length) {
+      els.railSub.textContent = needs > 0
+        ? (needs + ' needing attention')
+        : (state.activity.length + ' reporting · ' + panes + (panes === 1 ? ' pane' : ' panes'));
+    } else {
+      els.railSub.textContent = panes + (panes === 1 ? ' open pane' : ' open panes');
     }
   }
 
-  function renderCurrent() {
-    if (state.activePane) {
-      renderPaneHeader();
-      return;
+  function setActiveTab(tab) {
+    state.tab = tab;
+    for (const b of els.railTabs.querySelectorAll('.seg-tab')) {
+      b.classList.toggle('active', b.dataset.tab === tab);
     }
-    els.btnBack.classList.add('hidden');
-    els.brandIcon.classList.remove('hidden');
-    els.btnPaneMode.classList.add('hidden');
-    els.tabbar.classList.remove('hidden');
-    els.viewPane.classList.add('hidden');
+    for (const b of els.tabbar.querySelectorAll('.tabbar-btn')) {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    }
+    renderRail();
+  }
+
+  function renderAll() {
+    renderRail();
+    renderStage();
+  }
+
+  function renderRail() {
     if (state.tab === 'activity') {
-      els.topTitle.textContent = 'Activity';
-      els.topSub.textContent = state.activity.length ? (state.activity.length + ' reporting') : 'Quiet';
       els.viewActivity.classList.remove('hidden');
       els.viewWorkspaces.classList.add('hidden');
       renderActivity();
     } else {
-      els.topTitle.textContent = 'Workspaces';
-      const paneCount = (state.data && state.data.panes) ? state.data.panes.length : 0;
-      els.topSub.textContent = paneCount + (paneCount === 1 ? ' pane' : ' panes');
       els.viewActivity.classList.add('hidden');
       els.viewWorkspaces.classList.remove('hidden');
       renderWorkspaces();
     }
+  }
+
+  function renderStage() {
+    if (!state.activePane) {
+      els.app.classList.remove('pane-open');
+      els.paneCard.classList.add('hidden');
+      els.stageEmpty.classList.remove('hidden');
+      return;
+    }
+    els.app.classList.add('pane-open');
+    els.stageEmpty.classList.add('hidden');
+    els.paneCard.classList.remove('hidden');
+    renderPaneHeader();
   }
 
   function renderActivity() {
@@ -149,9 +242,14 @@
     root.innerHTML = '';
     if (!state.activity.length) {
       const panes = (state.data && state.data.panes) || [];
-      root.innerHTML = `<div class="empty-state"><h2>All quiet</h2><p>${
-        panes.length ? 'No agents are reporting status yet. Switch to Workspaces to view your ' + panes.length + ' open panes.' : 'No open panes.'
-      }</p></div>`;
+      const countText = panes.length === 1 ? 'your open pane' : ('any of your ' + panes.length + ' panes');
+      root.innerHTML = `<div class="empty-state"><h2>Nothing is reporting status</h2><p>${
+        panes.length
+          ? 'Agents appear here when they report work. Browse Workspaces to open ' + countText + '.'
+          : 'No open panes.'
+      }</p>${panes.length ? '<button class="chip-btn" id="btn-go-workspaces">Browse workspaces</button>' : ''}</div>`;
+      const goBtn = $('btn-go-workspaces');
+      if (goBtn) goBtn.addEventListener('click', () => setActiveTab('workspaces'));
       return;
     }
     const groups = [
@@ -165,18 +263,18 @@
       if (!items.length) continue;
       const hdr = document.createElement('div');
       hdr.className = 'section-header' + (g.urgent ? ' urgent' : '');
-      hdr.innerHTML = `<span>${g.label}</span><span>${items.length}</span>`;
+      hdr.innerHTML = `<span>${g.label}</span><span class="section-count">${items.length}</span>`;
       root.appendChild(hdr);
       const list = document.createElement('div');
-      list.className = 'card-list';
+      list.className = 'row-list';
       for (const item of items) {
-        const card = document.createElement('button');
-        card.className = 'row-card'
-          + (item.state === 'blocked' ? ' urgent' : '')
-          + (item.state === 'error' ? ' error' : '')
+        const row = document.createElement('button');
+        row.className = 'row-item'
+          + (item.pane === state.activePane ? ' selected' : '')
+          + (g.urgent ? ' urgent' : '')
           + (item.quiet ? ' quiet' : '');
-        card.innerHTML = `
-          <span class="status-dot ${esc(item.state)}"></span>
+        row.innerHTML = `
+          <span class="status-icon ${esc(item.state)}">${statusSvg(item.state)}</span>
           <div class="row-main">
             <div class="row-top">
               <span class="row-name">${esc(item.name || ('Pane ' + item.pane))}</span>
@@ -187,8 +285,8 @@
           </div>
           ${!item.read ? '<span class="unread-pip"></span>' : ''}
         `;
-        card.addEventListener('click', () => openPane(item.pane));
-        list.appendChild(card);
+        row.addEventListener('click', () => openPane(item.pane));
+        list.appendChild(row);
       }
       root.appendChild(list);
     }
@@ -203,6 +301,8 @@
       root.innerHTML = '<div class="empty-state"><h2>No workspaces</h2></div>';
       return;
     }
+    const toolbar = document.createElement('div');
+    toolbar.className = 'ws-toolbar';
     const pills = document.createElement('div');
     pills.className = 'ws-pills';
     for (const ws of workspaces) {
@@ -215,13 +315,12 @@
       });
       pills.appendChild(btn);
     }
-    root.appendChild(pills);
+    toolbar.appendChild(pills);
 
-    const actions = document.createElement('div');
-    actions.className = 'ws-actions';
     const newTabBtn = document.createElement('button');
-    newTabBtn.className = 'action-chip';
-    newTabBtn.textContent = '+ New tab';
+    newTabBtn.className = 'chip-btn';
+    newTabBtn.title = 'New tab';
+    newTabBtn.textContent = '+ Tab';
     newTabBtn.addEventListener('click', async () => {
       try {
         const res = await api('/api/tab/new', {
@@ -235,8 +334,8 @@
         showToast(err.message);
       }
     });
-    actions.appendChild(newTabBtn);
-    root.appendChild(actions);
+    toolbar.appendChild(newTabBtn);
+    root.appendChild(toolbar);
 
     const wsPanes = panes.filter((p) => p.workspace === state.activeWorkspace);
     const byTab = new Map();
@@ -249,27 +348,28 @@
       const tabName = (tabPanes[0] && tabPanes[0].tab_name) || ('Tab ' + tabIdx);
       const hdr = document.createElement('div');
       hdr.className = 'section-header';
-      hdr.innerHTML = `<span>${esc(tabName)}</span><span>${tabPanes.length}</span>`;
+      hdr.innerHTML = `<span>${esc(tabName)}</span><span class="section-count">${tabPanes.length}</span>`;
       root.appendChild(hdr);
       const list = document.createElement('div');
-      list.className = 'card-list';
+      list.className = 'row-list';
       for (const p of tabPanes) {
         const act = state.activity.find((a) => a.pane === p.id);
-        const dotClass = act ? act.state : (p.status === 'running' ? '' : 'error');
-        const card = document.createElement('button');
-        card.className = 'row-card';
-        card.innerHTML = `
-          <span class="status-dot ${esc(dotClass)}"></span>
+        const row = document.createElement('button');
+        row.className = 'row-item' + (p.id === state.activePane ? ' selected' : '');
+        const title = p.name || p.title || p.process || ('Pane ' + p.id);
+        row.innerHTML = `
+          <span class="shell-badge">${esc(shellBadgeText(p.process, title))}</span>
           <div class="row-main">
             <div class="row-top">
-              <span class="row-name">${esc(p.name || p.title || p.process || ('Pane ' + p.id))}</span>
+              <span class="row-name">${esc(title)}</span>
               <span class="row-age">#${p.id}</span>
             </div>
             <div class="row-meta">${esc([p.process, p.directory].filter(Boolean).join(' · '))}</div>
           </div>
+          ${act ? `<span class="status-icon ${esc(act.state)}">${statusSvg(act.state)}</span>` : ''}
         `;
-        card.addEventListener('click', () => openPane(p.id));
-        list.appendChild(card);
+        row.addEventListener('click', () => openPane(p.id));
+        list.appendChild(row);
       }
       root.appendChild(list);
     }
@@ -278,28 +378,24 @@
   function renderPaneHeader() {
     const panes = (state.data && state.data.panes) || [];
     const p = panes.find((x) => x.id === state.activePane);
-    els.btnBack.classList.remove('hidden');
-    els.brandIcon.classList.add('hidden');
-    els.btnPaneMode.classList.remove('hidden');
+    const title = p ? (p.name || p.title || p.process || ('Pane ' + p.id)) : ('Pane ' + state.activePane);
+    els.paneShellBadge.textContent = shellBadgeText(p && p.process, title);
+    els.paneTitle.textContent = title;
+    els.paneSub.textContent = p ? [p.workspace_name, p.directory].filter(Boolean).join(' · ') : '';
     els.btnPaneMode.textContent = state.showScrollback ? 'Scrollback' : 'Live only';
-    els.tabbar.classList.add('hidden');
-    els.viewActivity.classList.add('hidden');
-    els.viewWorkspaces.classList.add('hidden');
-    els.viewPane.classList.remove('hidden');
-    els.topTitle.textContent = p ? (p.name || p.title || p.process || ('Pane ' + p.id)) : ('Pane ' + state.activePane);
-    els.topSub.textContent = p ? [p.workspace_name, p.directory].filter(Boolean).join(' · ') : '';
+    els.btnPaneMode.classList.toggle('active', state.showScrollback);
   }
 
-  async function openPane(paneId) {
+  async function openPane(paneId, opts = {}) {
     state.activePane = Number(paneId);
     state.followBottom = true;
     state.paneSnapshot = null;
     els.termHistory.textContent = '';
     els.termScreen.innerHTML = '';
-    if (location.hash !== '#pane=' + state.activePane) {
+    if (!opts.skipHash && location.hash !== '#pane=' + state.activePane) {
       history.replaceState(null, '', '#pane=' + state.activePane);
     }
-    renderPaneHeader();
+    renderAll();
     sendWs({ type: 'watch', pane: state.activePane });
     await fetchPane(state.activePane);
     api('/api/pane/' + state.activePane + '/read', { method: 'POST' }).catch(() => {});
@@ -309,7 +405,7 @@
     state.activePane = 0;
     sendWs({ type: 'unwatch' });
     if (location.hash) history.replaceState(null, '', '/');
-    renderCurrent();
+    renderAll();
     refreshState().catch(() => {});
   }
 
@@ -375,11 +471,11 @@
     state.ws = ws;
     ws.onopen = () => {
       state.wsDelay = 800;
-      els.connDot.className = 'conn-dot online';
+      setConnClass('online');
       if (state.activePane) sendWs({ type: 'watch', pane: state.activePane });
     };
     ws.onclose = () => {
-      els.connDot.className = 'conn-dot offline';
+      setConnClass('offline');
       if (!els.app.classList.contains('hidden')) {
         setTimeout(connectWs, state.wsDelay);
         state.wsDelay = Math.min(state.wsDelay * 1.8, 8000);
@@ -396,10 +492,10 @@
     };
   }
 
-  // Push subscription management (Phase 2 backend endpoints)
   async function initPush() {
     if (!('serviceWorker' in navigator)) {
       els.btnPush.classList.add('hidden');
+      els.btnPushPane.classList.add('hidden');
       return;
     }
     try {
@@ -408,7 +504,7 @@
       if (!state.pushSupported) return;
       const sub = await reg.pushManager.getSubscription();
       state.pushSubscribed = Boolean(sub);
-      els.btnPush.classList.toggle('active', state.pushSubscribed);
+      setPushActive(state.pushSubscribed);
     } catch (_) {}
     navigator.serviceWorker.addEventListener('message', (ev) => {
       if (ev.data && ev.data.type === 'open_pane' && ev.data.pane) {
@@ -428,7 +524,7 @@
 
   async function togglePush() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      showToast('On iOS, Add to Home Screen first to enable Push alerts.');
+      showToast('On iOS, Add to Home Screen first to enable push alerts.');
       return;
     }
     try {
@@ -442,13 +538,13 @@
         }).catch(() => {});
         await existing.unsubscribe();
         state.pushSubscribed = false;
-        els.btnPush.classList.remove('active');
+        setPushActive(false);
         showToast('Push alerts off');
         return;
       }
       const keyRes = await api('/api/push/vapid-key');
       if (!keyRes || !keyRes.publicKey) {
-        showToast('Push notifications are not available yet.');
+        showToast('Push notifications are unavailable.');
         return;
       }
       const perm = await Notification.requestPermission();
@@ -466,7 +562,7 @@
         body: JSON.stringify(sub.toJSON()),
       });
       state.pushSubscribed = true;
-      els.btnPush.classList.add('active');
+      setPushActive(true);
       showToast('Push alerts enabled');
     } catch (err) {
       showToast(err.message || 'Push setup failed');
@@ -481,7 +577,6 @@
       .replace(/"/g, '&quot;');
   }
 
-  // Event wiring
   els.pairForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     els.pairError.classList.add('hidden');
@@ -507,20 +602,21 @@
 
   els.btnBack.addEventListener('click', closePaneView);
   els.btnPush.addEventListener('click', togglePush);
+  els.btnPushPane.addEventListener('click', togglePush);
   els.btnPaneMode.addEventListener('click', () => {
     state.showScrollback = !state.showScrollback;
     renderPaneHeader();
     if (state.activePane) fetchPane(state.activePane);
   });
 
+  els.railTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-tab');
+    if (btn) setActiveTab(btn.dataset.tab);
+  });
+
   els.tabbar.addEventListener('click', (e) => {
     const btn = e.target.closest('.tabbar-btn');
-    if (!btn) return;
-    state.tab = btn.dataset.tab;
-    for (const b of els.tabbar.querySelectorAll('.tabbar-btn')) {
-      b.classList.toggle('active', b === btn);
-    }
-    renderCurrent();
+    if (btn) setActiveTab(btn.dataset.tab);
   });
 
   els.termScroll.addEventListener('scroll', () => {
@@ -560,7 +656,9 @@
 
   els.composerInput.addEventListener('input', () => {
     els.composerInput.style.height = 'auto';
-    els.composerInput.style.height = Math.min(els.composerInput.scrollHeight, 128) + 'px';
+    const next = Math.min(els.composerInput.scrollHeight, 128);
+    els.composerInput.style.height = next + 'px';
+    els.composerInput.style.overflowY = els.composerInput.scrollHeight > 128 ? 'auto' : 'hidden';
   });
 
   els.composerInput.addEventListener('keydown', (e) => {
