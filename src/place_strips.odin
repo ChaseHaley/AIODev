@@ -762,21 +762,13 @@ place_rect_of :: proc(w: ^Window, root: layout.Node_Id) -> (layout.Rect, bool) {
 	return {}, false
 }
 
-// Follows a pane drag `carry` over w at x, y into and out of places. Resting on a tab of a place's strip for
-// DRAG_HOVER_DELAY, as on an app tab, shows that tab and enters its place, so drops over its panes land
-// inside the tab it shows; leaving the place's rect leaves it. In its own place, `own`, a drag rests only on
-// the tab it carries from, as showing another would hide what it carries. Returns the root of the place
-// entered, or INVALID_NODE.
-place_drag_hover :: proc(
-	app: ^App,
-	w: ^Window,
-	carry: ^Pane_Carry,
-	x, y: f32,
-	own: bool,
-	now: time.Tick,
-) -> layout.Node_Id {
+// Follows a pane drag `carry` over w at x, y across places' strips. Resting on a tab of a place's strip for
+// DRAG_HOVER_DELAY, as on an app tab, shows that tab, so a Ctrl drop can land beside a pane it holds. In its
+// own place, `own`, a drag rests only on the tab it carries from, as showing another would hide what it
+// carries.
+place_drag_hover :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x, y: f32, own: bool, now: time.Tick) {
 	tree := window_tree(w)
-	if tree == nil {return layout.INVALID_NODE}
+	if tree == nil {return}
 	over: Maybe(layout.Content)
 	if point, on_strip := place_strip_at(app, w, x, y); on_strip {
 		if t, on_tab := place_strip_hit(app, w, point, x, y).(Place_Strip_Tab); on_tab {
@@ -785,25 +777,18 @@ place_drag_hover :: proc(
 			if !mine || place_tab_of(tree, t.key) == carried {over = t.key}
 		}
 	}
-	if key, resting := over.?; resting {
-		hover, armed := carry.place_hover.?
-		if !armed || hover.key != key {
-			carry.place_hover = Place_Hover{key, time.tick_add(now, DRAG_HOVER_DELAY)}
-		} else if time.tick_diff(now, hover.at) <= 0 {
-			carry.place_hover = nil
-			_ = place_tab_show(app, w, place_tab_of(tree, key))
-			carry.entered = key
-		}
-	} else {
+	key, resting := over.?
+	if !resting {
 		carry.place_hover = nil
+		return
 	}
-	key, entered := carry.entered.?
-	if !entered {return layout.INVALID_NODE}
-	root := layout.stack_root(tree, layout.find_content(tree, key))
-	rect, found := place_rect_of(w, root)
-	if found && x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height {return root}
-	carry.entered = nil
-	return layout.INVALID_NODE
+	hover, armed := carry.place_hover.?
+	if !armed || hover.key != key {
+		carry.place_hover = Place_Hover{key, time.tick_add(now, DRAG_HOVER_DELAY)}
+	} else if time.tick_diff(now, hover.at) <= 0 {
+		carry.place_hover = nil
+		_ = place_tab_show(app, w, place_tab_of(tree, key))
+	}
 }
 
 // A drag that moved tabs along their strip left it or ended without a drop there: the tabs go back to their

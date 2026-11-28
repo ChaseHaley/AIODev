@@ -525,7 +525,7 @@ pane_header_menu_press :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, ta
 pane_header_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane, target, hit := pane_header_hit(w, f32(e.x), f32(e.y))
 	if e.button == .Left && pane_drag_active(w) {
-		pane_drag_move(app, w, f32(e.x), f32(e.y), .Shift in e.modifiers)
+		pane_drag_move(app, w, f32(e.x), f32(e.y), .Shift in e.modifiers, .Control in e.modifiers)
 		pane_header_cancel(w)
 		_ = pane_drag_release(app, w)
 		place_strip_release(app, w, e, dragged = true)
@@ -649,7 +649,8 @@ pane_drag_held :: proc(
 	if _, pane := pane_drag_grab(w); !pane {return .Free}
 	if drag_active(w) == nil && pointer_modal(under) {return .Free}
 	if .Left not_in e.buttons {pane_drag_cancel(app, w); return .Ended}
-	if !pane_drag_move(app, w, f32(e.x), f32(e.y), .Shift in e.modifiers) {return .Free}
+	swap, inside := .Shift in e.modifiers, .Control in e.modifiers
+	if !pane_drag_move(app, w, f32(e.x), f32(e.y), swap, inside) {return .Free}
 	// Tabs moved along their strip keep the arrow, as app tabs do.
 	along := false
 	if _, carry := pane_drag_state(w); carry != nil {

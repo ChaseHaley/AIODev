@@ -144,8 +144,8 @@ function Journey([int] $Dpi) {
         $s = State
         Check ($s['panes.count'] -eq '3' -and $s['panes.focused'] -eq $lower) "$tag a tab keeps its focused pane"
 
-        # A pane dragged over the place lands beside the whole place, not inside its tab; resting on the
-        # shown tab for a moment enters the place, and the drop lands beside the pane under the pointer.
+        # A pane dragged over the place lands beside the whole place, not inside its tab; with Ctrl held, at
+        # the same point, it lands beside the pane under the pointer inside the shown tab.
         $ptag = $tag -replace '^unified', 'placement'
         $scale = [double]$s['window.scale']
         $place = Rect $s['place.1.rect']
@@ -155,18 +155,17 @@ function Journey([int] $Dpi) {
         Aio mouse move $side --px | Out-Null
         $s = State
         Check ($s['panes.drop.place'] -eq 'beside' -and $s['panes.drop.shown'] -eq 'true' -and
-            $s['panes.count'] -eq '3') "$tag a pane over a place goes beside the whole place"
+            $s['panes.count'] -eq '3' -and $s['panes.drop.target'] -ne '' -and
+            -not $s.ContainsKey("pane.$($s['panes.drop.target']).rect")) `
+            "$tag a pane over a place goes beside the whole place"
         Shot "$ptag-beside-place" | Out-Null
-        Aio mouse move (Point $s 'place.1.tab.2.rect' -12) --px | Out-Null
-        Start-Sleep -Milliseconds 500
-        Aio mouse move (Point $s 'place.1.tab.2.rect' -10) --px | Out-Null
-        Aio mouse move $side --px | Out-Null
+        Aio mouse move $side --px --mods Ctrl | Out-Null
         $inside = State
-        Shot "$ptag-entered" | Out-Null
+        Shot "$ptag-ctrl-inside" | Out-Null
+        Check ($inside['panes.drop.place'] -eq 'beside' -and $inside['panes.drop.shown'] -eq 'true' -and
+            $inside['panes.drop.target'] -eq $lower) "$tag Ctrl lands beside the pane inside the shown tab"
         Aio mouse move $origin --px | Out-Null
         Aio mouse up $origin --px | Out-Null
-        Check ($inside['panes.drop.place'] -eq 'beside' -and $inside['panes.drop.shown'] -eq 'true') `
-            "$tag resting on the shown tab enters the place"
         $s = State
         Check ($s['panes.count'] -eq '3' -and $s['place.1.shown'] -eq '1') "$tag the drag left the place as it was"
 

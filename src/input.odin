@@ -264,6 +264,8 @@ overlay_input :: proc(app: ^App, w: ^Window, kind: Overlay_Kind, event: Overlay_
 @(private)
 on_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	if w.phase == .Preparing {return}
+	// Shift and Ctrl change a pane drag's drop; the keys still take their normal route below.
+	pane_drag_key(app, w, e)
 	// Every surface ignores releases, so a consumed press's release is dropped before routing.
 	if key_release_suppressed(w, e) {return}
 	if autoscroll_key(app, w, e) {return}

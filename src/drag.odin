@@ -90,11 +90,12 @@ Pane_Carry :: struct {
 	// The drop outline as x, y, width and height, and its fade in.
 	ghost:       [4]ui.Motion,
 	reveal:      ui.Motion,
-	// The place the drag entered by resting on a tab of its strip, by that tab's key: drops over its panes
-	// land beside a pane inside the tab it shows, not beside the whole place. Nil outside every place.
-	entered:     Maybe(layout.Content),
-	// The strip tab the pointer rests on, by key, and when resting there enters its place.
+	// The strip tab the pointer rests on, by key, and when resting there shows that tab.
 	place_hover: Maybe(Place_Hover),
+	// Whether the latest move held Shift, to swap, and Ctrl, to drop inside a tabbed place; a hover tick
+	// re-evaluates the drop with them.
+	swap:        bool,
+	inside:      bool,
 }
 
 Place_Hover :: struct {
@@ -499,6 +500,9 @@ when AIO_CONTROL {
 		// The pane drop's place, "none" without one, and its index in a tab order.
 		place: Maybe(Pane_Place)
 		index := -1
+		// The node the drop lands at: a pane, or a place's root when it lands beside the whole place; empty
+		// without one.
+		target := ""
 		if pressed, ok := w.drag.(Drag_Pressed); ok {
 			if _, grabbed := pressed.grab.(Pane_Grab); grabbed {window = w.id}
 		} else if a := drag_active(w); a != nil {
@@ -515,6 +519,7 @@ when AIO_CONTROL {
 					new_tab = drop.place == .New_Tab
 					place = drop.place
 					if drop.place == .Join || drop.place == .Reorder {index = drop.index}
+					if drop.target != layout.INVALID_NODE {target = state_key("%d", drop.target)}
 				}
 				window = carry.visit.window
 				for m, i in carry.ghost {ghost[i] = m.target}
@@ -548,6 +553,7 @@ when AIO_CONTROL {
 			state_text(r, "panes.drop.place", "none")
 		}
 		state_value(r, "panes.drop.index", index)
+		state_text(r, "panes.drop.target", target)
 		state_word(r, "panes.drag.span", span)
 	}
 }

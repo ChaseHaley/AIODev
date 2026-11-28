@@ -707,7 +707,7 @@ dragging_inside_a_linked_window_rearranges_it :: proc(t: ^testing.T) {
 	app.pane_drag_press(f.state, w, source.node, start.x, start.y)
 	x := target.rect.x + target.rect.width / 2
 	y := target.rect.y + target.rect.height - 8 * w.scale
-	testing.expect(t, app.pane_drag_move(f.state, w, x, y, false))
+	testing.expect(t, app.pane_drag_move(f.state, w, x, y, false, false))
 	_, tear_off := app.pane_drag_destination(w).(app.Drop_Tear_Off)
 	testing.expect(t, !tear_off)
 	testing.expect(t, app.pane_drag_release(f.state, w))
@@ -915,7 +915,7 @@ dragging_a_linked_pane_outside_every_window_tears_it_off :: proc(t: ^testing.T) 
 	source := w.panes[0]
 	start := [2]f32{source.rect.x + 40, source.rect.y + 8}
 	app.pane_drag_press(f.state, w, source.node, start.x, start.y)
-	testing.expect(t, app.pane_drag_move(f.state, w, -30_000, -30_000, false))
+	testing.expect(t, app.pane_drag_move(f.state, w, -30_000, -30_000, false, false))
 	_, tear_off := app.pane_drag_destination(w).(app.Drop_Tear_Off)
 	testing.expect(t, tear_off, "a linked pane can leave for a window of its own")
 	testing.expect(t, drag_preview(w) != 0)

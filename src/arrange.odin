@@ -1,6 +1,7 @@
 package main
 
 import "aio:layout"
+import "cosmos:input"
 import "cosmos:render"
 import "aio:views"
 import "core:time"
@@ -197,8 +198,10 @@ pane_destination_same :: proc(a, b: Pane_Destination) -> bool {
 	return false
 }
 
-// Tracks a header drag; returns whether the drag owns the pointer.
-pane_drag_move :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> bool {
+// Tracks a header drag; returns whether the drag owns the pointer. `swap` is Shift held, which swaps the
+// pane with the one under the pointer; `inside` is Ctrl held, which drops beside a pane inside a tabbed
+// place.
+pane_drag_move :: proc(app: ^App, w: ^Window, x, y: f32, swap, inside: bool) -> bool {
 	hold: Pane_Hold
 	if pressed, held := w.drag.(Drag_Pressed); held {hold = pressed.hold}
 	if grab, passed := drag_threshold_passed(w, x, y); passed {
@@ -210,6 +213,7 @@ pane_drag_move :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> bool {
 	a, carry := pane_drag_state(w)
 	if a == nil {return false}
 	a.pointer = {x, y}
+	carry.swap, carry.inside = swap, inside
 	point, point_ok := drag_point(app, w, x, y)
 	if !point_ok {pane_drag_cancel(app, w); return true}
 	destination := point.window
@@ -218,7 +222,8 @@ pane_drag_move :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> bool {
 		pane_drag_outside(app, w, a, carry, swap, point)
 		return true
 	}
-	return pane_drag_target_move(app, w, a, carry, destination, f32(point.x), f32(point.y), swap, changed_window)
+	return pane_drag_target_move(app, w, a, carry, destination, f32(point.x), f32(point.y), swap, inside,
+		changed_window)
 }
 
 // Moves the visit to the window under the pointer, showing again the tab the previous one showed. Returns
@@ -283,7 +288,7 @@ pane_drag_target_move :: proc(
 	carry: ^Pane_Carry,
 	w: ^Window,
 	x, y: f32,
-	swap, changed_window: bool,
+	swap, inside, changed_window: bool,
 ) -> bool {
 	// A carried tab or place goes only where its panes can stay together, which a workspace's dropdown is not.
 	if !window_linked(w) &&
@@ -295,9 +300,11 @@ pane_drag_target_move :: proc(
 	pane_drag_hover(app, source_window, carry, w, tabs.destination, tabs.on_tab, swap,
 		host.clock_now(&app.clock))
 	own := tabs.destination == carry.source
-	entered := place_drag_hover(app, w, carry, x, y, own, host.clock_now(&app.clock))
+	place_drag_hover(app, w, carry, x, y, own, host.clock_now(&app.clock))
+	// Ctrl nests only a pane or a single tab: a whole place or a block of tabs always lands beside a place.
+	nests := inside && carry.span != .Place && !carry.block
 	next := pane_drop_place(app, w, x, y, tabs, carry.source, carry.node, swap, span = carry.span,
-		entered = entered)
+		inside = nests)
 	// Tabs moved along their own strip move live, as app tabs do; anywhere else they are back in their order.
 	if drop, placed := &next.(Pane_Drop); placed && drop.place == .Reorder {
 		drop.index = place_strip_drag_along(app, w, carry, x)
@@ -371,9 +378,11 @@ pane_drop_tabs :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> Drop_Tab
 // Where a pane dropped at x, y lands, before its fit is judged: New tab on that zone, beside the focused
 // pane of the tab under the pointer, along a window edge in its band, into the place whose strip is under
 // the pointer at the pointer's index, after the shown tab of the place whose pane header is under it, or
-// beside the pane under the pointer on its nearest side. `source` and `node` name the pane being moved,
-// with the tab or place `span` carries; what it carries is no target for itself. Files dragged in have no
-// source and never join a place. `edges` is false where a window offers no edge dock. Nil lands nowhere.
+// beside the pane under the pointer on its nearest side. Over a place with several tabs it lands beside the
+// whole place unless `inside` (Ctrl held), when it lands beside the pane under the pointer in the shown tab.
+// `source` and `node` name the pane being moved, with the tab or place `span` carries; what it carries is no
+// target for itself. Files dragged in have no source and never join a place. `edges` is false where a window
+// offers no edge dock. Nil lands nowhere.
 @(private, require_results)
 pane_drop_place :: proc(
 	app: ^App,
@@ -385,7 +394,7 @@ pane_drop_place :: proc(
 	swap: bool,
 	edges := true,
 	span := Pane_Span.Pane,
-	entered := layout.INVALID_NODE,
+	inside := false,
 ) -> Pane_Destination {
 	destination := tabs.destination
 	target, direction := layout.INVALID_NODE, layout.Direction.Left
@@ -435,11 +444,12 @@ pane_drop_place :: proc(
 			place, target = .Join, layout.stack_root(tree, row.node)
 			index = layout.stack_index(tree, shown) + 1
 		} else if pane, found := layout.hit_test(w.panes[:], x, y); found {
-			// A place with tabs takes a drop beside it whole, as one pane, until the drag enters it by resting
-			// on a tab of its strip: only then does a drop land beside a pane inside the tab it shows.
+			// A place with tabs takes a drop beside it whole, as one pane, so a plain drag never puts a pane
+			// into a tab the user may not be looking at; Ctrl drops beside a pane inside the tab it shows.
+			// Shift swaps with the pane under the pointer either way.
 			root := layout.stack_root(tree, pane.node)
 			whole, placed := place_rect_of(w, root)
-			if !swap && placed && layout.stack_count(tree, root) >= 2 && root != entered {
+			if !swap && placed && layout.stack_count(tree, root) >= 2 && !inside {
 				if !(own && moved == root) {target, direction = root, nearest_side(whole, x, y)}
 			} else if !own || !node_under(tree, moved, pane.node) {
 				target, direction = pane.node, nearest_side(pane.rect, x, y)
@@ -607,8 +617,28 @@ pane_drop_refused :: proc(app: ^App, fit: Drop_Fit) {
 pane_drag_tick :: proc(app: ^App, w: ^Window, now: time.Tick) {
 	at, armed := drag_hover_deadline(w)
 	if !armed || time.tick_diff(now, at) > 0 {return}
-	a := drag_active(w)
-	_ = pane_drag_move(app, w, a.pointer.x, a.pointer.y, false)
+	a, carry := pane_drag_state(w)
+	_ = pane_drag_move(app, w, a.pointer.x, a.pointer.y, carry.swap, carry.inside)
+}
+
+// Pressing or releasing Shift or Ctrl during a pane drag re-targets its drop where the pointer is, so the
+// outline shows what a release would do without waiting for the pointer to move.
+pane_drag_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
+	a, carry := pane_drag_state(w)
+	if a == nil || e.repeat {return}
+	held := e.modifiers
+	// The event's modifiers may predate its own key, so the key's state comes from the event itself.
+	#partial switch e.key {
+	case .Shift_Left, .Shift_Right:
+		if e.pressed {held += {.Shift}} else {held -= {.Shift}}
+	case .Control_Left, .Control_Right:
+		if e.pressed {held += {.Control}} else {held -= {.Control}}
+	case:
+		return
+	}
+	swap, inside := .Shift in held, .Control in held
+	if swap == carry.swap && inside == carry.inside {return}
+	_ = pane_drag_move(app, w, a.pointer.x, a.pointer.y, swap, inside)
 }
 
 pane_drag_animating :: proc(w: ^Window) -> bool {

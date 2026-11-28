@@ -66,14 +66,14 @@ strip_hold :: proc(s: ^app.App, w: ^app.Window, x0, y0, x, y: f32, modifiers: in
 }
 
 // Drags from x0, y0 to x, y with the window's own press and release, passing the threshold on the way, and
-// returns where the drop would have landed.
+// returns where the drop would have landed. `inside` holds Ctrl from the threshold through the release.
 @(private = "file")
-strip_drag :: proc(s: ^app.App, w: ^app.Window, x0, y0, x, y: f32) -> app.Pane_Destination {
+strip_drag :: proc(s: ^app.App, w: ^app.Window, x0, y0, x, y: f32, inside := false) -> app.Pane_Destination {
 	gesture_button(s, w, .Left, true, x0, y0)
-	_ = app.pane_drag_move(s, w, x0 + 12, y0 + 12, false)
-	_ = app.pane_drag_move(s, w, x, y, false)
+	_ = app.pane_drag_move(s, w, x0 + 12, y0 + 12, false, inside)
+	_ = app.pane_drag_move(s, w, x, y, false, inside)
 	destination := app.pane_drag_destination(w)
-	gesture_button(s, w, .Left, false, x, y)
+	strip_button(s, w, .Left, false, x, y, inside ? {.Control} : {})
 	app.update_motion(s)
 	return destination
 }
@@ -521,7 +521,7 @@ header_hold :: proc(s: ^app.App, w: ^app.Window, content: layout.Content) {
 		title := app.pane_header_layout(w, pane).title
 		x, y := title.x + 4, title.y + title.height / 2
 		gesture_button(s, w, .Left, true, x, y)
-		_ = app.pane_drag_move(s, w, x + 12, y + 12, false)
+		_ = app.pane_drag_move(s, w, x + 12, y + 12, false, false)
 		return
 	}
 }
@@ -560,12 +560,12 @@ a_pane_dropped_on_a_place_goes_beside_the_whole_place :: proc(t: ^testing.T) {
 	}
 	header_hold(s, w, right)
 	for side in sides {
-		_ = app.pane_drag_move(s, w, side.x, side.y, false)
+		_ = app.pane_drag_move(s, w, side.x, side.y, false, false)
 		drop := drop_now(w)
 		testing.expectf(t, drop.place == .Beside && drop.target == root && drop.direction == side.direction &&
 			drop.fit == .Fits, "%v: %v", side.direction, drop)
 	}
-	_ = app.pane_drag_move(s, w, sides[0].x, sides[0].y, false)
+	_ = app.pane_drag_move(s, w, sides[0].x, sides[0].y, false, false)
 	gesture_button(s, w, .Left, false, sides[0].x, sides[0].y)
 	moved := layout.find_content(tree, right)
 	testing.expect_value(t, layout.stack_count(tree, moved), 1)
@@ -591,7 +591,7 @@ a_pane_or_tab_dropped_on_its_own_place_goes_beside_it :: proc(t: ^testing.T) {
 	whole, _ := app.place_rect_of(w, root)
 	x, y := whole.x + whole.width - 40, whole.y + whole.height / 2
 	header_hold(s, w, lower)
-	_ = app.pane_drag_move(s, w, x, y, false)
+	_ = app.pane_drag_move(s, w, x, y, false, false)
 	drop := drop_now(w)
 	testing.expect_value(t, drop.place, app.Pane_Place.Beside)
 	testing.expect_value(t, drop.target, root)
@@ -616,49 +616,174 @@ a_pane_or_tab_dropped_on_its_own_place_goes_beside_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.stack_count(tree, layout.find_content(tree, left[1])), 1)
 }
 
-// Resting on a tab of a place's strip for the hover delay shows that tab and enters the place: a drop over
-// its panes then lands beside the pane under the pointer, inside the tab; leaving the place leaves it.
+// The strip of the place at `root` in w, as w lays it out now.
+@(private = "file")
+strip_of_root :: proc(
+	t: ^testing.T,
+	s: ^app.App,
+	w: ^app.Window,
+	root: layout.Node_Id,
+) -> app.Place_Strip_Point {
+	for stack in w.stacks {
+		if stack.root != root {continue}
+		r := stack.strip
+		point, found := app.place_strip_at(s, w, r.x + 1, r.y + r.height - 1)
+		testing.expect(t, found)
+		return point
+	}
+	testing.expectf(t, false, "no strip for place %v", root)
+	return {}
+}
+
+// Presses or releases a key during a drag, with no pointer move.
+@(private = "file")
+drag_key :: proc(s: ^app.App, w: ^app.Window, key: input.Key, pressed: bool, held: input.Modifiers = {}) {
+	app.handle_event(s, input.Key_Event{window = w.id, key = key, pressed = pressed, modifiers = held})
+}
+
+// Resting on a hidden tab of a place's strip for the hover delay shows that tab. A plain drop over the
+// place's panes still lands beside the whole place; a Ctrl drop lands beside the pane under the pointer,
+// inside the tab now shown.
 @(test)
-resting_on_a_place_tab_enters_the_place :: proc(t: ^testing.T) {
+a_ctrl_drop_lands_inside_a_place_and_a_plain_one_beside_it :: proc(t: ^testing.T) {
+	for ctrl in ([?]bool{false, true}) {
+		f: Palette_Fixture
+		defer palette_fixture_destroy(t, &f)
+		left, right, ok := strip_places(t, &f, ctrl ? "place-drop-ctrl" : "place-drop-plain")
+		if !ok {return}
+		s, w := &f.state, f.state.windows[0]
+		tree := app.window_tree(w)
+		point, found := strip_of(t, s, w)
+		if !found {return}
+		_, tx, ty := strip_tab(point, 0)
+		testing.expect(t, layout.pane_hidden(tree, layout.find_content(tree, left[0])))
+		header_hold(s, w, right)
+		_ = app.pane_drag_move(s, w, tx, ty, false, ctrl)
+		testing.expect_value(t, drop_now(w).place, app.Pane_Place.Join)
+		time.sleep(400 * time.Millisecond)
+		_ = app.pane_drag_move(s, w, tx + 1, ty, false, ctrl)
+		shown := layout.find_content(tree, left[0])
+		testing.expect(t, !layout.pane_hidden(tree, shown), "resting on a hidden tab shows it")
+		root := layout.stack_root(tree, shown)
+		whole, _ := app.place_rect_of(w, root)
+		x, y := whole.x + whole.width - 40, whole.y + whole.height / 2
+		_ = app.pane_drag_move(s, w, x, y, false, ctrl)
+		drop := drop_now(w)
+		testing.expect_value(t, drop.place, app.Pane_Place.Beside)
+		testing.expect_value(t, drop.target, ctrl ? shown : root)
+		strip_button(s, w, .Left, false, x, y, ctrl ? {.Control} : {})
+		moved := layout.find_content(tree, right)
+		if ctrl {
+			testing.expect_value(t, layout.stack_root(tree, moved), root)
+			testing.expect_value(t, layout.stack_tab(tree, moved), layout.stack_tab(tree, shown))
+		} else {
+			testing.expect_value(t, layout.stack_count(tree, moved), 1)
+			testing.expect_value(t, layout.stack_count(tree, shown), 2)
+		}
+	}
+}
+
+// Over a pane outside every place with tabs, Ctrl changes nothing.
+@(test)
+ctrl_over_a_pane_outside_a_place_drops_as_plain :: proc(t: ^testing.T) {
 	f: Palette_Fixture
 	defer palette_fixture_destroy(t, &f)
-	left, right, ok := strip_places(t, &f, "place-drop-enter")
+	left, right, ok := strip_places(t, &f, "place-drop-ctrl-outside")
 	if !ok {return}
 	s, w := &f.state, f.state.windows[0]
 	tree := app.window_tree(w)
-	point, found := strip_of(t, s, w)
-	if !found {return}
-	_, tx, ty := strip_tab(point, 0)
-	testing.expect(t, layout.pane_hidden(tree, layout.find_content(tree, left[0])))
-	header_hold(s, w, right)
-	_ = app.pane_drag_move(s, w, tx, ty, false)
-	testing.expect_value(t, drop_now(w).place, app.Pane_Place.Join)
-	time.sleep(400 * time.Millisecond)
-	_ = app.pane_drag_move(s, w, tx + 1, ty, false)
-	inside := layout.find_content(tree, left[0])
-	testing.expect(t, !layout.pane_hidden(tree, inside), "resting on a hidden tab shows it")
-	root := layout.stack_root(tree, inside)
+	target: layout.Pane_Rect
+	for pane in w.panes {if pane.content == right {target = pane}}
+	area := target.rect
+	x, y := area.x + area.width - 40 * w.scale, area.y + area.height / 2
+	header_hold(s, w, left[1])
+	_ = app.pane_drag_move(s, w, x, y, false, false)
+	plain := drop_now(w)
+	testing.expect_value(t, plain.place, app.Pane_Place.Beside)
+	testing.expect_value(t, plain.target, layout.find_content(tree, right))
+	_ = app.pane_drag_move(s, w, x, y, false, true)
+	testing.expect_value(t, drop_now(w), plain)
+	_ = app.gesture_cancel(s, w)
+}
+
+// A whole place, carried from its strip's empty part, and a block of marked tabs land beside a place with
+// tabs even with Ctrl held; a single tab with Ctrl lands inside it.
+@(test)
+ctrl_nests_a_tab_but_not_a_whole_place_or_a_block :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	left, right, ok := strip_places(t, &f, "place-drop-ctrl-span")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+	tree := app.window_tree(w)
+	if !testing.expect(t, app.pane_tab_add_shell(s, w, layout.find_content(tree, right))) {return}
+	app.update_motion(s)
+	other := layout.stack_root(tree, layout.find_content(tree, right))
+	source := layout.stack_root(tree, layout.find_content(tree, left[0]))
+	whole, found := app.place_rect_of(w, other)
+	if !testing.expect(t, found) {return}
+	x, y := whole.x + whole.width * 3 / 4, whole.y + whole.height / 2
+
+	strip := strip_of_root(t, s, w, source)
+	_, tx, ty := strip_tab(strip, 1)
+	empty := strip.strip
+	ex, ey := empty.x + empty.width - 4, empty.y + empty.height / 2
+	gesture_button(s, w, .Left, true, ex, ey)
+	_ = app.pane_drag_move(s, w, ex - 12, ey + 12, false, true)
+	_ = app.pane_drag_move(s, w, x, y, false, true)
+	testing.expect_value(t, drop_now(w).target, other)
+	_ = app.gesture_cancel(s, w)
+	gesture_button(s, w, .Left, false, x, y)
+
+	_, x0, y0 := strip_tab(strip, 0)
+	strip_click(s, w, .Left, x0, y0)
+	strip_click(s, w, .Left, tx, ty, {.Control})
+	marks := app.place_strip_state(w, source)
+	testing.expect(t, marks != nil && marks.marked[0] && marks.marked[1], "both tabs are marked")
+	gesture_button(s, w, .Left, true, tx, ty)
+	_ = app.pane_drag_move(s, w, tx + 12, ty + 12, false, true)
+	_ = app.pane_drag_move(s, w, x, y, false, true)
+	testing.expect_value(t, drop_now(w).target, other)
+	_ = app.gesture_cancel(s, w)
+	gesture_button(s, w, .Left, false, x, y)
+	strip_click(s, w, .Left, tx, ty)
+
+	destination := strip_drag(s, w, tx, ty, x, y, inside = true)
+	drop, _ := destination.(app.Pane_Drop)
+	testing.expect_value(t, drop.place, app.Pane_Place.Beside)
+	testing.expect(t, drop.target != other && layout.stack_root(tree, drop.target) == other,
+		"a single tab with Ctrl lands beside a pane inside the place")
+	testing.expect_value(t, layout.stack_root(tree, layout.find_content(tree, left[1])), other)
+}
+
+// Shift swaps with the pane under the pointer even with Ctrl held, and pressing or releasing either key with
+// the pointer still re-targets the drop at once.
+@(test)
+drag_modifiers_retarget_the_drop_without_a_move :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	left, right, ok := strip_places(t, &f, "place-drop-ctrl-keys")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+	tree := app.window_tree(w)
+	shown := layout.find_content(tree, left[1])
+	root := layout.stack_root(tree, shown)
 	whole, _ := app.place_rect_of(w, root)
 	x, y := whole.x + whole.width - 40, whole.y + whole.height / 2
-	_ = app.pane_drag_move(s, w, x, y, false)
+	header_hold(s, w, right)
+	_ = app.pane_drag_move(s, w, x, y, true, true)
+	testing.expect_value(t, drop_now(w).place, app.Pane_Place.Swap)
+	_ = app.pane_drag_move(s, w, x, y, false, false)
+	testing.expect_value(t, drop_now(w).target, root)
+	drag_key(s, w, .Control_Left, true)
+	testing.expect_value(t, drop_now(w).target, shown)
+	drag_key(s, w, .Shift_Left, true, {.Control})
+	testing.expect_value(t, drop_now(w).place, app.Pane_Place.Swap)
+	drag_key(s, w, .Shift_Left, false, {.Control, .Shift})
 	drop := drop_now(w)
 	testing.expect_value(t, drop.place, app.Pane_Place.Beside)
-	testing.expect_value(t, drop.target, inside)
-
-	// Out of the place and back, the place takes the drop whole again.
-	other: layout.Pane_Rect
-	for pane in w.panes {if pane.content == right {other = pane}}
-	_ = app.pane_drag_move(s, w, other.rect.x + other.rect.width / 2, other.rect.y + other.rect.height / 2, false)
-	_ = app.pane_drag_move(s, w, x, y, false)
+	testing.expect_value(t, drop.target, shown)
+	drag_key(s, w, .Control_Left, false, {.Control})
 	testing.expect_value(t, drop_now(w).target, root)
-
-	// Entered again, the drop lands inside the tab.
-	_ = app.pane_drag_move(s, w, tx, ty, false)
-	time.sleep(400 * time.Millisecond)
-	_ = app.pane_drag_move(s, w, tx + 1, ty, false)
-	_ = app.pane_drag_move(s, w, x, y, false)
-	gesture_button(s, w, .Left, false, x, y)
-	moved := layout.find_content(tree, right)
-	testing.expect_value(t, layout.stack_root(tree, moved), layout.stack_root(tree, inside))
-	testing.expect_value(t, layout.stack_tab(tree, moved), layout.stack_tab(tree, inside))
+	_ = app.gesture_cancel(s, w)
 }
