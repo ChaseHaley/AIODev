@@ -6,63 +6,24 @@ import "cosmos:render"
 import "aio:views"
 import "cosmos:ui"
 
-@(private = "file")
-inside :: proc(inner, outer: render.Rect) -> bool {
-	return inner.x >= outer.x - 0.01 && inner.y >= outer.y - 0.01 &&
-		inner.x + inner.width <= outer.x + outer.width + 0.01 &&
-		inner.y + inner.height <= outer.y + outer.height + 0.01
-}
-
-// As the taskbar previews windows (WORK-686): one tile for each pane, the shown one included, side by side
-// under the glyph and ending at its right, each thumbnail in its pane's shape and inside its tile, under the
-// tile's row.
+// The map's cards share one scale with the tab (D-089): inside its padding the map has the tiled area's
+// shape, 340 DIP wide while the window has room, and narrower, still in shape, when it has not.
 @(test)
-hidden_panes_flyout_tiles_keep_each_pane_shape :: proc(t: ^testing.T) {
+hidden_panes_map_takes_the_tiled_area_shape :: proc(t: ^testing.T) {
 	scale := f32(1.5)
-	glyph := render.Rect{1500, 40, 28 * scale, 24 * scale}
-	panes := []views.Hidden_Pane {
-		{size = {800, 870}, shown = true},
-		{size = {800, 420}},
-		{size = {800, 420}},
-		{size = {400, 870}},
+	pad := ui.SPACE_2 * scale
+	glyph := render.Rect{900, 40, 28 * scale, 24 * scale}
+	inner :: proc(r: render.Rect, pad: f32) -> [2]f32 {return {r.width - 2 * pad, r.height - 2 * pad}}
+	for area in ([?][2]f32{{1600, 900}, {700, 1000}, {1200, 1200}}) {
+		r := views.hidden_panes_map_rect(glyph, area, 2000, 2000, scale)
+		size := inner(r, pad)
+		testing.expectf(t, math.abs(r.width - 340 * scale) < 0.01, "%v: the map is 340 DIP wide", area)
+		testing.expectf(t, math.abs(size.y / size.x - area.y / area.x) < 0.001, "%v: the map keeps its shape", area)
 	}
-	tiles: [4]views.Hidden_Panes_Tile
-	surface := views.hidden_panes_flyout_layout(glyph, panes, 2000, 1200, scale, tiles[:])
-	testing.expect(t, surface.y >= glyph.y + glyph.height, "the flyout hangs under the glyph")
-	testing.expect(t, math.abs(surface.x + surface.width - (glyph.x + glyph.width + ui.SPACE_1 * scale)) < 1,
-		"the flyout ends just past the glyph")
-	for tile, i in tiles {
-		pane := panes[i]
-		thumb := tile.thumbnail
-		testing.expectf(t, inside(tile.rect, surface) && inside(thumb, tile.rect), "%d: nested", i)
-		testing.expectf(t, thumb.y >= tile.title.y + tile.title.height, "%d: under its row", i)
-		testing.expectf(t, math.abs(thumb.width / thumb.height - pane.size.x / pane.size.y) < 0.02,
-			"%d: keeps the pane's shape", i)
-		testing.expectf(t, thumb.width <= 200 * scale + 0.5 && thumb.height <= 125 * scale + 0.5,
-			"%d: fits the thumbnail box", i)
-		testing.expect_value(t, tile.rect.y, tiles[0].rect.y)
-	}
-	testing.expect(t, tiles[0].rect.x + tiles[0].rect.width < tiles[1].rect.x, "tiles run left to right")
-}
-
-// A window too narrow for the row shrinks the tiles, then wraps them into rows, always inside the window.
-@(test)
-hidden_panes_flyout_fits_the_window :: proc(t: ^testing.T) {
-	scale := f32(1)
-	glyph := render.Rect{560, 40, 28, 24}
-	panes := make([]views.Hidden_Pane, 9, context.temp_allocator)
-	for &pane in panes {pane.size = {640, 400}}
-	panes[0].shown = true
-	tiles := make([]views.Hidden_Panes_Tile, len(panes), context.temp_allocator)
-	window := render.Rect{0, 0, 600, 900}
-	surface := views.hidden_panes_flyout_layout(glyph, panes, window.width, window.height, scale, tiles)
-	testing.expect(t, inside(surface, window), "the flyout stays inside the window")
-	rows: map[f32]bool
-	defer delete(rows)
-	for tile in tiles {
-		testing.expect(t, inside(tile.rect, surface))
-		testing.expect(t, tile.thumbnail.width < 200, "the tiles shrink")
-		rows[tile.rect.y] = true
-	}
-	testing.expect(t, len(rows) > 1, "the tiles wrap into rows")
+	// A short window: the map fits under the glyph and keeps the shape by narrowing.
+	r := views.hidden_panes_map_rect(glyph, {700, 1000}, 2000, 400, scale)
+	size := inner(r, pad)
+	testing.expect(t, r.y + r.height <= 400 - ui.SPACE_1 * scale + 0.01, "the map stays inside the window")
+	testing.expect(t, r.width < 340 * scale, "the map narrows")
+	testing.expect(t, math.abs(size.y / size.x - 1000.0 / 700.0) < 0.001, "the narrowed map keeps its shape")
 }
