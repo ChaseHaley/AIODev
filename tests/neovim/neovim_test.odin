@@ -6,9 +6,11 @@ import "core:fmt"
 import "core:log"
 import "core:os"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import w "core:sys/windows"
 import "cosmos:host"
 
 // ---- msgpack -------------------------------------------------------------------------------------
@@ -2687,4 +2689,134 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 	}
 	testing.expect(t, hidden_none, "floats should unhide and unanchor when rich Markdown is disabled")
 	nvim_exits(t, &c)
+}
+
+// Neovim 0.12 sends only the new server's address; 0.13 adds the channel settings to restore there.
+@(test)
+restart_event_keeps_the_address_and_channel_settings :: proc(t: ^testing.T) {
+	f: Fixture
+	defer fixture_destroy(&f)
+	w := &f.writer
+	begin_redraw(w, 1)
+	begin_event(w, "restart", 1)
+	neovim.msgpack_write_array(w, 1)
+	neovim.msgpack_write_str(w, `\\.\pipe\nvim.100.0`)
+	events := feed(t, &f.client, w)
+	testing.expect(t, !events.exited)
+	testing.expect_value(t, f.client.restart_address, `\\.\pipe\nvim.100.0`)
+	testing.expect_value(t, len(f.client.restart_config), 0)
+
+	begin_redraw(w, 1)
+	begin_event(w, "restart", 1)
+	neovim.msgpack_write_array(w, 2)
+	neovim.msgpack_write_str(w, `\\.\pipe\nvim.200.0`)
+	neovim.msgpack_write_map(w, 1)
+	neovim.msgpack_write_str(w, "detach")
+	neovim.msgpack_write_bool(w, true)
+	_ = feed(t, &f.client, w)
+	testing.expect_value(t, f.client.restart_address, `\\.\pipe\nvim.200.0`)
+	config, _ := read_one(t, f.client.restart_config)
+	testing.expect_value(t, config.kind, neovim.Msgpack_Kind.Map)
+	testing.expect_value(t, config.count, 1)
+	whole := neovim.Msgpack_Reader{data = f.client.restart_config}
+	testing.expect_value(t, neovim.msgpack_skip(&whole), neovim.Msgpack_Error.None)
+	testing.expect_value(t, whole.offset, len(f.client.restart_config))
+}
+
+shows_text :: proc(c: ^neovim.Client, data: rawptr) -> bool {
+	want := (^string)(data)^
+	for row in 0 ..< c.screen.rows {
+		if strings.has_prefix(row_text(c, row), want) {return true}
+	}
+	return false
+}
+
+buffer_is_unnamed :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	return c.buffer == ""
+}
+
+// :restart and :restart! end the first Neovim; the pane's client attaches to the server each starts,
+// restarting a second time from that server, until :qa ends the last one (WORK-687).
+@(test)
+real_neovim_restart_reattaches_to_the_new_server :: proc(t: ^testing.T) {
+	directory, directory_error := os.make_directory_temp("", "aio nvim restart *", context.allocator)
+	if !testing.expect_value(t, directory_error, nil) {return}
+	defer delete(directory)
+	defer os.remove_all(directory)
+	path := fmt.tprintf("%s\\a.txt", directory)
+	if !testing.expect_value(t, os.write_entire_file(path, "alpha\n"), nil) {return}
+
+	c: neovim.Client
+	defer neovim.destroy(&c)
+	error := neovim.start(&c, {
+		argv = {"nvim", "--embed", "--clean", "-n", "-i", "NONE"},
+		cwd = directory,
+		columns = 60,
+		rows = 20,
+	}, host.Waker{})
+	if error == .Not_Found {
+		log.info("nvim is not on PATH; skipping the real Neovim restart test")
+		return
+	}
+	if !testing.expect_value(t, error, neovim.Error.None) {return}
+	if !testing.expect(t, wait_until(&c, nil, one_window_at_60x20), "no window grid at 60x20") {return}
+	testing.expect_value(t, neovim.edit(&c, path, 1), neovim.Error.None)
+	if !testing.expect(t, wait_until(&c, nil, proc(c: ^neovim.Client, _: rawptr) -> bool {
+		return strings.has_suffix(c.buffer, "a.txt")
+	}), "the buffer name was not reported") {return}
+
+	// The message runs on the new server, so it shows only once the client draws from that server.
+	testing.expect_value(t, neovim.input(&c, ":restart echo 'first restart'<CR>"), neovim.Error.None)
+	want := "first restart"
+	if !testing.expect(t, wait_until(&c, &want, shows_text), "the first restart's message never showed") {return}
+	// :restart restores the session, so the file is open again.
+	testing.expect(t, strings.has_prefix(row_text(&c, 0), "alpha"), fmt.tprintf("row 0: %q", row_text(&c, 0)))
+	testing.expect(t, len(windows_of(&c)) == 1, "the old server's window grids were kept")
+
+	testing.expect_value(t, neovim.input(&c, ":restart! echo 'second restart'<CR>"), neovim.Error.None)
+	want = "second restart"
+	if !testing.expect(t, wait_until(&c, &want, shows_text), "the second restart's message never showed") {return}
+	// :restart! skips the session: the new server starts with an empty buffer.
+	testing.expect(t, wait_until(&c, nil, buffer_is_unnamed), fmt.tprintf("buffer after :restart!: %q", c.buffer))
+	nvim_exits(t, &c)
+}
+
+// Closing the pane ends the server a :restart started, as it ends the first Neovim.
+@(test)
+real_neovim_destroy_after_restart_ends_the_new_server :: proc(t: ^testing.T) {
+	directory, directory_error := os.make_directory_temp("", "aio nvim restart end *", context.allocator)
+	if !testing.expect_value(t, directory_error, nil) {return}
+	defer delete(directory)
+	defer os.remove_all(directory)
+	c: neovim.Client
+	error := neovim.start(&c, {
+		argv = {"nvim", "--embed", "--clean", "-n", "-i", "NONE"},
+		cwd = directory,
+		columns = 60,
+		rows = 20,
+	}, host.Waker{})
+	if error == .Not_Found {
+		neovim.destroy(&c)
+		log.info("nvim is not on PATH; skipping the real Neovim restart test")
+		return
+	}
+	if !testing.expect_value(t, error, neovim.Error.None) {return}
+	testing.expect(t, wait_until(&c, nil, one_window_at_60x20), "no window grid at 60x20")
+	testing.expect_value(t, neovim.input(&c, ":restart! echo 'restarted'<CR>"), neovim.Error.None)
+	want := "restarted"
+	testing.expect(t, wait_until(&c, &want, shows_text), "the restart's message never showed")
+	testing.expect_value(t, neovim.input(&c, ":echo 'pid ' .. getpid()<CR>"), neovim.Error.None)
+	want = "pid "
+	testing.expect(t, wait_until(&c, &want, shows_text), "the new server's pid never showed")
+	pid := 0
+	for row in 0 ..< c.screen.rows {
+		text := strings.trim_space(row_text(&c, row))
+		if strings.has_prefix(text, "pid ") {pid, _ = strconv.parse_int(text[4:])}
+	}
+	neovim.destroy(&c)
+	if !testing.expect(t, pid > 0, "no pid was read") {return}
+	process := w.OpenProcess(w.SYNCHRONIZE, false, u32(pid))
+	if process == nil {return}
+	defer w.CloseHandle(process)
+	testing.expect_value(t, w.WaitForSingleObject(process, 5000), w.WAIT_OBJECT_0)
 }

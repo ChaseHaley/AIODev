@@ -201,6 +201,7 @@ redraw_event :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
 	case "option_set": handler = option_set
 	case "set_title": handler = set_title
 	case "bell", "visual_bell": handler = bell
+	case "restart": handler = restart
 	case: return false
 	}
 	for _ in 0 ..< event.remaining {
@@ -372,6 +373,20 @@ back_destroy :: proc(c: ^Client) {
 	delete(c.back.order)
 	delete(c.back.modes)
 	delete(c.back.highlights)
+}
+
+// Forgets the old server's grids, modes and highlights after a `:restart`. Layout values keep counting,
+// so no new grid's layout matches one a drawer saw before.
+@(private)
+back_reset :: proc(c: ^Client) {
+	back := c.back
+	back_destroy(c)
+	c.back = {
+		layouts = back.layouts,
+		default_foreground = back.default_foreground,
+		default_background = back.default_background,
+		default_special = back.default_special,
+	}
 }
 
 @(private)
@@ -774,6 +789,35 @@ option_set :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
 bell :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
 	empty_args(r) or_return
 	c.events.bell = true
+	return true
+}
+
+// ["restart", listen_addr] from Neovim 0.12, with chan_config after it from 0.13: `:restart` started
+// a new server, and the old one is about to close the channel (WORK-687).
+@(private)
+restart :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
+	t := tuple_open(r) or_return
+	address := tuple_bytes(&t) or_return
+	config: []u8
+	if t.remaining > 0 {
+		begin := r.offset
+		if msgpack_skip(r) != .None {return false}
+		t.remaining -= 1
+		config = r.data[begin:r.offset]
+	}
+	tuple_close(&t) or_return
+	owned, clone_error := slice.clone(config, c.allocator)
+	if clone_error != nil {
+		c.fault = .Out_Of_Memory
+		return true
+	}
+	string_replace(c, &c.restart_address, address)
+	if c.fault != .None {
+		delete(owned, c.allocator)
+		return true
+	}
+	delete(c.restart_config, c.allocator)
+	c.restart_config = owned
 	return true
 }
 

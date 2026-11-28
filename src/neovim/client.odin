@@ -266,7 +266,18 @@ Client :: struct {
 	// The id of the `:confirm qa` request still waiting on Neovim's answer, 0 for none.
 	quit_request: u32,
 	allocator: runtime.Allocator,
+	// The first Neovim, kept until destroy: its job holds every server a `:restart` starts after it.
 	process: ^spawn.Process,
+	// After a `:restart`, the connection to the server that replaced the first Neovim (WORK-687).
+	pipe: ^Pipe,
+	wake: host.Waker,
+	// What Neovim's restart event named: the new server's address, "" when none is pending, and the
+	// channel settings to restore there as raw msgpack (Neovim 0.13 sends them; 0.12 does not); owned.
+	restart_address: string,
+	restart_config: []u8,
+	// What a reattach tells the new server: whether rich Markdown is on, and the focus last sent.
+	rich_markdown: bool,
+	focused: Maybe(bool),
 	// The size most recently requested from Neovim, so an unchanged resize sends nothing.
 	columns, rows: int,
 	// The encoded bytes of the most recent outgoing message; tests decode it.
@@ -305,6 +316,7 @@ start :: proc(c: ^Client, options: Start, wake: host.Waker, allocator := context
 	context.allocator = allocator
 	prepare(c)
 	c.columns, c.rows = max(options.columns, 1), max(options.rows, 1)
+	c.wake, c.rich_markdown = wake, options.rich_markdown
 	process, error := spawn.start(options.argv, {
 		cwd = options.cwd,
 		env = options.env,
@@ -320,7 +332,29 @@ start :: proc(c: ^Client, options: Start, wake: host.Waker, allocator := context
 		}
 	}
 	c.process = process
-	failure := request_begin(c, "nvim_set_client_info", 5)
+	if failure := attach(c, nil); failure != .None {
+		destroy(c)
+		return failure
+	}
+	return .None
+}
+
+// Registers as the aiodev client and attaches the UI at the current size, restoring the channel
+// settings `config` holds first, if any.
+@(private, require_results)
+attach :: proc(c: ^Client, config: []u8) -> Error {
+	failure := Error.None
+	if len(config) > 0 {
+		failure = request_begin(c, "nvim_chan_set", 2)
+		if failure == .None {
+			msgpack_write_int(&c.sent, 0)
+			msgpack_write_raw(&c.sent, config)
+			failure = transmit(c)
+		}
+	}
+	if failure == .None {
+		failure = request_begin(c, "nvim_set_client_info", 5)
+	}
 	if failure == .None {
 		msgpack_write_str(&c.sent, "aiodev")
 		msgpack_write_map(&c.sent, 0)
@@ -354,19 +388,49 @@ start :: proc(c: ^Client, options: Start, wake: host.Waker, allocator := context
 		notification_begin(c, "nvim_exec_lua", 2)
 		msgpack_write_str(&c.sent, MARKDOWN_LUA)
 		msgpack_write_array(&c.sent, 1)
-		msgpack_write_bool(&c.sent, options.rich_markdown)
+		msgpack_write_bool(&c.sent, c.rich_markdown)
 		failure = transmit(c)
 	}
-	if failure != .None {
-		destroy(c)
-		return failure
+	if focused, known := c.focused.?; known && failure == .None {
+		failure = set_focus(c, focused)
 	}
-	return .None
+	return failure
 }
 
-// Accepts a zero or partially started Client; the process is killed.
+// Neovim's `:restart` and `:restart!` (WORK-687): the old server sent the restart event and has now
+// closed its channel, so the UI attaches to the server it started. Grids, highlights, modes and
+// Markdown mirrors belong to the old server and are dropped; the last picture stays on screen until
+// the new server's first flush replaces it. False when the new server cannot be reached.
+@(private, require_results)
+reattach :: proc(c: ^Client) -> bool {
+	address, config := c.restart_address, c.restart_config
+	c.restart_address, c.restart_config = "", nil
+	defer delete(address, c.allocator)
+	defer delete(config, c.allocator)
+	pipe, error := pipe_connect(address, c.wake, c.allocator)
+	if error != .None {
+		log.errorf("neovim: attaching to %s after :restart failed: %v", address, error)
+		return false
+	}
+	pipe_destroy(c.pipe)
+	c.pipe = pipe
+	clear(&c.pending)
+	c.requests, c.quit_request, c.unsaved = {}, 0, 0
+	back_reset(c)
+	markdown_state_destroy(c)
+	if failure := attach(c, config); failure != .None {
+		log.errorf("neovim: attaching to %s after :restart failed: %v", address, failure)
+		return false
+	}
+	return true
+}
+
+// Accepts a zero or partially started Client; the process is killed, with every server it started.
 destroy :: proc(c: ^Client) {
 	spawn.destroy(c.process)
+	pipe_destroy(c.pipe)
+	delete(c.restart_address, c.allocator)
+	delete(c.restart_config, c.allocator)
 	delete(c.sent.bytes)
 	delete(c.pending)
 	delete(c.title, c.allocator)
@@ -384,16 +448,33 @@ destroy :: proc(c: ^Client) {
 	c^ = {}
 }
 
+// exited comes once Neovim's channel has closed with no `:restart` to follow, or the server a
+// `:restart` started cannot be reached.
 @(require_results)
 poll :: proc(c: ^Client) -> Poll {
 	if c.process == nil {return {}}
-	output := spawn.poll(c.process)
+	context.allocator = c.allocator
 	events: Poll
-	if len(output.stdout) > 0 {events, _ = receive(c, output.stdout)}
-	if output.exited {
-		events.exited = true
-		c.exit_code = output.code
+	closed: bool
+	code: int
+	if c.pipe == nil {
+		output := spawn.poll(c.process)
+		if len(output.stdout) > 0 {events, _ = receive(c, output.stdout)}
+		// The server a :restart starts may inherit the first Neovim's stdout and hold it open.
+		closed = output.exited || (c.restart_address != "" && !spawn.running(c.process))
+		code = output.code
+	} else {
+		output := pipe_poll(c.pipe)
+		if len(output.bytes) > 0 {events, _ = receive(c, output.bytes)}
+		closed, code = output.closed, output.code
 	}
+	if !closed {return events}
+	if c.restart_address != "" && reattach(c) {
+		events.markdown_changed = true
+		return events
+	}
+	events.exited = true
+	c.exit_code = code
 	return events
 }
 
@@ -613,6 +694,7 @@ request_begin :: proc(c: ^Client, method: string, params: int) -> Error {
 @(private, require_results)
 transmit :: proc(c: ^Client) -> Error {
 	if c.sent.failed {return .Out_Of_Memory}
+	if c.pipe != nil {return pipe_write(c.pipe, c.sent.bytes[:])}
 	if c.process == nil {return .Closed}
 	if spawn.write(c.process, c.sent.bytes[:]) != .None {return .Closed}
 	return .None
@@ -678,6 +760,7 @@ resize :: proc(c: ^Client, columns, rows: int) -> Error {
 set_focus :: proc(c: ^Client, focused: bool) -> Error {
 	prepare(c)
 	context.allocator = c.allocator
+	c.focused = focused
 	notification_begin(c, "nvim_ui_set_focus", 1)
 	msgpack_write_bool(&c.sent, focused)
 	return transmit(c)
