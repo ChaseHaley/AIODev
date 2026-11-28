@@ -9,9 +9,10 @@ import "aio:cli_protocol"
 import "aio:layout"
 import "aio:term"
 import "cosmos:platform"
+import "cosmos:ui"
 
-// Tabs in a pane's place (D-110): what the stack of panes sharing one place keeps through saving,
-// reports, resizing, reveals, reopening, floating, linking and commands.
+// Tabs of a place (D-112): what a place's tabs, each a pane or a split of panes, keep through switching,
+// saving, reports, resizing, reveals, closing, reopening, floating, linking and commands.
 
 // A window split into a left pane and a place on the right holding `tabs` shells as tabs, named
 // "left" and "a", "b", ... in tab order, the last one shown and focused.
@@ -29,6 +30,17 @@ tabs_build :: proc(t: ^testing.T, s: ^app.App, w: ^app.Window, tabs: int) -> boo
 	return testing.expect_value(t, layout.stack_count(tree, tree.focus), tabs)
 }
 
+// Splits the focused pane down inside its tab, naming the new pane, which takes focus.
+@(private = "file")
+tabs_split :: proc(t: ^testing.T, s: ^app.App, w: ^app.Window, name: string) -> bool {
+	tree := app.window_tree(w)
+	before := layout.pane_count(tree)
+	app.pane_split(s, w, .Down, 0.5)
+	if !testing.expect_value(t, layout.pane_count(tree), before + 1) {return false}
+	tabs_name(s, tree, tree.focus, name)
+	return true
+}
+
 @(private = "file")
 tabs_name :: proc(s: ^app.App, tree: ^layout.Layout, node: layout.Node_Id, name: string) {
 	content, _ := layout.pane_content(tree, node)
@@ -39,10 +51,15 @@ tabs_name :: proc(s: ^app.App, tree: ^layout.Layout, node: layout.Node_Id, name:
 }
 
 @(private = "file")
-tabs_name_of :: proc(s: ^app.App, tree: ^layout.Layout, node: layout.Node_Id) -> string {
-	content, _ := layout.pane_content(tree, node)
+tabs_content_name :: proc(s: ^app.App, content: layout.Content) -> string {
 	entry := app.session_find(s, content.id)
 	return entry != nil ? entry.name : "?"
+}
+
+@(private = "file")
+tabs_name_of :: proc(s: ^app.App, tree: ^layout.Layout, node: layout.Node_Id) -> string {
+	content, _ := layout.pane_content(tree, node)
+	return tabs_content_name(s, content)
 }
 
 // The pane named `name` in the tree.
@@ -57,15 +74,23 @@ tabs_find :: proc(s: ^app.App, tree: ^layout.Layout, name: string) -> layout.Nod
 	return layout.INVALID_NODE
 }
 
-// The stack holding `node` in tab order, its shown pane starred: "a,b*,c".
+// The tabs of the place holding `node` in order, each as its panes joined by '+', the shown one starred:
+// "a,b+d*,c".
 @(private = "file")
 tabs_order :: proc(s: ^app.App, tree: ^layout.Layout, node: layout.Node_Id) -> string {
 	b := strings.builder_make(context.temp_allocator)
-	for i in 0 ..< layout.stack_count(tree, node) {
-		pane := layout.stack_pane_at(tree, node, i)
+	tabs: [16]layout.Node_Id
+	count := min(layout.stack_tabs(tree, node, tabs[:]), len(tabs))
+	shown := layout.stack_shown_tab(tree, node)
+	for tab, i in tabs[:count] {
 		if i > 0 {strings.write_byte(&b, ',')}
-		strings.write_string(&b, tabs_name_of(s, tree, pane))
-		if !layout.pane_hidden(tree, pane) {strings.write_byte(&b, '*')}
+		panes := make([dynamic]layout.Content, context.temp_allocator)
+		layout.contents(tree, tab, &panes)
+		for content, j in panes {
+			if j > 0 {strings.write_byte(&b, '+')}
+			strings.write_string(&b, tabs_content_name(s, content))
+		}
+		if tab == shown {strings.write_byte(&b, '*')}
 	}
 	return strings.to_string(b)
 }
@@ -101,8 +126,9 @@ saving_start :: proc(t: ^testing.T, f: ^Saving_Fixture, directory, layout_path: 
 	return f.ready
 }
 
+// A tab of two panes keeps its place in the order and stays hidden through a save and a restore.
 @(test)
-pane_tabs_save_and_restore_their_order_and_shown_pane :: proc(t: ^testing.T) {
+pane_tabs_save_and_restore_their_order_and_shown_tab :: proc(t: ^testing.T) {
 	directory, directory_error := os.make_directory_temp("", "aio-pane-tabs-*", context.allocator)
 	if !testing.expect_value(t, directory_error, nil) {return}
 	defer delete(directory)
@@ -118,10 +144,12 @@ pane_tabs_save_and_restore_their_order_and_shown_pane :: proc(t: ^testing.T) {
 	if !tabs_build(t, &first.state, w, 3) {app.app_destroy(&first.state); return}
 	tree := app.window_tree(w)
 	testing.expect(t, app.pane_tab_select(&first.state, w, 1))
+	if !tabs_split(t, &first.state, w, "d") {app.app_destroy(&first.state); return}
 	testing.expect(t, app.pane_tab_move(&first.state, w, -1))
-	testing.expect_value(t, tabs_order(&first.state, tree, tree.focus), "b*,a,c")
+	testing.expect_value(t, tabs_order(&first.state, tree, tree.focus), "b+d*,a,c")
 
-	// The arrangement change schedules the save, without an input event to do it.
+	// The arrangement change schedules the save, without an input event to do it, and so does showing
+	// another tab when the tab it hides holds two panes.
 	app.app_events_layout_track(&first.state)
 	app.layout_state_disable(&first.state)
 	app.layout_state_enable(&first.state, strings.clone(layout_path))
@@ -129,7 +157,7 @@ pane_tabs_save_and_restore_their_order_and_shown_pane :: proc(t: ^testing.T) {
 	app.app_events_layout_track(&first.state)
 	_, scheduled := first.state.layout_save.(app.Layout_Save_Scheduled)
 	testing.expect(t, scheduled, "showing another tab schedules the layout save")
-	testing.expect(t, app.pane_tab_step(&first.state, w, -1))
+	testing.expect_value(t, tabs_order(&first.state, tree, tree.focus), "b+d,a*,c")
 
 	app.layout_state_save(&first.state)
 	app.app_destroy(&first.state)
@@ -137,12 +165,140 @@ pane_tabs_save_and_restore_their_order_and_shown_pane :: proc(t: ^testing.T) {
 	second: Saving_Fixture
 	defer app.app_destroy(&second.state)
 	if !saving_start(t, &second, directory, layout_path, 2) {return}
-	if !testing.expect_value(t, len(second.state.sessions), 4) {return}
+	if !testing.expect_value(t, len(second.state.sessions), 5) {return}
 	restored := &second.state.workspaces[0].tabs[0].tree
-	shown := tabs_find(&second.state, restored, "b")
+	shown := tabs_find(&second.state, restored, "a")
 	if !testing.expect(t, shown != layout.INVALID_NODE) {return}
-	testing.expect_value(t, tabs_order(&second.state, restored, shown), "b*,a,c")
+	testing.expect_value(t, tabs_order(&second.state, restored, shown), "b+d,a*,c")
 	testing.expect_value(t, restored.focus, shown)
+	testing.expect(t, layout.pane_hidden(restored, tabs_find(&second.state, restored, "d")))
+}
+
+// Switching to a tab of two panes shows both, and each tab focuses again the pane last focused in it.
+@(test)
+a_tab_of_two_panes_shows_and_hides_them_together :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "pane-tabs-switch", second_window = false) {return}
+	s := &f.state
+	w := s.windows[0]
+	if !tabs_build(t, s, w, 2) {return}
+	if !tabs_split(t, s, w, "d") {return}
+	tree := app.window_tree(w)
+	a, b, d := tabs_find(s, tree, "a"), tabs_find(s, tree, "b"), tabs_find(s, tree, "d")
+	testing.expect(t, tabs_shows(w, b) && tabs_shows(w, d) && !tabs_shows(w, a))
+	app.pane_focus(s, w, b)
+
+	testing.expect(t, app.pane_tab_step(s, w, 1))
+	testing.expect_value(t, tree.focus, a)
+	testing.expect(t, tabs_shows(w, a) && !tabs_shows(w, b) && !tabs_shows(w, d))
+	testing.expect(t, layout.pane_hidden(tree, b) && layout.pane_hidden(tree, d))
+
+	testing.expect(t, app.pane_tab_step(s, w, -1))
+	testing.expect_value(t, tree.focus, b)
+	testing.expect(t, tabs_shows(w, b) && tabs_shows(w, d) && !tabs_shows(w, a))
+
+	// Showing a tab through the strip focuses the pane it remembers, here the one focused in it last.
+	app.pane_focus(s, w, d)
+	testing.expect(t, app.place_tab_show(s, w, layout.stack_tab(tree, a)))
+	testing.expect_value(t, tree.focus, a)
+	testing.expect(t, app.place_tab_show(s, w, layout.stack_tab(tree, b)))
+	testing.expect_value(t, tree.focus, d)
+	testing.expect_value(t, tabs_order(s, tree, d), "a,b+d*")
+}
+
+// Add tab makes the pane alone a place of two tabs; its split neighbour stays beside it. The strip's +
+// adds the last tab.
+@(test)
+add_tab_stacks_only_the_pane_it_is_on :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "pane-tabs-add", second_window = false) {return}
+	s := &f.state
+	w := s.windows[0]
+	if !tabs_build(t, s, w, 1) {return}
+	tree := app.window_tree(w)
+	left := tabs_find(s, tree, "left")
+	testing.expect_value(t, layout.stack_count(tree, tree.focus), 1)
+
+	testing.expect(t, app.pane_tab_add_shell(s, w, tabs_find(s, tree, "a")))
+	tabs_name(s, tree, tree.focus, "b")
+	testing.expect_value(t, tabs_order(s, tree, tree.focus), "a,b*")
+	testing.expect_value(t, layout.stack_count(tree, left), 1)
+	testing.expect(t, tabs_shows(w, left) && tabs_shows(w, tree.focus))
+
+	testing.expect(t, app.pane_tab_select(s, w, 0))
+	testing.expect(t, app.place_tab_add(s, w, layout.stack_root(tree, tree.focus)))
+	tabs_name(s, tree, tree.focus, "c")
+	testing.expect_value(t, tabs_order(s, tree, tree.focus), "a,b,c*")
+	testing.expect_value(t, layout.stack_count(tree, left), 1)
+}
+
+// Closing a tab closes every pane in it, as closing an app tab of those panes would ask, and the place
+// shows the tab to its right; Reopen brings the panes back as they were.
+@(test)
+closing_a_tab_of_two_panes_closes_both :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "pane-tabs-close", second_window = false) {return}
+	s := &f.state
+	w := s.windows[0]
+	if !tabs_build(t, s, w, 3) {return}
+	tree := app.window_tree(w)
+	testing.expect(t, app.pane_tab_select(s, w, 1))
+	if !tabs_split(t, s, w, "d") {return}
+	testing.expect_value(t, tabs_order(s, tree, tree.focus), "a,b+d*,c")
+	sessions := len(s.sessions)
+
+	// Two panes ask as a split app tab does, while that question is on.
+	s.settings.interface.confirm += {.Close_Split_Tab}
+	app.place_tab_close(s, w, layout.stack_tab(tree, tree.focus))
+	if !testing.expect(t, ui.confirmation_asking(&w.confirmation, app.Pending_Close) != nil) {return}
+	testing.expect_value(t, layout.pane_count(tree), 5)
+	app.confirmation_finish(s, w, true)
+	testing.expect_value(t, layout.pane_count(tree), 3)
+	testing.expect_value(t, len(s.sessions), sessions - 2)
+	c := tabs_find(s, tree, "c")
+	testing.expect_value(t, tabs_order(s, tree, c), "a,c*")
+	testing.expect_value(t, tree.focus, c)
+	testing.expect(t, tabs_shows(w, c))
+
+	// Reopen brings the last pane closed back as the tab, then the other into it beside its neighbour.
+	app.closed_reopen(s, w)
+	app.closed_reopen(s, w)
+	testing.expect_value(t, tabs_order(s, tree, c), "a,b+d*,c")
+
+	// One idle pane closes without a question.
+	app.place_tab_close(s, w, layout.stack_tab(tree, tabs_find(s, tree, "a")))
+	testing.expect(t, ui.confirmation_asking(&w.confirmation, app.Pending_Close) == nil)
+	testing.expect_value(t, tabs_order(s, tree, c), "b+d*,c")
+}
+
+// A hidden tab keeps every pane's grid at the pane's own rect in its tab, so showing it resizes nothing.
+@(test)
+hidden_pane_tabs_keep_their_size :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "pane-tabs-size", second_window = false) {return}
+	s := &f.state
+	w := s.windows[0]
+	if !tabs_build(t, s, w, 2) {return}
+	if !tabs_split(t, s, w, "d") {return}
+	tree := app.window_tree(w)
+	a := tabs_session(s, tree, tabs_find(s, tree, "a"))
+	b := tabs_session(s, tree, tabs_find(s, tree, "b"))
+	d := tabs_session(s, tree, tabs_find(s, tree, "d"))
+	testing.expect(t, app.pane_tab_select(s, w, 0))
+	testing.expect_value(t, term.geometry(a.session).columns, term.geometry(b.session).columns)
+	testing.expect(t, term.geometry(b.session).rows < term.geometry(a.session).rows)
+
+	app.window_resize(s, w, 1100, 700)
+	hidden_b, hidden_d := term.geometry(b.session), term.geometry(d.session)
+	testing.expect_value(t, hidden_b.columns, term.geometry(a.session).columns)
+	testing.expect(t, hidden_b.rows < term.geometry(a.session).rows, "a hidden pane takes its own rect")
+	testing.expect(t, app.pane_tab_select(s, w, 1))
+	testing.expect_value(t, term.geometry(b.session), hidden_b)
+	testing.expect_value(t, term.geometry(d.session), hidden_d)
 }
 
 @(test)
@@ -156,7 +312,7 @@ pane_tabs_report_in_app_view_and_pane_list :: proc(t: ^testing.T) {
 	tree := app.window_tree(w)
 	testing.expect(t, app.pane_tab_select(s, w, 1))
 	ids: [3]u32
-	for i in 0 ..< 3 {ids[i] = tabs_session(s, tree, layout.stack_pane_at(tree, tree.focus, i)).id}
+	for i in 0 ..< 3 {ids[i] = tabs_session(s, tree, layout.stack_tab_at(tree, tree.focus, i)).id}
 
 	outcome := app.control_view(s)
 	view, is_view := outcome.payload.(app.Outcome_View)
@@ -164,7 +320,7 @@ pane_tabs_report_in_app_view_and_pane_list :: proc(t: ^testing.T) {
 	stack: Maybe(cli_protocol.View_Node_Report)
 	for node in view.workspaces[0].tabs[0].nodes {if len(node.tabs) > 0 {stack = node}}
 	node, found := stack.?
-	if !testing.expect(t, found, "the stack is one leaf listing its tabs") {return}
+	if !testing.expect(t, found, "the place is one leaf listing its tabs") {return}
 	testing.expect_value(t, len(node.tabs), 3)
 	for i in 0 ..< 3 {testing.expect_value(t, node.tabs[i], ids[i])}
 	testing.expect_value(t, node.pane, ids[1])
@@ -175,26 +331,6 @@ pane_tabs_report_in_app_view_and_pane_list :: proc(t: ^testing.T) {
 		testing.expect_value(t, pane.hidden, pane.id == ids[0] || pane.id == ids[2])
 	}
 	testing.expect_value(t, hidden, 2)
-}
-
-// Every tab of a place keeps the place's grid, so showing another one never resizes its program.
-@(test)
-hidden_pane_tabs_keep_their_place_size :: proc(t: ^testing.T) {
-	f: Palette_Fixture
-	defer palette_fixture_destroy(t, &f)
-	if !palette_fixture_create(t, &f, "pane-tabs-size", second_window = false) {return}
-	s := &f.state
-	w := s.windows[0]
-	if !tabs_build(t, s, w, 2) {return}
-	tree := app.window_tree(w)
-	shown := tabs_session(s, tree, tabs_find(s, tree, "b"))
-	hidden := tabs_session(s, tree, tabs_find(s, tree, "a"))
-	testing.expect_value(t, term.geometry(hidden.session), term.geometry(shown.session))
-	app.window_resize(s, w, 1100, 700)
-	g := term.geometry(shown.session)
-	testing.expect_value(t, term.geometry(hidden.session), g)
-	testing.expect(t, app.pane_tab_step(s, w, 1))
-	testing.expect_value(t, term.geometry(hidden.session), g)
 }
 
 // A reveal from outside the place (Activity, notifications, focus history) shows a hidden tab.
@@ -261,9 +397,18 @@ reopened_pane_tabs_return_to_their_place :: proc(t: ^testing.T) {
 	testing.expect_value(t, tabs_order(s, tree, b), "a,b*,c")
 	testing.expect_value(t, tree.focus, b)
 	testing.expect_value(t, layout.stack_count(tree, tabs_find(s, tree, "left")), 1)
+
+	// A pane closed out of a tab of two returns into that tab, beside the pane it shared it with.
+	if !tabs_split(t, s, w, "d") {return}
+	testing.expect(t, app.pane_tab_select(s, w, 0))
+	app.pane_close_at(s, workspace, 0, tabs_find(s, tree, "d"))
+	testing.expect_value(t, tabs_order(s, tree, b), "a*,b,c")
+	app.closed_reopen(s, w)
+	testing.expect_value(t, tabs_order(s, tree, b), "a,b+d*,c")
+	testing.expect_value(t, tree.focus, tabs_find(s, tree, "d"))
 }
 
-// Float and Linked window take a tab out of its place first, so they are offered for it.
+// Float and Linked window take a pane out of its place first, so they are offered for it.
 @(test)
 a_pane_tab_floats_and_links_on_its_own :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -286,12 +431,15 @@ a_pane_tab_floats_and_links_on_its_own :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.stack_count(tree, c), 1)
 	testing.expect_value(t, tabs_order(s, tree, tabs_find(s, tree, "a")), "a,b*")
 
+	// A pane sharing a tab with another leaves the whole place for its linked window.
 	app.pane_focus(s, w, tabs_find(s, tree, "b"))
+	if !tabs_split(t, s, w, "d") {return}
 	app.pane_link_toggle(s, w)
-	b := tabs_find(s, tree, "b")
-	testing.expect(t, layout.link_root(tree, b) == b, "the tab alone has the linked window")
-	testing.expect(t, app.pane_link_window_of(s, layout.Content{.Terminal, tabs_session(s, tree, b).id}) != nil)
-	testing.expect_value(t, tabs_order(s, tree, tabs_find(s, tree, "a")), "a*")
+	d := tabs_find(s, tree, "d")
+	testing.expect(t, layout.link_root(tree, d) == d, "the pane alone has the linked window")
+	d_content := layout.Content{.Terminal, tabs_session(s, tree, d).id}
+	testing.expect(t, app.pane_link_window_of(s, d_content) != nil)
+	testing.expect_value(t, tabs_order(s, tree, tabs_find(s, tree, "a")), "a,b*")
 }
 
 // A linked window adds tabs to its place and reorders them in the tab's own tree.
@@ -344,7 +492,8 @@ stack_commands_and_tab_here_place_panes_as_tabs :: proc(t: ^testing.T) {
 	app.run_action(s, w, .Pane_Stack_Left)
 	testing.expect_value(t, layout.stack_count(tree, tree.focus), 3)
 
-	// Tab here opens content after the shown tab, in front.
+	// Tab here opens content after the shown tab, in front, also from a pane inside a tab of two.
+	if !tabs_split(t, s, w, "d") {return}
 	_, opened := app.shell_open_placed(s, w, tree.focus, {}, .Stack)
 	testing.expect(t, opened)
 	testing.expect_value(t, layout.stack_count(tree, tree.focus), 4)

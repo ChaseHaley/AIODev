@@ -51,8 +51,6 @@ Pane_View :: struct {
 	// they are hidden; and whether the last draw showed a status, without which it lands at once.
 	header_status:       ui.Motion,
 	header_status_drawn: bool,
-	// The tab row the header shows while the pane's place holds several; see pane_headers.odin.
-	header_tabs:         Pane_Header_Tabs_State,
 }
 
 Window :: struct {
@@ -85,8 +83,9 @@ Window :: struct {
 	tab_incoming: Tab_Incoming,
 	// The pane under the pointer. Its header shows its buttons, as the focused pane's does.
 	header_pane: Maybe(layout.Content),
-	// The hovered header tab's tooltip, which the tooltip keeps while it shows.
-	header_tip: [256]u8,
+	// The tab strips of the places w shows with tabs, and the hovered tab's tooltip, which the tooltip keeps
+	// while it shows; see place_strips.odin.
+	place_strips: Place_Strips,
 	// The glyph's map of the panes the view hides, while it shows.
 	hidden_panes: Hidden_Panes_State,
 	list: render.Draw_List,
@@ -495,7 +494,8 @@ window_relayout :: proc(app: ^App, w: ^Window) {
 	_, _ = rail_current_layout(w)
 	pane_header_relayout_reset(w)
 	shown := pane_motion_shown(w)
-	layout.place_shown(window_tree(w), window_geometry(app, w, w.pane_fill), pane_view_solo(w), &w.panes)
+	g := window_geometry(app, w, w.pane_fill)
+	layout.place_shown(window_tree(w), g, pane_view_solo(w), &w.panes, &w.stacks)
 	// After the capsules are placed, which a float shrinking into one heads for.
 	window_panes_placed(app, w, 0)
 	pane_motion_placed(app, w, shown)
@@ -522,32 +522,30 @@ window_floats_layout :: proc(app: ^App, w: ^Window) {
 	shown := pane_motion_shown(w)
 	tiled := len(window_tiled_rects(w))
 	resize(&w.panes, tiled)
+	// The tiled places keep their strips; the floating ones are placed again with their floats.
+	kept := 0
+	for stack in w.stacks {
+		if !stack.floating {w.stacks[kept] = stack; kept += 1}
+	}
+	resize(&w.stacks, kept)
 	g := window_geometry(app, w, w.pane_fill)
-	layout.floats_place(tree, g.floating, g.gap, g.header, &w.panes)
+	layout.floats_place(tree, g.floating, g.gap, g.header, &w.panes, g.stack, &w.stacks)
 	window_panes_placed(app, w, tiled)
 	pane_motion_placed(app, w, shown)
 }
 
 // What follows placing w.panes[first:], for the full and the floats-only relayout alike: the dividers,
-// the views of panes no longer shown, each placed pane's grid and cached drawing, the grids of the panes
-// hidden behind it, and the capsules.
+// the views of panes no longer shown, each placed pane's grid and cached drawing, the grids of the panes in
+// the hidden tabs of the places just placed, and the capsules.
 @(private)
 window_panes_placed :: proc(app: ^App, w: ^Window, first: int) {
 	window_dividers(app, w)
 	window_views_prune(w)
-	tree := window_tree(w)
 	for pane in w.panes[first:] {
 		pane_fit(app, w, pane)
 		for &view in w.pane_views {if view.content == pane.content {view.valid = false}}
-		// A hidden tab keeps its place's size, so showing it never resizes its program.
-		for i in 0 ..< layout.stack_count(tree, pane.node) {
-			hidden := pane
-			hidden.node = layout.stack_pane_at(tree, pane.node, i)
-			if hidden.node == pane.node {continue}
-			hidden.content, _ = layout.pane_content(tree, hidden.node)
-			pane_grid_fit(app, w, hidden)
-		}
 	}
+	window_hidden_tabs_fit(app, w, first > 0)
 	floating_capsules_refresh(app, w)
 	// Any pane's room can change when one moves, so every pane's buttons are measured again.
 	for pane in w.panes {
@@ -555,6 +553,28 @@ window_panes_placed :: proc(app: ^App, w: ^Window, first: int) {
 		if view != nil {view.header_refused = pane_header_refusals(app, w, pane)}
 	}
 	w.dirty = true
+}
+
+// Sizes the grids of the panes in the hidden tabs of the places w shows, each to the rect it takes in its
+// own tab, so showing a tab never resizes its programs. Only the floating places when `floating_only`, as
+// the tiled ones kept their size.
+@(private)
+window_hidden_tabs_fit :: proc(app: ^App, w: ^Window, floating_only: bool) {
+	if len(w.stacks) == 0 {return}
+	tree := window_tree(w)
+	g := window_geometry(app, w, w.pane_fill)
+	for node, i in tree.nodes {
+		pane, is_pane := node.(layout.Pane)
+		id := layout.Node_Id(i)
+		if !is_pane || !layout.pane_hidden(tree, id) {continue}
+		root := layout.stack_root(tree, id)
+		placed := false
+		for stack in w.stacks {placed ||= stack.root == root && (!floating_only || stack.floating)}
+		if !placed {continue}
+		rect, shown := layout.pane_rect(tree, g, id)
+		if !shown {continue}
+		_ = pane_grid_fit(app, w, {id, pane.content, rect, pane.order, layout.is_floating(tree, id), 0})
+	}
 }
 
 // Releases the views of content the window no longer shows.
@@ -741,6 +761,7 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	panes := render.draw_mark(&w.list)
 	if over {pane_ghosts_draw_alone(app, w, false)}
 	raised: Maybe(layout.Pane_Rect)
+	if result := place_strips_draw(app, w, false, 0); result != .Ok {return result}
 	for pane in w.panes {
 		if pane.floating {continue}
 		if pane_motion_raised(w, pane) {raised = pane; continue}
@@ -770,6 +791,7 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 			from := render.draw_mark(&w.list)
 			frame := floating_header_draw(app, w, root)
 			pane_motion_region_drawn(w, PANE_MOTION_FRAME | pane.group, frame, from)
+			if result := place_strips_draw(app, w, true, pane.group); result != .Ok {return result}
 		}
 		if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
 	}

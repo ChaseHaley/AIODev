@@ -94,7 +94,7 @@ Saved_Node :: struct {
 	// A floating pane's place above the tiling, likewise a slice of at most one.
 	float:     []Saved_Float `json:"float,omitempty"`,
 	documents: []Document `json:"documents,omitempty"`,
-	// A split holding a stack of panes in one place, and a pane behind its stack's shown one.
+	// A split of a place's tabs, and a tab, a pane or a split, behind the tab its place shows.
 	stacked:   bool `json:"stacked,omitempty"`,
 	hidden:    bool `json:"hidden,omitempty"`,
 }

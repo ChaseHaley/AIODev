@@ -24,7 +24,8 @@ Closed_Record :: struct {
 	// its own tab is gone.
 	index:       int,
 	tab:         Saved_Tab,
-	// For a pane: the panes it was split from, and how it sat against them.
+	// For a pane: the panes it was split from, inside its tab when it shared a tab of a place with them,
+	// and how it sat against them.
 	beside:      []layout.Content,
 	// The lasting keys of the terminals among `beside`, empty for other panes, so they are found
 	// again after they too were closed and reopened as new sessions.
@@ -36,8 +37,8 @@ Closed_Record :: struct {
 	linked:      bool,
 	// It floated above its tab, so it returns floating at the same place.
 	float:       []Saved_Float `json:"float,omitempty"`,
-	// It shared its place with other panes as tabs: those panes in tab order, their keys as for `beside`,
-	// and its own place in the tab order, so it returns there while any of them still is.
+	// It was a whole tab of a place: the panes of the place's other tabs, their keys as for `beside`, and
+	// its own place in the tab order, so it returns there while any of them still is.
 	stack:       []layout.Content `json:"stack,omitempty"`,
 	stack_keys:  []string `json:"stack_keys,omitempty"`,
 	stack_index: int `json:"stack_index,omitempty"`,
@@ -80,15 +81,18 @@ closed_record_tab :: proc(app: ^App, workspace: ^Workspace, index: int) {
 	closed_push(app, {workspace = workspace.id, tab = tab.id}, {index = index, tab = saved})
 }
 
-// Remembers a pane before it closes; a tab's only pane is remembered as the tab. A pane sharing its place
-// with other tabs is placed against the panes beside the whole stack.
+// Remembers a pane before it closes; a tab's only pane is remembered as the tab. A pane that is a whole tab
+// of a place is placed against the panes beside the whole place, and one sharing a tab of a place against
+// its neighbours in that tab.
 closed_record_pane :: proc(app: ^App, workspace: ^Workspace, tab_index: int, node: layout.Node_Id) {
 	if tab_index < 0 || tab_index >= len(workspace.tabs) {return}
 	tab := workspace.tabs[tab_index]
 	content, is_pane := layout.pane_content(&tab.tree, node)
 	if !is_pane || !closed_remembers(app, content) {return}
 	count := layout.stack_count(&tab.tree, node)
-	sibling, axis, before, share, split := layout.placement(&tab.tree, layout.stack_root(&tab.tree, node))
+	whole := layout.stack_tab(&tab.tree, node) == node
+	anchor := whole ? layout.stack_root(&tab.tree, node) : node
+	sibling, axis, before, share, split := layout.placement(&tab.tree, anchor)
 	if !split && count < 2 {
 		closed_record_tab(app, workspace, tab_index)
 		return
@@ -96,13 +100,11 @@ closed_record_pane :: proc(app: ^App, workspace: ^Workspace, tab_index: int, nod
 	if !split {share = 0.5}
 	beside := make([dynamic]layout.Content, context.temp_allocator)
 	if split {layout.contents(&tab.tree, sibling, &beside)}
-	stack := make([dynamic]layout.Content, 0, count, context.temp_allocator)
-	for i in 0 ..< count {
-		mate := layout.stack_pane_at(&tab.tree, node, i)
-		if mate == node {continue}
-		if mate_content, mate_is_pane := layout.pane_content(&tab.tree, mate); mate_is_pane {
-			append(&stack, mate_content)
-		}
+	stack := make([dynamic]layout.Content, context.temp_allocator)
+	if whole && count > 1 {
+		tabs := make([]layout.Node_Id, count, context.temp_allocator)
+		layout.stack_tabs(&tab.tree, node, tabs)
+		for other in tabs {if other != node {layout.contents(&tab.tree, other, &stack)}}
 	}
 	nodes := []Saved_Node{layout_pane_encode(app, content, pane_processes(app))}
 	floating, is_floating := layout.float_of(&tab.tree, node)
@@ -216,8 +218,9 @@ closed_reopen_tab :: proc(app: ^App, w: ^Window, item: Closed_Item, record: ^Clo
 	tab_show(app, w, to)
 }
 
-// Returns the pane to the stack it was a tab of while any of that stack's panes is left; otherwise beside
+// Returns a pane that was a whole tab to its place while any of the place's panes is left; otherwise beside
 // the panes it was split from when they are still together, beside one of them, or beside the focused pane.
+// Beside panes in a tab of a place, it returns into that tab.
 @(private)
 closed_reopen_pane :: proc(app: ^App, w: ^Window, tab_index: int, record: ^Closed_Record) {
 	tab := w.workspace.tabs[tab_index]
@@ -247,8 +250,8 @@ closed_reopen_pane :: proc(app: ^App, w: ^Window, tab_index: int, record: ^Close
 	window_relayout(app, w)
 }
 
-// Puts the pane back as a tab of its stack, at its place in the tab order, and shows it; in a linked slot,
-// its window shows it. False when none of the stack's panes is left.
+// Puts the pane back as a tab of its place, at its place in the tab order, and shows it; in a linked slot,
+// its window shows it. False when none of the place's panes is left.
 @(private)
 closed_reopen_stack :: proc(app: ^App, w: ^Window, tab_index: int, record: ^Closed_Record) -> bool {
 	closed_find_again(app, record.stack, record.stack_keys)
@@ -334,6 +337,8 @@ closed_fits :: proc(
 	defer layout.destroy(&trial)
 	added, placed := closed_place(&trial, target, record, PANE_MEASUREMENT_CONTENT, false)
 	if !placed {notify(app, .Error, "Could not check the reopened pane's size."); return false}
+	// A pane returning into a hidden tab shows that tab, as focusing it will.
+	_ = layout.stack_show(&trial, added)
 	return pane_trial_evaluate(app, w, tree, &trial, added, true).error == .None
 }
 

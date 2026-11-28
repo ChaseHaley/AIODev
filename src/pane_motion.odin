@@ -146,7 +146,8 @@ pane_motion_close_arm :: proc(app: ^App, w: ^Window, tree: ^layout.Layout, node:
 	closing: Maybe(ui.Layout_Hint)
 	if window_tree(w) == tree && pane_view_solo(w) && layout.focus_tiled(tree) == node {
 		split := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-		layout.compute(tree, window_content_area_in(app, w, .None), window_gap(app, w), &split)
+		area := window_content_area_in(app, w, .None)
+		layout.compute(tree, area, window_gap(app, w), &split, window_stack_frame(app, w))
 		for pane in split {
 			if pane.node != node {continue}
 			r := pane.rect
@@ -443,7 +444,7 @@ pane_slide_toward :: proc(app: ^App, w: ^Window, before, now: Pane_Stage) -> May
 pane_side :: proc(app: ^App, w: ^Window, tree: ^layout.Layout, from, to: u64) -> Maybe([2]f32) {
 	area := window_content_area_in(app, w, .None)
 	split := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.compute(tree, area, window_gap(app, w), &split)
+	layout.compute(tree, area, window_gap(app, w), &split, window_stack_frame(app, w))
 	old, new: Maybe(layout.Rect)
 	for pane in split {
 		key := pane_motion_key(pane.content)

@@ -111,9 +111,9 @@ view_tab_report :: proc(tab: ^Tab, index: int, selected: bool, w: ^Window) -> cl
 }
 
 // A floating root is reported separately, while its old slot contributes nothing to the tiled tree.
-// Nonterminal panes have a different id domain, so only terminal leaves enter this report. A stack of panes
-// sharing one place is one leaf listing its panes as tabs, the one it shows as pane. Returns the node's
-// 1-based position in nodes, or 0 when nothing under it is reported.
+// Nonterminal panes have a different id domain, so only terminal leaves enter this report. A place with tabs
+// is one leaf listing the panes of all its tabs in tab order, and as pane the one its shown tab focuses.
+// Returns the node's 1-based position in nodes, or 0 when nothing under it is reported.
 @(private = "file")
 view_node_report :: proc(
 	tree: ^layout.Layout,
@@ -148,21 +148,22 @@ view_node_report :: proc(
 	return used^
 }
 
-// Fills a stack's leaf: its terminal panes in tab order and the one it shows; false when it has none.
+// Fills a place's leaf: the terminal panes of its tabs in tab order, and the one its shown tab focuses;
+// false when it has none.
 @(private = "file")
 view_stack_report :: proc(
 	tree: ^layout.Layout,
 	root: layout.Node_Id,
 	report: ^cli_protocol.View_Node_Report,
 ) -> bool {
-	panes := make([]layout.Node_Id, layout.stack_count(tree, root), context.temp_allocator)
-	layout.stack_panes(tree, root, panes)
+	panes := make([dynamic]layout.Content, context.temp_allocator)
+	layout.contents(tree, root, &panes)
+	focused, _ := layout.pane_content(tree, layout.tab_pane(tree, layout.stack_shown_tab(tree, root)))
 	tabs := make([dynamic]u32, 0, len(panes), context.temp_allocator)
-	for pane in panes {
-		content, _ := layout.pane_content(tree, pane)
+	for content in panes {
 		if content.kind != .Terminal {continue}
 		append(&tabs, content.id)
-		if !layout.pane_hidden(tree, pane) {report.pane = content.id}
+		if content == focused {report.pane = content.id}
 	}
 	report.tabs = tabs[:]
 	return len(tabs) > 0

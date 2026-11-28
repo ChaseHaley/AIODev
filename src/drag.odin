@@ -33,19 +33,26 @@ Drag_Grab :: union #no_nil {
 	Tab_Grab,
 }
 
-// A pane header press: the tab the window shows, which for a linked window is its private copy, and the
-// pane's node there.
+// A pane header or place strip press: the tab the window shows, which for a linked window is its private
+// copy, and the pane's node there. A tab or place press holds the pane its tab focuses.
 Pane_Grab :: struct {
 	source: ^Tab,
 	node:   layout.Node_Id,
 }
 
-// How a pane header press holds its pane: a press on a header tab holds it `offset` pixels from the tab's
-// left edge; one on the empty part of a tab row carries the `whole` place, its panes in their order with the
-// one it shows.
+// What a pane drag carries: the pane alone, the place tab holding it with the tab's whole arrangement, or
+// the whole place with all its tabs (D-112).
+Pane_Span :: enum u8 {
+	Pane,
+	Tab,
+	Place,
+}
+
+// How a press holds its pane: a press on a strip's tab holds that tab `offset` pixels from its left edge;
+// one on a strip's empty part carries the whole place.
 Pane_Hold :: struct {
 	offset: f32,
-	whole:  bool,
+	span:   Pane_Span,
 }
 
 // A press on a marked tab, which carries every marked tab.
@@ -161,10 +168,10 @@ Pane_Place :: enum u8 {
 	// Along the `direction` edge of `target`, a split holding the pane in its own tree: a keyboard move's
 	// step outward (layout.step_plan), which no drag makes.
 	Region,
-	// Into the place of `target`, at `index` of its tab order among the panes already there: a drop on a
-	// pane header's row (D-110).
+	// Into the place of `target`, at `index` of its tab order among the tabs already there: a drop on a
+	// place's strip or on the header of a pane in a place (D-112).
 	Join,
-	// To `index` of its own place's tab order among the other panes there: a tab moved along its own row.
+	// To `index` of its own place's tab order among the other tabs there: a tab moved along its own strip.
 	Reorder,
 }
 
@@ -179,7 +186,7 @@ Pane_Drop :: struct {
 	fit:          Drop_Fit,
 	// A New_Tab drop of the source's root in its own workspace only reorders that tab.
 	reorders_tab: bool,
-	// Where a Join or Reorder puts the pane in its place's tab order.
+	// Where a Join or Reorder puts the carried tab in its place's tab order.
 	index:        int,
 }
 
@@ -470,7 +477,8 @@ drag_destroy :: proc(w: ^Window) {
 when AIO_CONTROL {
 	// The window's pane or tab drag in the terms its journeys check, with the tab slots it opens.
 	drag_state_report :: proc(r: ^State_Report, w: ^Window) {
-		pane, tab, shown, root, new_tab, tear_off, whole: bool
+		pane, tab, shown, root, new_tab, tear_off: bool
+		span: Pane_Span
 		// A pane drag's visited window; the window a tab drag offers its tabs to.
 		window, preview: input.Window_Id
 		thumbnail: Drag_Thumbnail
@@ -488,7 +496,7 @@ when AIO_CONTROL {
 			case Pane_Carry:
 				pane = true
 				shown = pane_drag_ghost_shown(a)
-				whole = carry.whole
+				span = carry.span
 				if drop, placed := carry.destination.(Pane_Drop); placed {
 					root = drop.place == .Edge
 					new_tab = drop.place == .New_Tab
@@ -527,7 +535,7 @@ when AIO_CONTROL {
 			state_text(r, "panes.drop.place", "none")
 		}
 		state_value(r, "panes.drop.index", index)
-		state_value(r, "panes.drag.whole", whole)
+		state_word(r, "panes.drag.span", span)
 	}
 }
 

@@ -4,7 +4,7 @@ import "cosmos:render"
 import "cosmos:ui"
 
 HEADER_HEIGHT :: ui.HEIGHT_TOOLBAR
-// The title room a header's buttons leave it, in DIPs, by default.
+@(private = "file")
 HEADER_TITLE_MINIMUM :: f32(40)
 
 // A header's geometry for its owner's button set E, whose order runs left to right.
@@ -27,15 +27,10 @@ Header_Layout :: struct($E: typeid) {
 // A header's badge, which opens its menu.
 Header_Badge :: struct {}
 
-// What a point on a header does: one of its buttons, its badge, a part of its tab row, or nil for its title
-// or the tab row's empty part.
+// What a point on a header does: one of its buttons, its badge, or nil for its title.
 Header_Target :: union($E: typeid) {
 	E,
 	Header_Badge,
-	Header_Tab,
-	Header_Tab_Close,
-	Header_Tab_Add,
-	Header_Tab_Overflow,
 }
 
 // How a header button draws: its icon and motion, toggled on when selected, pressed in a faint error tint
@@ -72,8 +67,8 @@ header_buttons_width :: proc(shown, separated: bit_set[$E], button, gap: f32) ->
 // A header row across the top of `area`: the badge and title at the start and the `shown` buttons at the
 // end, each `separated` button set apart from those after it. Buttons never cover the badge or the start
 // of the title, which focus and drag the pane, so in a narrow header they give way in `drop_order` until the
-// title keeps `title_minimum` DIPs. A `widget` of that size in DIPs sits just before the first button; it is
-// the first to give way. With `widget_aside` 1, for a header whose buttons are hidden, it sits at the
+// title keeps HEADER_TITLE_MINIMUM DIPs. A `widget` of that size in DIPs sits just before the first button;
+// it is the first to give way. With `widget_aside` 1, for a header whose buttons are hidden, it sits at the
 // header's right end instead, and in between it slides, as the program status does (header_status_layout).
 // The title never depends on it.
 header_layout :: proc(
@@ -83,7 +78,6 @@ header_layout :: proc(
 	drop_order: []E,
 	widget: [2]f32 = {},
 	widget_aside: f32 = 0,
-	title_minimum := HEADER_TITLE_MINIMUM,
 ) -> Header_Layout(E) {
 	l := Header_Layout(E) {
 		panel = {area.x, area.y, area.width, min(area.height, HEADER_HEIGHT * scale)},
@@ -98,7 +92,7 @@ header_layout :: proc(
 	l.badge_target = {left, top, max(0, right - left), max(0, bottom - top)}
 	button := ui.HEIGHT_COMPACT * scale
 	end := area.x + area.width - ui.SPACE_1 * scale
-	title_end := area.x + (ui.SPACE_2 + ui.ICON_BUTTON + ui.SPACE_2 + title_minimum) * scale
+	title_end := area.x + (ui.SPACE_2 + ui.ICON_BUTTON + ui.SPACE_2 + HEADER_TITLE_MINIMUM) * scale
 	gap := 2 * ui.SPACE_1 * scale + scale
 	shown := shown
 	for action in drop_order {
@@ -125,7 +119,7 @@ header_layout :: proc(
 	if widget.x > 0 {
 		size := widget * scale
 		widget_x := end - ui.SPACE_1 * scale - size.x
-		if widget_x - ui.SPACE_2 * scale - title_x >= title_minimum * scale {
+		if widget_x - ui.SPACE_2 * scale - title_x >= HEADER_TITLE_MINIMUM * scale {
 			y := area.y + max(0, (l.panel.height - size.y) / 2)
 			l.widget = {widget_x, y, size.x, min(size.y, l.panel.height)}
 			l.widget_end = l.widget
@@ -138,22 +132,11 @@ header_layout :: proc(
 	return l
 }
 
-// What a point on the header does. A header showing its place's `tabs` has them in place of its badge.
-header_hit_test :: proc(l: Header_Layout($E), x, y: f32, tabs: ^Header_Tabs = nil) -> Header_Target(E) {
+header_hit_test :: proc(l: Header_Layout($E), x, y: f32) -> Header_Target(E) {
 	for button, action in l.buttons {
 		if button.width > 0 &&
 		   render.rect_contains(button, x, y) &&
 		   render.rect_contains(l.panel, x, y) {return action}
-	}
-	if tabs != nil {
-		switch target in header_tabs_hit(tabs^, x, y) {
-		case Header_Tab: return target
-		case Header_Tab_Close: return target
-		case Header_Tab_Add: return target
-		case Header_Tab_Overflow: return target
-		case nil:
-		}
-		return nil
 	}
 	if render.rect_contains(l.badge_target, x, y) {return Header_Badge{}}
 	return nil
@@ -218,26 +201,7 @@ header_mode_width :: proc(text: ^ui.Text, label: string, scale: f32) -> f32 {
 	return ui.text_width(&small, label) + 2 * ui.SPACE_2 * scale
 }
 
-// How much of the title's room is left beside the program status pill of `status_width` and the mode pill
-// of `mode_width`, as header_draw places them; a width of 0 is no pill.
-header_title_room :: proc(l: Header_Layout($E), status_width, mode_width, scale, aside: f32) -> f32 {
-	width := l.title.width
-	used: f32
-	if status_width > 0 {
-		pill: render.Rect
-		pill, width = header_status_layout(l, status_width, scale, aside)
-		if pill.width > 0 {used = pill.width + ui.SPACE_1 * scale}
-	}
-	if mode_width > 0 {
-		if pill, next := header_status_layout(l, mode_width + used, scale, aside); pill.width > used {
-			width = min(width, next)
-		}
-	}
-	return width
-}
-
-// Draws a header row laid out by header_layout over the card at `area`. With `tabs`, the row of its place's
-// tabs takes the place of the badge, title and directory.
+// Draws a header row laid out by header_layout over the card at `area`.
 header_draw :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,
@@ -260,19 +224,18 @@ header_draw :: proc(
 	status_aside: f32 = 0,
 	mode_label: string = "",
 	mode_color: render.Color = {},
-	tabs: ^Header_Tabs_Draw = nil,
 ) -> render.Build_Status {
 	if render.push_layer(list, area, radius) != .None {return .Ok}
 	ui.draw_rect(list, {rect = l.panel, color = background})
 	if render.push_layer(list, l.panel) != .None {return .Ok}
-	if tabs == nil && l.title.width > 0 && l.badge.x + l.badge.width <= area.x + area.width {
+	if l.title.width > 0 && l.badge.x + l.badge.width <= area.x + area.width {
 		if content_icon != .None {
 			ui.icon_draw(list, content_icon, l.badge,
 				focused ? theme.text : theme.muted, ui.ICON_BUTTON, scale)
 		} else if result := ui.badge_draw(list, text, theme, l.badge, icon, scale, icon_atlas);
 		   result != .Ok {return result}
 	}
-	if badge_hovered && tabs == nil {
+	if badge_hovered {
 		chevron := render.Rect{l.badge.x + l.badge.width, l.badge.y, ui.ICON_INDICATOR * scale, l.badge.height}
 		ui.icon_draw(list, .Chevron_Down, chevron, theme.muted, ui.ICON_INDICATOR, scale)
 		// The badge carries its own tinted keycap, so it takes the light but no paper hairline.
@@ -334,14 +297,6 @@ header_draw :: proc(
 				max(0, pill.width - 2 * pad),
 			); result != .Ok {return result}
 		}
-	}
-	if tabs != nil {
-		if result := header_tabs_draw(list, text, theme, tabs, focused, scale, pointer); result != .Ok {
-			return result
-		}
-		if render.push_layer(list, l.panel) != .None {return .Ok}
-		header_buttons_draw(list, theme, l, buttons, scale, pointer)
-		return .Ok
 	}
 	title_width := directory == "" ? width : min(width * 0.55, ui.text_width(&strong, title))
 	baseline := l.panel.y + (l.panel.height - strong.line_height) / 2 + strong.ascent

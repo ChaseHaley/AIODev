@@ -41,8 +41,22 @@ pane_trial_evaluate :: proc(
 	layout.place_shown(trial, g, false, &rects)
 	layout.place_shown(original, g, false, &before)
 	if !pane_minimum_allows(app, w, rects[:], before[:], notify_failure) {return {error = .Minimum}}
-	for pane in rects {if pane.node == added {return {rect = pane.rect}}}
-	return {error = .Invalid}
+	// A carried tab or place shows where all its shown panes land together.
+	outline: layout.Rect
+	found := false
+	for pane in rects {
+		if !node_under(trial, added, pane.node) {continue}
+		outline = found ? pane_trial_union(outline, pane.rect) : pane.rect
+		found = true
+	}
+	if !found {return {error = .Invalid}}
+	return {rect = outline}
+}
+
+@(private = "file")
+pane_trial_union :: proc(a, b: layout.Rect) -> layout.Rect {
+	x, y := min(a.x, b.x), min(a.y, b.y)
+	return {x, y, max(a.x + a.width, b.x + b.width) - x, max(a.y + a.height, b.y + b.height) - y}
 }
 
 // Splits a copy of `tree` at `node` in w's content area, or with `edge` along an edge of the whole tiling,

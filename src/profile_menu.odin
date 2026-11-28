@@ -209,8 +209,8 @@ profile_menu_open_pane :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	profile_menu_open(app, w, Profile_Menu_Swap_Pane{pane.content}, x, y)
 }
 
-// Opens the list of every tab of `pane`'s place below x, y: each pane's badge, title and directory, the
-// shown one checked.
+// Opens the list of every tab of `pane`'s place below x, y: each tab's badge, title and directory, those of
+// the pane it focuses, the shown tab checked.
 profile_menu_open_tabs :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, x, y: f32) {
 	tree := window_tree(w)
 	if tree == nil {return}
@@ -218,8 +218,9 @@ profile_menu_open_tabs :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, x,
 	menu := &w.profile_menu
 	ui.menu_clear(&menu.menu)
 	menu.entries, menu.count = {}, 0
-	nodes: [ui.MENU_MAX_ITEMS]layout.Node_Id
-	count := min(layout.stack_panes(tree, pane.node, nodes[:]), len(nodes))
+	tabs: [ui.MENU_MAX_ITEMS]layout.Node_Id
+	count := min(layout.stack_tabs(tree, pane.node, tabs[:]), len(tabs))
+	shown := layout.stack_shown_tab(tree, pane.node)
 	Row :: struct {
 		content:          layout.Content,
 		title, directory: string,
@@ -227,9 +228,9 @@ profile_menu_open_tabs :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, x,
 	}
 	rows: [ui.MENU_MAX_ITEMS]Row
 	length := 0
-	for node, i in nodes[:count] {
+	for tab, i in tabs[:count] {
 		row := &rows[i]
-		row.content, _ = layout.pane_content(tree, node)
+		row.content, _ = layout.pane_content(tree, layout.tab_pane(tree, tab))
 		entry := workspace_session_for_content(app, row.content)
 		row.title = content_pane_title(app, entry, row.content)
 		row.directory = entry != nil ? entry.header.directory : content_directory(app, row.content)
@@ -253,7 +254,7 @@ profile_menu_open_tabs :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, x,
 			icon       = row.badge.glyph,
 			icon_atlas = row.badge.atlas,
 			glyph      = row.badge.icon,
-			checked    = nodes[i] == pane.node,
+			checked    = tabs[i] == shown,
 			enabled    = true,
 		}
 		profile_menu_push(menu, item, .Pane_Tab, pane = row.content)
@@ -285,7 +286,9 @@ profile_menu_choose :: proc(app: ^App, w: ^Window) {
 	case .Neovim:
 		pane_content_menu_choose(app, w, shown.mode, .Neovim, neovim_focused_directory(app, w))
 	case .Pane_Tab:
-		if node := pane_content_menu_node(w, entry.pane); node != layout.INVALID_NODE {pane_focus(app, w, node)}
+		if node := pane_content_menu_node(w, entry.pane); node != layout.INVALID_NODE {
+			_ = place_tab_show(app, w, layout.stack_tab(window_tree(w), node))
+		}
 	}
 }
 

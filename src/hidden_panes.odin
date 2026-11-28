@@ -77,7 +77,7 @@ hidden_panes_of :: proc(app: ^App, w: ^Window) -> (h: Hidden_Panes, ok: bool) {
 		area := window_content_area(app, w)
 		if h.glyph.width <= 0 || area.width <= 0 || area.height <= 0 {return}
 		rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-		layout.compute(window_tree(w), area, window_gap(app, w), &rects)
+		layout.compute(window_tree(w), area, window_gap(app, w), &rects, window_stack_frame(app, w))
 		h.placed = rects[:]
 		h.panes = make([]views.Hidden_Pane, len(rects), context.temp_allocator)
 		for &placed, i in rects {

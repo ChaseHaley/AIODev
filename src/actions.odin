@@ -1951,7 +1951,7 @@ pane_action_rects :: proc(app: ^App, w: ^Window) -> []layout.Pane_Rect {
 	if !layout.is_floating(tree, tree.focus) {return pane_tiled_action_rects(app, w)}
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
 	g := window_geometry(app, w, w.pane_fill)
-	layout.float_group_place(tree, tree.focus, g.floating, g.gap, g.header, &rects)
+	layout.float_group_place(tree, tree.focus, g.floating, g.gap, g.header, &rects, g.stack)
 	return rects[:]
 }
 
@@ -1960,7 +1960,8 @@ pane_tiled_action_rects :: proc(app: ^App, w: ^Window) -> []layout.Pane_Rect {
 	if !pane_view_solo(w) {return window_tiled_rects(w)}
 	tree := window_tree(w)
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.compute(tree, window_content_area(app, w), window_gap(app, w), &rects)
+	g := window_geometry(app, w, w.pane_fill)
+	layout.compute(tree, g.tiled, g.gap, &rects, g.stack)
 	return rects[:]
 }
 

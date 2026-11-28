@@ -225,7 +225,8 @@ app_events_tree_digest :: proc(digest: u64, tree: ^layout.Layout) -> u64 {
 			d = app_events_mix(d, 2)
 			d = app_events_mix(d, u64(n.axis) << 32 | u64(transmute(u32)n.ratio))
 			d = app_events_mix(d, u64(n.first) << 32 | u64(n.second))
-			d = app_events_mix(d, app_events_flags(n.linked, n.floating) | u64(n.stacked) << 2)
+			flags := app_events_flags(n.linked, n.floating) | u64(n.stacked) << 2 | u64(n.hidden) << 3
+			d = app_events_mix(d, flags)
 			d = app_events_float_digest(d, n.float)
 		}
 	}

@@ -192,8 +192,8 @@ pane_link_split :: proc(
 	return true
 }
 
-// Adds `content` as a tab of the stack holding the pane at `node` of linked window w's copy, after the tab
-// it shows. Like pane_link_split, the new pane joins the slot in the tab's tree.
+// Adds `content` as a tab of the place holding the pane at `node` of linked window w's copy: at `index` of
+// its tabs, or after the tab it shows. Like pane_link_split, the new pane joins the slot in the tab's tree.
 @(require_results)
 pane_link_tab_add :: proc(
 	app: ^App,
@@ -201,14 +201,15 @@ pane_link_tab_add :: proc(
 	node: layout.Node_Id,
 	content: layout.Content,
 	focus: bool,
+	index: Maybe(int) = nil,
 ) -> bool {
 	beside, is_pane := layout.pane_content(window_tree(w), node)
 	if !is_pane || !pane_link_reconcile(app, w) {return false}
 	home, found := pane_link_home(app, beside)
 	if !found {return false}
 	tree := &home.tab.tree
-	after := layout.stack_index(tree, layout.stack_shown(tree, home.node)) + 1
-	if _, err := layout.stack_insert(tree, home.node, after, content); err != nil {return false}
+	at := index.? or_else pane_tab_after_shown(tree, home.node)
+	if _, err := layout.stack_insert(tree, home.node, at, content); err != nil {return false}
 	pane_link_joined(app, w, content, focus)
 	return true
 }

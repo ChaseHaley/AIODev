@@ -10,6 +10,8 @@ Workspace_View_Resources :: struct {
 	using presentation: Tab_Presentation,
 	panes: [dynamic]layout.Pane_Rect,
 	dividers: [dynamic]layout.Divider,
+	// Where the places with tabs that `panes` shows draw their tab strips and plates.
+	stacks: [dynamic]layout.Stack_Rect,
 }
 
 // The layout the view shows: always its workspace's selected tab, so it follows selection and membership.
@@ -68,6 +70,7 @@ workspace_view_destroy :: proc(resources: ^Workspace_View_Resources) {
 	tab_presentation_destroy(&resources.presentation)
 	delete(resources.panes)
 	delete(resources.dividers)
+	delete(resources.stacks)
 	views.editor_destroy(&resources.editor)
 	resources^ = {}
 }

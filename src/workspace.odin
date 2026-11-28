@@ -267,11 +267,17 @@ tab_close_has_work :: proc(app: ^App, workspace: ^Workspace, index: int) -> bool
 		if !tab_close_covers(workspace, index, i) {continue}
 		walk := tab_status_panes(app, &tab.tree, i)
 		for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
-			if pane.status == nil {continue}
-			for record in pane.status.statuses {
-				if record.state == .Working || record.state == .Blocked {return true}
-			}
+			if status_has_work(pane.status) {return true}
 		}
+	}
+	return false
+}
+
+// Whether `status`, a pane's program status or nil, reports running or blocked work.
+status_has_work :: proc(status: ^Session_Entry) -> bool {
+	if status == nil {return false}
+	for record in status.statuses {
+		if record.state == .Working || record.state == .Blocked {return true}
 	}
 	return false
 }

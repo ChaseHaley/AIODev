@@ -1,5 +1,6 @@
 package main
 
+import "aio:layout"
 import "aio:settings"
 import "core:fmt"
 import "core:strings"
@@ -14,6 +15,7 @@ Pending_Close :: struct {
 
 Close_Target :: union {
 	Close_Tab,
+	Close_Place_Tab,
 	Close_Workspace,
 }
 
@@ -26,6 +28,11 @@ Close_Tab :: struct {
 	restore: [dynamic]u32,
 }
 
+// A tab of a place, named by the panes it held when the close asked, which are the ones it closes.
+Close_Place_Tab :: struct {
+	panes: [dynamic]layout.Content,
+}
+
 // The plan is the workspace subject's identity and policy; the names keep the text while it closes.
 Close_Workspace :: struct {
 	using plan:                       Workspace_Delete_Plan,
@@ -36,6 +43,8 @@ pending_close_destroy :: proc(pc: ^Pending_Close) {
 	switch &target in pc.target {
 	case Close_Tab:
 		delete(target.restore)
+	case Close_Place_Tab:
+		delete(target.panes)
 	case Close_Workspace:
 		delete(target.workspace_name)
 		delete(target.destination_name)
@@ -62,6 +71,22 @@ pending_close_open_tab :: proc(app: ^App, w: ^Window, index: int, restore: ^[dyn
 	pc := Pending_Close{target = close}
 	pc.tabs, pc.panes, _ = tab_close_scope(w.workspace, index)
 	confirmation_ask(app, w, pc, reopening = reopening)
+}
+
+// Opens the question about closing the tab of a place that holds `panes`, which it copies.
+pending_close_open_place_tab :: proc(app: ^App, w: ^Window, panes: []layout.Content) {
+	held, err := make([dynamic]layout.Content, 0, len(panes))
+	if err != nil {
+		notify(app, .Error, "Could not prepare closing the tab.")
+		return
+	}
+	append(&held, ..panes)
+	if !gesture_cancel(app, w) {
+		delete(held)
+		return
+	}
+	pc := Pending_Close{target = Close_Place_Tab{panes = held}, tabs = 1, panes = len(panes)}
+	confirmation_ask(app, w, pc)
 }
 
 // Opens the workspace question. Names are cloned before the gesture and overlay cancellation
@@ -113,26 +138,17 @@ pending_close_text :: proc(
 		if index := tab_index_by_id(workspace, target.tab); open && index >= 0 {
 			pc.tabs, pc.panes, _ = tab_close_scope(workspace, index)
 		}
-		if pc.tabs > 1 {
-			text.title = fmt.tprintf("Close %d tabs with %d panes?", pc.tabs, pc.panes)
-			text.body = "The shells running in them will exit."
-		} else {
-			text.title = fmt.tprintf("Close this tab and its %d panes?", pc.panes)
-			text.body = "The shells running in it will exit."
-		}
-		text.label = "Close"
 		index := tab_index_by_id(workspace, target.tab)
-		switch {
-		case tab_close_has_unsaved(app, workspace, index):
-			text.title = pc.tabs > 1 ? "Close tabs with unsaved changes?" : "Close tab with unsaved changes?"
-			text.body = "Neovim has unsaved changes here, which closing discards."
-		case tab_close_has_work(app, workspace, index):
-			text.title = pc.tabs > 1 ? "Close tabs with ongoing work?" : "Close tab with ongoing work?"
-			text.body = "Closing will interrupt this work."
-		case:
-			setting := settings.schema_find("interface.confirm")
-			text.note = fmt.tprintf("Turn this off with \"%s\" in Settings.", setting.title)
-		}
+		text = pending_close_tab_text(
+			pc,
+			tab_close_has_unsaved(app, workspace, index),
+			tab_close_has_work(app, workspace, index),
+		)
+	case Close_Place_Tab:
+		present := place_tab_present(workspace, target.panes[:])
+		if open {pc.panes = len(present)}
+		work, unsaved := place_tab_guarded(app, present)
+		text = pending_close_tab_text(pc, unsaved, work)
 	case Close_Workspace:
 		name := target.workspace_name
 		found := workspace_find(app, target.workspace)
@@ -167,6 +183,32 @@ pending_close_text :: proc(
 	return text
 }
 
+// The words of closing `pc.tabs` tabs holding `pc.panes` panes, as a split app tab or a tab of a place.
+@(private)
+pending_close_tab_text :: proc(pc: ^Pending_Close, unsaved, work: bool) -> Confirmation_Text {
+	text: Confirmation_Text
+	if pc.tabs > 1 {
+		text.title = fmt.tprintf("Close %d tabs with %d panes?", pc.tabs, pc.panes)
+		text.body = "The shells running in them will exit."
+	} else {
+		text.title = fmt.tprintf("Close this tab and its %d panes?", pc.panes)
+		text.body = "The shells running in it will exit."
+	}
+	text.label = "Close"
+	switch {
+	case unsaved:
+		text.title = pc.tabs > 1 ? "Close tabs with unsaved changes?" : "Close tab with unsaved changes?"
+		text.body = "Neovim has unsaved changes here, which closing discards."
+	case work:
+		text.title = pc.tabs > 1 ? "Close tabs with ongoing work?" : "Close tab with ongoing work?"
+		text.body = "Closing will interrupt this work."
+	case:
+		setting := settings.schema_find("interface.confirm")
+		text.note = fmt.tprintf("Turn this off with \"%s\" in Settings.", setting.title)
+	}
+	return text
+}
+
 // Acts on the answer. Acceptance dispatches to the subject's owner; either answer puts back the tab
 // marks a subset close replaced. The subject is not read once acceptance has run, since that may
 // retire the window or ask again.
@@ -185,6 +227,8 @@ pending_close_finish :: proc(app: ^App, w: ^Window, pc: ^Pending_Close, accept: 
 			return
 		}
 		tab_close_restore(w, &restore)
+	case Close_Place_Tab:
+		if accept {place_tab_close_now(app, w, place_tab_present(w.workspace, target.panes[:]))}
 	case Close_Workspace:
 		if accept {workspace_delete_accept(app, w, target.plan)}
 	}

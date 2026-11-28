@@ -19,6 +19,9 @@ Theme :: struct {
 	// The terminal's 16 colours, which syntax colouring and per-agent tints take their hues from, so
 	// every theme's code reads like its terminal.
 	palette:                 [16]render.Color,
+	// The plate under a place's shown tab and its selected tab in the strip (D-112): the accent mixed into
+	// the window background, a little more in dark themes, where a faint tint reads weaker.
+	plate:                   render.Color,
 }
 
 // The interface theme from a resolved family theme and the interface settings that tune the hover.
@@ -29,9 +32,13 @@ theme_from :: proc(t: theme.Theme, interface: settings.Interface_Settings) -> Th
 	}
 	palette: [16]render.Color
 	for &entry, i in palette {entry = c(t, theme.Token(int(theme.Token.Palette_0) + i))}
+	base := ui.theme_from(t, f32(interface.hover_lift), f32(interface.hover_gloss))
+	plate := base.window + (base.accent - base.window) * (t.light ? 0.12 : 0.17)
+	plate.a = 1
 	return {
-		base = ui.theme_from(t, f32(interface.hover_lift), f32(interface.hover_gloss)),
+		base = base,
 		palette = palette,
+		plate = plate,
 		code_background = c(t, .Code_Background),
 		markdown = markdown_colors_from(t),
 		diff_added = c(t, .Diff_Added),

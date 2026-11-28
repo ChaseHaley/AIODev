@@ -498,7 +498,7 @@ when AIO_CONTROL {
 			floating_state_report(&r, w)
 			hidden_panes_state_report(&r, app, w)
 			drag_state_report(&r, w)
-			pane_header_tabs_state_report(&r, w)
+			place_strips_state_report(&r, app, w)
 			file_drag_state_report(&r, w)
 		}
 		if entry != nil {verify_session_report(&r, app, w, entry)}
@@ -741,7 +741,7 @@ when AIO_CONTROL {
 			// Where the last frame drew it; the rect while a split or close motion moves it.
 			d := pane_motion_rect(w, pane)
 			state_valuef(r, state_key("pane.%d.shown", pane.node), "%g,%g,%g,%g", d.x, d.y, d.width, d.height)
-			// The panes sharing its place as tabs, and where it stands among them.
+			// How many tabs its place holds, and where its tab stands among them.
 			tree := window_tree(w)
 			state_value(r, state_key("pane.%d.tabs", pane.node), layout.stack_count(tree, pane.node))
 			state_value(r, state_key("pane.%d.tab_index", pane.node), layout.stack_index(tree, pane.node))

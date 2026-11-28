@@ -845,7 +845,7 @@ link_menu_opens_a_markdown_file_in_each_place_copies_it_and_shows_its_folder :: 
 	focused, _ = layout.focused_content(tree)
 	testing.expect_value(t, focused.kind, layout.Content_Kind.Markdown)
 	testing.expect_value(t, layout.stack_count(tree, tree.focus), 2)
-	testing.expect_value(t, layout.stack_shown(tree, layout.find_content(tree, terminal)), tree.focus)
+	testing.expect_value(t, layout.stack_shown_tab(tree, layout.find_content(tree, terminal)), tree.focus)
 	app.pane_focus(s, w, layout.find_content(tree, terminal))
 
 	if !menu_on_path(t, &f, terminal, {.Control}) {return}

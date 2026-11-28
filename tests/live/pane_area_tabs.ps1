@@ -1,10 +1,11 @@
 [CmdletBinding()]
 param()
 
-# Tabs in a pane's place (WORK-684, D-110), driven by mouse events: Add tab, the tab row, showing and
-# closing tabs, reordering along the row, joining a place by dropping a pane on its header, the overflow
-# chevron and taking a tab out. Captures of each state, focused and not, in a dark and a light theme, at 100%
-# and 150% scale go to build/evidence/WORK-684.
+# Tabs of a place (WORK-684, D-112), driven by mouse events: Add tab on a pane, the tab strip and its plate,
+# a tab holding a split, switching tabs, reordering along the strip, joining a place by dropping a pane on
+# its strip, the overflow list, taking a tab out, and closing tabs with x and the middle button. Captures of
+# each state, focused and not, in a dark and a light theme, at 100% and 150% scale go to
+# build/evidence/WORK-684 with a d112- prefix.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ctl = Join-Path $repo 'build/aioctl.exe'
@@ -57,12 +58,6 @@ function Set-Theme([string] $Theme) {
     Aio wait idle | Out-Null
 }
 
-# The placed pane whose header shows tabs, by node.
-function Tabbed($s) {
-    foreach ($key in $s.Keys) { if ($key -match '^pane\.(\d+)\.tab_visible$') { return $Matches[1] } }
-    throw 'no header shows tabs'
-}
-
 # A header's title, for a pane alone: 60 DIPs in from its left, in the middle of its header row.
 function Title-Point($s, [string] $Node) {
     $r = Rect $s["pane.$Node.rect"]
@@ -70,123 +65,148 @@ function Title-Point($s, [string] $Node) {
     return "$([int]($r[0] + 60 * $scale)),$([int]($r[1] + 14 * $scale))"
 }
 
+# The panes placed in the window, by node.
+function Placed($s) {
+    return @($s.Keys | Where-Object { $_ -match '^pane\.(\d+)\.rect$' } | ForEach-Object { ($_ -split '\.')[1] })
+}
+
 function Journey([int] $Dpi) {
-    $tag = if ($Dpi -eq 96) { '100' } else { '150' }
+    $tag = if ($Dpi -eq 96) { 'd112-100' } else { 'd112-150' }
     Aio launch --fresh --size 180x40 | Out-Null
     try {
         Aio dpi $Dpi | Out-Null
         Aio wait text 'PS ' | Out-Null
         Shot "$tag-single-add-tab"
 
-        # Add tab beside the splits turns the header into a row of two tabs.
+        # Add tab on the right pane makes that pane alone a place of two tabs under a strip.
         Aio command pane.split_right | Out-Null
         Aio wait text 'PS ' | Out-Null
+        $s = State
+        $left = @(Placed $s | Where-Object { $_ -ne $s['panes.focused'] })
         Aio command pane.add_tab | Out-Null
         Aio wait text 'PS ' | Out-Null
         $s = State
-        $stack = Tabbed $s
-        Check ($s["pane.$stack.tabs"] -eq '2' -and $s["pane.$stack.tab_visible"] -eq '2') "$tag Add tab shows two tabs"
-        Check ($s["pane.$stack.tab.2.pane"] -eq $stack) "$tag the new tab shows"
+        Check ($s['places.count'] -eq '1' -and $s['place.1.tabs'] -eq '2' -and $s['place.1.shown'] -eq '1') `
+            "$tag Add tab makes a place of two tabs"
         Shot "$tag-two-tabs-focused"
-        $other = @($s.Keys | Where-Object { $_ -match '^pane\.(\d+)\.rect$' } |
-            ForEach-Object { ($_ -split '\.')[1] } | Where-Object { $_ -ne $stack })[0]
-        Aio mouse click (Point $s "pane.$other.rect") --px | Out-Null
-        Shot "$tag-two-tabs-unfocused"
+
+        # Split down inside the shown tab: the tab holds two panes, the strip still two tabs.
+        Aio command pane.split_down | Out-Null
+        Aio wait text 'PS ' | Out-Null
+        $s = State
+        $lower = $s['panes.focused']
+        Check ($s['place.1.tabs'] -eq '2' -and $s['panes.count'] -eq '3') "$tag a split stays inside its tab"
+        Shot "$tag-split-tab-focused"
+
+        # The first tab swaps the whole arrangement for its one pane; the second brings both back, focusing
+        # the pane last focused in it.
+        Aio mouse click (Point $s 'place.1.tab.1.rect' -12) --px | Out-Null
+        $s = State
+        Check ($s['place.1.shown'] -eq '0' -and $s['panes.count'] -eq '2') "$tag the first tab shows alone"
+        Check ($s['panes.focused'] -eq $s['place.1.tab.1.pane']) "$tag clicking a tab focuses it"
+        Shot "$tag-first-tab"
+        Aio mouse click (Point $s 'place.1.tab.2.rect' -12) --px | Out-Null
+        $s = State
+        Check ($s['panes.count'] -eq '3' -and $s['panes.focused'] -eq $lower) "$tag a tab keeps its focused pane"
+        Aio mouse click (Point $s "pane.$($left[0]).rect") --px | Out-Null
+        Shot "$tag-split-tab-unfocused"
 
         # Hover, then + twice for four tabs.
         $s = State
-        Aio mouse move (Point $s "pane.$stack.tab.1.rect" -12) --px | Out-Null
-        Check ((State)['headers.tab_hover'] -eq "$($stack):1") "$tag hovering a tab"
+        Aio mouse move (Point $s 'place.1.tab.1.rect' -12) --px | Out-Null
+        Check ((State)['places.hover'] -eq '1:1') "$tag hovering a tab"
         Shot "$tag-hover"
-        Aio mouse click (Point $s "pane.$stack.tab_add") --px | Out-Null
+        Aio mouse click (Point $s 'place.1.add') --px | Out-Null
         Aio wait text 'PS ' | Out-Null
         $s = State
-        $stack = Tabbed $s
-        Aio mouse click (Point $s "pane.$stack.tab_add") --px | Out-Null
+        Aio mouse click (Point $s 'place.1.add') --px | Out-Null
         Aio wait text 'PS ' | Out-Null
         $s = State
-        $stack = Tabbed $s
-        Check ($s["pane.$stack.tabs"] -eq '4') "$tag + adds tabs"
+        Check ($s['place.1.tabs'] -eq '4' -and $s['place.1.shown'] -eq '3') "$tag + adds tabs at the end"
         Shot "$tag-four-tabs-focused"
-        Aio mouse click (Point $s "pane.$other.rect") --px | Out-Null
-        Shot "$tag-four-tabs-unfocused"
 
-        # Clicking a tab shows its pane and focuses it.
-        $s = State
-        $first = $s["pane.$stack.tab.1.pane"]
-        Aio mouse click (Point $s "pane.$stack.tab.1.rect" -12) --px | Out-Null
-        $s = State
-        Check ($s['panes.focused'] -eq $first) "$tag clicking a tab shows it"
-        $stack = $first
-
-        # Dragging the shown tab along its row opens a gap where it would go.
-        $from = Point $s "pane.$stack.tab.1.rect" -12
-        Aio mouse down $from --px | Out-Null
-        # Left of the third slot's middle: with the moved tab out of the row, that is the third place.
-        $to = Point $s "pane.$stack.tab.3.rect" -10
+        # Dragging the first tab along the strip opens a gap where it would go, and it lands there.
+        $dragged = $s['place.1.tab.1.pane']
+        Aio mouse down (Point $s 'place.1.tab.1.rect' -12) --px | Out-Null
+        # Left of the third slot's middle: with the moved tab out of the strip, that is the third place.
+        $to = Point $s 'place.1.tab.3.rect' -10
         Aio mouse move $to --px | Out-Null
         $s = State
-        Check ($s['panes.drop.place'] -eq 'reorder') "$tag dragging along the row reorders"
+        Check ($s['panes.drop.place'] -eq 'reorder') "$tag dragging along the strip reorders"
         Shot "$tag-reorder-gap"
         Aio mouse up $to --px | Out-Null
         $s = State
-        $stack = Tabbed $s
-        $moved = $s['panes.focused']
-        Check ($s["pane.$moved.tab_index"] -eq '2' -and $s['panes.drop.place'] -eq 'none') "$tag the tab lands in its gap"
+        Check ($s['place.1.tab.3.pane'] -eq $dragged -and $s['panes.drop.place'] -eq 'none') `
+            "$tag the tab lands in its gap"
 
-        # The other place's pane dropped on this header joins it as a tab, at the pointer.
-        Aio mouse down (Title-Point $s $other) --px | Out-Null
-        $to = Point $s "pane.$stack.tab.2.rect"
+        # The left pane dropped on the strip joins the place as a tab, at the pointer.
+        Aio mouse down (Title-Point $s $left[0]) --px | Out-Null
+        $to = Point $s 'place.1.tab.2.rect'
         Aio mouse move $to --px | Out-Null
         $s = State
-        Check ($s['panes.drop.place'] -eq 'join' -and $s['panes.drop.shown'] -eq 'true') "$tag a header takes a pane"
+        Check ($s['panes.drop.place'] -eq 'join' -and $s['panes.drop.shown'] -eq 'true') "$tag a strip takes a pane"
         Shot "$tag-join-ghost"
         Aio mouse up $to --px | Out-Null
         $s = State
-        Check ($s['panes.count'] -eq '1') "$tag the joined pane leaves its place"
-        $stack = Tabbed $s
-        Check ($s["pane.$stack.tabs"] -eq '5') "$tag five tabs after the join"
+        Check ($s['panes.count'] -eq '1' -and $s['place.1.tabs'] -eq '5') "$tag the joined pane becomes a tab"
 
-        # Halved, the place shows fewer tabs; past what fits the rest go into the chevron, whose list shows
-        # them all.
-        Aio command pane.split_right | Out-Null
-        Aio wait text 'PS ' | Out-Null
+        # A keyboard move takes the shown tab's pane out beside the place, halving it. Past the tabs a half
+        # fits, the rest go into the overflow list, which shows them all.
+        Aio command pane.move_left | Out-Null
         $s = State
-        $stack = Tabbed $s
-        $total = 5
-        while ((Rect $s["pane.$stack.tab_overflow"])[2] -eq 0 -and $total -lt 12) {
-            Aio mouse click (Point $s "pane.$stack.tab_add") --px | Out-Null
+        Check ($s['panes.count'] -eq '2' -and $s['place.1.tabs'] -eq '4') "$tag a keyboard move leaves the place"
+        $outside = $s['panes.focused']
+        Aio mouse click (Point $s 'place.1.plate') --px | Out-Null
+        $s = State
+        $total = 4
+        while ((Rect $s['place.1.overflow'])[2] -eq 0 -and $total -lt 16) {
+            Aio mouse click (Point $s 'place.1.add') --px | Out-Null
             Aio wait text 'PS ' | Out-Null
             $total += 1
             $s = State
-            $stack = Tabbed $s
         }
-        Check ((Rect $s["pane.$stack.tab_overflow"])[2] -gt 0) "$tag the chevron shows past $total tabs"
-        Check ([int]$s["pane.$stack.tab_visible"] -lt $total) "$tag some tabs collapse into it"
+        Check ((Rect $s['place.1.overflow'])[2] -gt 0) "$tag the overflow shows past $total tabs"
+        Check ([int]$s['place.1.visible'] -lt $total) "$tag some tabs collapse into it"
         Shot "$tag-overflow"
-        Aio mouse click (Point $s "pane.$stack.tab_overflow") --px | Out-Null
+        Aio mouse click (Point $s 'place.1.overflow') --px | Out-Null
         $s = State
         Check ($s['profile_menu.open'] -eq 'true' -and $s['profile_menu.count'] -eq "$total") `
-            "$tag the chevron lists every tab"
+            "$tag the overflow lists every tab"
         Shot "$tag-overflow-list"
         Aio key Esc | Out-Null
+        Check ((State)['profile_menu.open'] -ne 'true') "$tag Esc closes the overflow list"
 
-        # A tab dragged onto its own place's side splits that place.
+        # A tab dragged from the strip onto the bottom of the pane outside the place goes beside that pane,
+        # taking its pane out of the strip; pressing it showed it, and the place shows the next tab.
         $s = State
         $panes = [int]$s['panes.count']
-        $from = Point $s "pane.$stack.tab.1.rect" -12
-        $r = Rect $s["pane.$stack.rect"]
+        $tabs = [int]$s['place.1.tabs']
+        $from = Point $s 'place.1.tab.1.rect' -12
+        $r = Rect $s["pane.$outside.rect"]
         $to = "$([int]($r[0] + $r[2] / 2)),$([int]($r[1] + $r[3] - 60))"
-        Aio mouse drag $from $to --px | Out-Null
-        Check ([int](State)['panes.count'] -eq $panes + 1) "$tag a tab taken out splits its place"
-
-        # Close on a tab closes its pane.
+        Aio mouse down $from --px | Out-Null
+        Aio mouse move $to --px | Out-Null
         $s = State
-        $stack = Tabbed $s
+        Check ($s['panes.drop.place'] -eq 'beside' -and $s['panes.drag.span'] -eq 'tab') `
+            "$tag a tab carried over a pane goes beside it"
+        Shot "$tag-tab-out-ghost"
+        Aio mouse up $to --px | Out-Null
+        $s = State
+        Check ([int]$s['panes.count'] -eq $panes + 1 -and [int]$s['place.1.tabs'] -eq $tabs - 1) `
+            "$tag a tab taken out goes beside the pane"
+
+        # The middle button and x each close a tab of one idle pane without asking: the last tabs are shells
+        # + added.
         $sessions = [int]$s['sessions.count']
-        Aio mouse move (Point $s "pane.$stack.tab.1.rect") --px | Out-Null
-        Aio mouse click (Point $s "pane.$stack.tab.1.close") --px | Out-Null
-        Check ([int](State)['sessions.count'] -eq $sessions - 1) "$tag a tab's close closes its pane"
+        $last = $s['place.1.visible']
+        Aio mouse click (Point $s "place.1.tab.$last.rect" -12) --button middle --px | Out-Null
+        $s = State
+        Check ([int]$s['sessions.count'] -eq $sessions - 1 -and $s['confirm.open'] -ne 'true') `
+            "$tag middle-clicking a tab closes it"
+        $last = $s['place.1.visible']
+        Aio mouse move (Point $s "place.1.tab.$last.rect") --px | Out-Null
+        Aio mouse click (Point $s "place.1.tab.$last.close") --px | Out-Null
+        Check ([int](State)['sessions.count'] -eq $sessions - 2) "$tag a tab's x closes it"
 
         Set-Theme 'studio-light'
         Shot "$tag-light"

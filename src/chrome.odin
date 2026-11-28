@@ -83,7 +83,15 @@ window_geometry :: proc(app: ^App, w: ^Window, fill: layout.Pane_Fill) -> layout
 		floating = floating_area(w),
 		gap = window_gap(app, w),
 		header = floating_header_height(w),
+		stack = window_stack_frame(app, w),
 	}
+}
+
+// How a place with tabs frames its shown tab in w: the tab strip across its top, and a plate whose edges
+// are as wide as the gaps between panes, so the plate shows around its panes as it does between them
+// (D-112).
+window_stack_frame :: proc(app: ^App, w: ^Window) -> layout.Stack_Frame {
+	return {strip = views.PLACE_STRIP_HEIGHT * w.scale, inset = window_gap(app, w)}
 }
 
 // Draws the pane borders the panes share, then the title bar, which it notes for the panes' motion, so a
