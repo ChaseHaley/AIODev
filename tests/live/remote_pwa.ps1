@@ -105,6 +105,87 @@ try {
     if ($keysRes.StatusCode -ne 200) { throw 'pane keys failed.' }
     Write-Output 'PASS /api/pane/:id/keys succeeded'
 
+    # Upload an image from the "phone": it is saved under the data folder and its path returned.
+    $png = Join-Path $repo 'assets/aiodev-notification.png'
+    $upload = (Invoke-WebRequest -Uri "$base/api/upload" -Method Post -InFile $png -ContentType 'image/png' `
+        -WebSession $session -UseBasicParsing).Content | ConvertFrom-Json
+    $uploads = [IO.Path]::GetFullPath((Join-Path $dataDir 'remote-uploads'))
+    if (-not $upload.ok -or -not $upload.path.StartsWith($uploads + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Upload was not saved under ${uploads}: $($upload.path)"
+    }
+    $sent = [IO.File]::ReadAllBytes($png)
+    $saved = [IO.File]::ReadAllBytes($upload.path)
+    if ($upload.path -notmatch '\.png$' -or [Convert]::ToBase64String($saved) -ne [Convert]::ToBase64String($sent)) {
+        throw "Uploaded image differs from the one sent: $($upload.path)"
+    }
+    $got415 = $false
+    try {
+        Invoke-WebRequest -Uri "$base/api/upload" -Method Post -Body 'not an image' -ContentType 'text/plain' `
+            -WebSession $session -UseBasicParsing | Out-Null
+    } catch {
+        if ($_.Exception.Response.StatusCode.value__ -eq 415) { $got415 = $true }
+    }
+    if (-not $got415) { throw 'Expected 415 for a non-image upload.' }
+    Write-Output "PASS /api/upload saved $($upload.path) and refused text (415)"
+
+    # Tap rows of a list picker that does not read the mouse: a tap moves the pointer, a second picks.
+    $picker = Join-Path $dataDir 'picker.ps1'
+    Set-Content -LiteralPath $picker -Encoding ascii -Value @'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$items = 'alpha', 'beta', 'gamma'
+$pointer = [string][char]0x276F
+$i = 0
+[Console]::CursorVisible = $false
+$top = [Console]::CursorTop
+while ($true) {
+    [Console]::SetCursorPosition(0, $top)
+    for ($n = 0; $n -lt $items.Count; $n++) {
+        $mark = if ($n -eq $i) { $pointer } else { ' ' }
+        [Console]::WriteLine(("{0} {1}. {2}" -f $mark, ($n + 1), $items[$n]).PadRight(24))
+    }
+    $key = [Console]::ReadKey($true)
+    if ($key.Key -eq 'UpArrow' -and $i -gt 0) { $i-- }
+    if ($key.Key -eq 'DownArrow' -and $i -lt $items.Count - 1) { $i++ }
+    if ($key.Key -eq 'Enter') { [Console]::CursorVisible = $true; Write-Output "PICKED:$($items[$i])"; break }
+}
+'@
+    $runBody = (@{ text = "& '$picker'"; enter = $true } | ConvertTo-Json -Compress)
+    Invoke-WebRequest -Uri "$base/api/pane/$paneId/send" -Method Post -ContentType 'application/json' `
+        -Body $runBody -WebSession $session -UseBasicParsing | Out-Null
+    Invoke-Aio wait text '3. gamma' --timeout 8000 | Out-Null
+
+    function Get-ScreenRows {
+        $snap = (Invoke-WebRequest -Uri "$base/api/pane/$paneId" -WebSession $session -UseBasicParsing).Content |
+            ConvertFrom-Json
+        , [string[]]@($snap.lines | ForEach-Object { ($_.spans | ForEach-Object { $_.t }) -join '' })
+    }
+    function Invoke-Tap([int] $row) {
+        $body = (@{ row = $row; col = 4 } | ConvertTo-Json -Compress)
+        (Invoke-WebRequest -Uri "$base/api/pane/$paneId/click" -Method Post -ContentType 'application/json' `
+            -Body $body -WebSession $session -UseBasicParsing).Content | ConvertFrom-Json
+    }
+    $rows = Get-ScreenRows
+    $alphaRow = [Array]::FindLastIndex($rows, [Predicate[string]] { param($r) $r -match '1\. alpha' })
+    $gammaRow = [Array]::FindLastIndex($rows, [Predicate[string]] { param($r) $r -match '3\. gamma' })
+    if ($alphaRow -lt 1 -or $gammaRow -ne $alphaRow + 2) { throw "Picker rows not found: $($rows -join ' | ')" }
+    # The command line that started the picker, just above the list.
+    $promptRow = $alphaRow - 1
+
+    $none = Invoke-Tap $promptRow
+    if ($none.action -ne 'none') { throw "Tapping the command line should do nothing, got $($none.action)." }
+    $move = Invoke-Tap $gammaRow
+    if ($move.action -ne 'move') { throw "Tapping gamma should move the pointer, got $($move.action)." }
+    $moved = $false
+    for ($i = 0; $i -lt 40 -and -not $moved; $i++) {
+        Start-Sleep -Milliseconds 100
+        $moved = (Get-ScreenRows)[$gammaRow] -match ([string][char]0x276F + ' 3\. gamma')
+    }
+    if (-not $moved) { throw "The pointer did not reach gamma: $((Get-ScreenRows) -join ' | ')" }
+    $pick = Invoke-Tap $gammaRow
+    if ($pick.action -ne 'select') { throw "Tapping the selected item should pick it, got $($pick.action)." }
+    Invoke-Aio wait text 'PICKED:gamma' --timeout 8000 | Out-Null
+    Write-Output 'PASS /api/pane/:id/click moved a list pointer two rows with arrows and picked with Enter'
+
     # VAPID public key endpoint returns a valid 87-char base64url P-256 uncompressed key.
     $vapid = (Invoke-WebRequest -Uri "$base/api/push/vapid-key" -WebSession $session -UseBasicParsing).Content | ConvertFrom-Json
     if (-not $vapid.ok -or $vapid.publicKey.Length -ne 87) {

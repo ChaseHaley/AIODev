@@ -8,7 +8,17 @@ import "core:strings"
 
 MAX_HEADER_BYTES :: 16 * 1024
 MAX_BODY_BYTES :: 256 * 1024
+// Phone screenshots and photos; every other request stays under MAX_BODY_BYTES.
+MAX_UPLOAD_BYTES :: 12 * 1024 * 1024
+UPLOAD_PATH :: "/api/upload"
 SESSION_COOKIE_NAME :: "aiodev_remote"
+
+// The largest body a request may carry: an image upload, or MAX_BODY_BYTES for anything else.
+@(require_results)
+http_body_limit :: proc(method, path: string) -> int {
+	if method == "POST" && path == UPLOAD_PATH {return MAX_UPLOAD_BYTES}
+	return MAX_BODY_BYTES
+}
 
 Http_Header :: struct {
 	name:  string,
@@ -234,8 +244,14 @@ http_status_reason :: proc(status: int) -> string {
 		return "Method Not Allowed"
 	case 413:
 		return "Payload Too Large"
+	case 415:
+		return "Unsupported Media Type"
 	case 500:
 		return "Internal Server Error"
+	case 503:
+		return "Service Unavailable"
+	case 504:
+		return "Gateway Timeout"
 	}
 	return "Error"
 }

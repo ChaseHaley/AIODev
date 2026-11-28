@@ -3,9 +3,11 @@ package remote_test
 import "aio:remote"
 import "core:crypto/ecdh"
 import "core:crypto/ecdsa"
+import "core:encoding/json"
 import "core:net"
 import "core:os"
 import "core:path/filepath"
+import "core:strconv"
 import "core:strings"
 import "core:sync"
 import "core:testing"
@@ -361,6 +363,202 @@ push_worker_delivers_over_http_and_prunes_410 :: proc(t: ^testing.T) {
 	defer remote.push_store_destroy(&reloaded)
 	testing.expect(t, r_ok)
 	testing.expect_value(t, len(reloaded.subscriptions), 0)
+}
+
+@(private)
+TEST_PNG :: "\x89PNG\r\n\x1a\n" + "not really pixels"
+
+@(test)
+upload_limits_and_image_signatures :: proc(t: ^testing.T) {
+	testing.expect_value(t, remote.http_body_limit("POST", remote.UPLOAD_PATH), remote.MAX_UPLOAD_BYTES)
+	testing.expect_value(t, remote.http_body_limit("POST", "/api/pane/1/send"), remote.MAX_BODY_BYTES)
+	testing.expect_value(t, remote.http_body_limit("GET", remote.UPLOAD_PATH), remote.MAX_BODY_BYTES)
+
+	testing.expect_value(t, remote.image_extension(transmute([]u8)string(TEST_PNG)), "png")
+	testing.expect_value(t, remote.image_extension([]u8{0xff, 0xd8, 0xff, 0xe0, 0, 0x10}), "jpg")
+	testing.expect_value(t, remote.image_extension(transmute([]u8)string("GIF89a....")), "gif")
+	testing.expect_value(t, remote.image_extension(transmute([]u8)string("RIFF\x10\x00\x00\x00WEBPVP8 ")), "webp")
+	testing.expect_value(t, remote.image_extension(transmute([]u8)string("RIFF\x10\x00\x00\x00WAVEfmt ")), "")
+	testing.expect_value(t, remote.image_extension(transmute([]u8)string("<svg></svg>")), "")
+	testing.expect_value(t, remote.image_extension(nil), "")
+}
+
+@(test)
+upload_save_names_files_and_prunes_old_uploads :: proc(t: ^testing.T) {
+	tmp, tmp_err := os.temp_directory(context.temp_allocator)
+	testing.expect_value(t, tmp_err, nil)
+	dir, _ := filepath.join({tmp, "aiodev-remote-upload-save-test"}, context.temp_allocator)
+	_ = os.remove_all(dir)
+	defer os.remove_all(dir)
+
+	png := transmute([]u8)string(TEST_PNG)
+	now := time.now()
+	first, first_err := remote.upload_save(dir, png, 1, now, context.temp_allocator)
+	testing.expect_value(t, first_err, remote.Upload_Error.None)
+	testing.expect_value(t, filepath.dir(first), dir)
+	testing.expect(t, strings.has_prefix(filepath.base(first), "aiodev-"))
+	testing.expect(t, strings.has_suffix(first, "-1.png"))
+	saved, read_err := os.read_entire_file(first, context.temp_allocator)
+	testing.expect_value(t, read_err, nil)
+	testing.expect_value(t, string(saved), TEST_PNG)
+
+	_, text_err := remote.upload_save(dir, transmute([]u8)string("plain text"), 2, now, context.temp_allocator)
+	testing.expect_value(t, text_err, remote.Upload_Error.Not_Image)
+
+	// Another program's file in the folder is never removed.
+	notes, _ := filepath.join({dir, "notes.txt"}, context.temp_allocator)
+	testing.expect_value(t, os.write_entire_file(notes, "keep"), nil)
+	later := time.time_add(now, remote.UPLOAD_KEEP + time.Hour)
+	second, second_err := remote.upload_save(dir, png, 3, later, context.temp_allocator)
+	testing.expect_value(t, second_err, remote.Upload_Error.None)
+	testing.expect(t, !os.exists(first))
+	testing.expect(t, os.exists(second))
+	testing.expect(t, os.exists(notes))
+}
+
+@(test)
+server_accepts_image_uploads_within_limits :: proc(t: ^testing.T) {
+	port := 17893
+	token := "upload-token-0123456789abcdef0123456789abcdef"
+	tmp, tmp_err := os.temp_directory(context.temp_allocator)
+	testing.expect_value(t, tmp_err, nil)
+	dir, _ := filepath.join({tmp, "aiodev-remote-upload-server-test"}, context.temp_allocator)
+	_ = os.remove_all(dir)
+	defer os.remove_all(dir)
+	srv, err := remote.server_create(port, token, host.Waker{}, dir)
+	testing.expect_value(t, err, remote.Error.None)
+	if srv == nil {return}
+	defer remote.server_destroy(srv)
+
+	png_upload := strings.concatenate(
+		{upload_head(remote.UPLOAD_PATH, token, len(TEST_PNG)), TEST_PNG},
+		context.temp_allocator,
+	)
+	ok_resp := http_send(port, png_upload)
+	defer delete(ok_resp)
+	testing.expect(t, strings.has_prefix(ok_resp, "HTTP/1.1 200 OK"))
+	Reply :: struct {
+		ok:   bool,
+		path: string,
+	}
+	reply: Reply
+	body_at := strings.index(ok_resp, "\r\n\r\n")
+	if testing.expect(t, body_at > 0) {
+		testing.expect_value(
+			t,
+			json.unmarshal_string(ok_resp[body_at + 4:], &reply, allocator = context.temp_allocator),
+			nil,
+		)
+	}
+	testing.expect(t, reply.ok)
+	testing.expect_value(t, filepath.dir(reply.path), dir)
+	saved, read_err := os.read_entire_file(reply.path, context.temp_allocator)
+	testing.expect_value(t, read_err, nil)
+	testing.expect_value(t, string(saved), TEST_PNG)
+
+	text_upload := strings.concatenate({upload_head(remote.UPLOAD_PATH, token, 5), "hello"}, context.temp_allocator)
+	text_resp := http_send(port, text_upload)
+	defer delete(text_resp)
+	testing.expect(t, strings.has_prefix(text_resp, "HTTP/1.1 415 Unsupported Media Type"))
+
+	// Large bodies are refused from their headers alone, before any of the body arrives.
+	big := remote.MAX_BODY_BYTES + 1
+	unauth := http_send(port, upload_head(remote.UPLOAD_PATH, "", big))
+	defer delete(unauth)
+	testing.expect(t, strings.has_prefix(unauth, "HTTP/1.1 401 Unauthorized"))
+	too_big := http_send(port, upload_head(remote.UPLOAD_PATH, token, remote.MAX_UPLOAD_BYTES + 1))
+	defer delete(too_big)
+	testing.expect(t, strings.has_prefix(too_big, "HTTP/1.1 413 Payload Too Large"))
+	not_upload := http_send(port, upload_head("/api/pane/1/send", token, big))
+	defer delete(not_upload)
+	testing.expect(t, strings.has_prefix(not_upload, "HTTP/1.1 413 Payload Too Large"))
+}
+
+// The head of a POST to the upload test server, with a Bearer token unless `token` is empty.
+@(private)
+upload_head :: proc(path, token: string, length: int) -> string {
+	auth := ""
+	if token != "" {
+		auth = strings.concatenate({"Authorization: Bearer ", token, "\r\n"}, context.temp_allocator)
+	}
+	digits: [24]u8
+	return strings.concatenate(
+		{
+			"POST ",
+			path,
+			" HTTP/1.1\r\nHost: 127.0.0.1:17893\r\n",
+			auth,
+			"Content-Length: ",
+			strconv.write_int(digits[:], i64(length), 10),
+			"\r\n\r\n",
+		},
+		context.temp_allocator,
+	)
+}
+
+@(test)
+tap_plan_moves_and_selects_list_items :: proc(t: ^testing.T) {
+	Case :: struct {
+		name:   string,
+		lines:  []string,
+		cursor: int,
+		tapped: int,
+		want:   remote.Tap_Plan,
+	}
+	prompt := []string {
+		" Do you want to proceed?",
+		" ❯ 1. Yes",
+		"   2. Yes, and don't ask again",
+		"   3. No",
+		"",
+		" Esc",
+	}
+	two_line := []string{"❯ 1. alpha", "     2h ago", "  2. beta", "     3h ago", "  3. gamma"}
+	radio := []string{"● 1. Allow once", "○ 2. Allow always", "○ 3. Deny"}
+	framed := []string{"╭──────╮", "│ ❯ a  │", "│   b  │", "╰──────╯"}
+	cases := []Case {
+		{"tap below the selection moves down", prompt, -1, 3, {action = .Move, steps = 2}},
+		{"tap the selection chooses it", prompt, -1, 1, {action = .Select}},
+		{"tap the question does nothing", prompt, -1, 0, {}},
+		{"tap past a blank row does nothing", prompt, -1, 5, {}},
+		{"continuation rows belong to their item", two_line, -1, 3, {action = .Move, steps = 1}},
+		{"tap two items down", two_line, -1, 4, {action = .Move, steps = 2}},
+		{"tap the selected item's second row", two_line, -1, 1, {action = .Select}},
+		{"radio lists move", radio, -1, 2, {action = .Move, steps = 2}},
+		{"a lone bullet is not a list", []string{"● Bash(ls)", "  ⎿ done"}, -1, 1, {}},
+		{"framed lists move", framed, -1, 2, {action = .Move, steps = 1}},
+		{"the frame's edge does nothing", framed, -1, 3, {}},
+		{"a list holding the cursor is an input line", []string{"❯ ls", "a.txt", "❯ "}, 2, 1, {}},
+		{"two pointers are ambiguous", []string{"❯ a", "❯ b"}, -1, 1, {}},
+		{"moving up", []string{"  1. a", "  2. b", "› 3. c"}, -1, 0, {action = .Move, steps = -2}},
+		{"no pointer, no plan", []string{"hello", "world"}, -1, 1, {}},
+	}
+	for c in cases {
+		got := remote.tap_plan(tap_rows(c.lines, c.cursor), c.tapped)
+		testing.expectf(t, got == c.want, "%s: got %v, want %v", c.name, got, c.want)
+	}
+
+	highlighted := tap_rows([]string{"  alpha", "  beta", "  gamma"}, -1)
+	highlighted[0].highlight = true
+	testing.expect_value(t, remote.tap_plan(highlighted, 2), remote.Tap_Plan{action = .Move, steps = 2})
+	highlighted[1].highlight = true
+	testing.expect_value(t, remote.tap_plan(highlighted, 2), remote.Tap_Plan{})
+}
+
+// Rows of one cell per code point, with the cursor on row `cursor` (-1 for none).
+@(private)
+tap_rows :: proc(lines: []string, cursor: int) -> []remote.Tap_Row {
+	rows := make([]remote.Tap_Row, len(lines), context.temp_allocator)
+	for line, i in lines {
+		cells := make([dynamic]string, context.temp_allocator)
+		for _, at in line {
+			size := 1
+			for at + size < len(line) && line[at + size] & 0xC0 == 0x80 {size += 1}
+			append(&cells, line[at:at + size])
+		}
+		rows[i] = {cells = cells[:], cursor = i == cursor}
+	}
+	return rows
 }
 
 @(private)

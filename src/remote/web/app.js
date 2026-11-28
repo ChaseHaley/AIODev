@@ -14,6 +14,9 @@
     wsDelay: 800,
     pushSupported: false,
     pushSubscribed: false,
+    // Images attached to the next message: {id, url, status, progress, path, error, xhr, done}.
+    attachments: [],
+    direct: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -45,19 +48,84 @@
     termHistory: $('term-history'),
     termScreen: $('term-screen'),
     btnJump: $('btn-jump-bottom'),
-    quickKeys: $('quick-keys'),
+    paneDock: $('pane-dock'),
+    keyTray: $('key-tray'),
+    btnMoreKeys: $('btn-more-keys'),
+    btnDirect: $('btn-direct'),
+    attachments: $('attachments'),
     composer: $('composer'),
+    btnAttach: $('btn-attach'),
+    attachInput: $('attach-input'),
     composerInput: $('composer-input'),
+    directInput: $('direct-input'),
+    btnSend: $('btn-send'),
     tabbar: $('tabbar'),
     toast: $('toast'),
   };
 
   let toastTimer = 0;
   function showToast(msg) {
-    els.toast.textContent = msg;
+    const text = String(msg || '');
+    els.toast.textContent = text.charAt(0).toUpperCase() + text.slice(1);
     els.toast.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 2400);
+  }
+
+  // ---- Visual viewport: .app covers exactly what the keyboard leaves visible (app.css) ----
+
+  const root = document.documentElement;
+  const KEYBOARDLESS_INPUTS = ['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit'];
+
+  function editableFocused() {
+    const el = document.activeElement;
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') return !KEYBOARDLESS_INPUTS.includes(el.type);
+    return el.isContentEditable;
+  }
+
+  function syncViewport() {
+    const vv = window.visualViewport;
+    if (vv && vv.scale > 1.01) return;
+    const layoutHeight = root.clientHeight || window.innerHeight;
+    // Without a focused field there is no keyboard, whatever a closing keyboard still reports.
+    const typing = editableFocused();
+    const height = vv && typing ? vv.height : layoutHeight;
+    const keyboard = typing && layoutHeight - height > 120;
+    root.style.setProperty('--vvh', height + 'px');
+    root.style.setProperty('--vvt', (vv && typing ? Math.max(0, vv.offsetTop) : 0) + 'px');
+    root.dataset.kb = keyboard ? 'true' : 'false';
+    if (!keyboard && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', syncViewport);
+  }
+  window.addEventListener('resize', syncViewport);
+  document.addEventListener('focusin', syncViewport);
+  // Blur comes before the keyboard has closed: unless focus moved to another field, take the full
+  // height back now and drop any scroll iOS left behind.
+  document.addEventListener('focusout', () => {
+    requestAnimationFrame(() => {
+      if (!editableFocused()) syncViewport();
+    });
+  });
+  syncViewport();
+
+  function post(path, body) {
+    return api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  let refreshTimer = 0;
+  function refreshPaneSoon() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { if (state.activePane) fetchPane(state.activePane); }, 120);
   }
 
   function isDesktop() {
@@ -421,39 +489,94 @@
 
   function renderPaneSnapshot(snap) {
     state.paneSnapshot = snap;
-    if (state.showScrollback && snap.history) {
-      els.termHistory.textContent = snap.history;
-    } else {
-      els.termHistory.textContent = '';
-    }
+    renderHistory(state.showScrollback ? snap.history : '');
     const frag = document.createDocumentFragment();
     const lines = snap.lines || [];
-    for (const line of lines) {
-      const div = document.createElement('div');
-      div.className = 'term-line';
-      if (!line.spans || !line.spans.length) {
-        div.textContent = ' ';
-      } else {
-        for (const sp of line.spans) {
-          const span = document.createElement('span');
-          span.textContent = sp.t;
-          if (sp.fg) span.style.color = sp.fg;
-          if (sp.bg) span.style.backgroundColor = sp.bg;
-          if (sp.b) span.style.fontWeight = '700';
-          if (sp.i) span.style.fontStyle = 'italic';
-          if (sp.u) span.style.textDecoration = 'underline';
-          if (sp.f) span.style.opacity = '0.6';
-          div.appendChild(span);
-        }
-      }
+    lines.forEach((line, row) => {
+      const spans = line.spans || [];
+      const rule = ruleOf(spans.map((sp) => sp.t).join(''));
+      const div = rule ? ruleElement(rule, spans.find((sp) => sp.t.trim())) : spanLine(spans);
+      div.classList.add('term-line');
+      div.dataset.row = String(row);
       frag.appendChild(div);
-    }
+    });
     els.termScreen.innerHTML = '';
     els.termScreen.appendChild(frag);
     if (state.followBottom) {
       els.termScroll.scrollTop = els.termScroll.scrollHeight;
       els.btnJump.classList.add('hidden');
     }
+  }
+
+  function spanLine(spans) {
+    const div = document.createElement('div');
+    if (!spans.length) div.textContent = ' ';
+    for (const sp of spans) {
+      const span = document.createElement('span');
+      span.textContent = sp.t;
+      if (sp.fg) span.style.color = sp.fg;
+      if (sp.bg) span.style.backgroundColor = sp.bg;
+      if (sp.b) span.style.fontWeight = '700';
+      if (sp.i) span.style.fontStyle = 'italic';
+      if (sp.u) span.style.textDecoration = 'underline';
+      if (sp.f) span.style.opacity = '0.6';
+      div.appendChild(span);
+    }
+    return div;
+  }
+
+  // ---- Horizontal rules: a row of box-drawing dashes is drawn as one hairline, so a 120-column
+  // rule does not wrap into stubs on a phone. ----
+
+  const RULE_DASHES = /^[─━═╌╍┄┅┈┉]+$/;
+  const RULE_ENDS = '╭╮╰╯┌┐└┘├┤┬┴┼╔╗╚╝╠╣╞╡╟╢';
+
+  // {lead, width} in columns for a line of dashes, which may end in corners; null for anything else.
+  function ruleOf(text) {
+    const trimmed = text.trim();
+    const glyphs = [...trimmed];
+    if (glyphs.length < 8) return null;
+    let dashes = glyphs;
+    if (RULE_ENDS.includes(dashes[0])) dashes = dashes.slice(1);
+    if (RULE_ENDS.includes(dashes[dashes.length - 1])) dashes = dashes.slice(0, -1);
+    if (!RULE_DASHES.test(dashes.join(''))) return null;
+    return { lead: text.length - text.trimStart().length, width: glyphs.length };
+  }
+
+  function ruleElement(rule, span) {
+    const div = document.createElement('div');
+    div.className = 'term-rule';
+    const bar = document.createElement('span');
+    bar.className = 'rule';
+    bar.style.marginLeft = rule.lead + 'ch';
+    bar.style.width = rule.width + 'ch';
+    bar.style.maxWidth = 'calc(100% - ' + rule.lead + 'ch)';
+    if (span && span.fg) bar.style.color = span.fg;
+    if (span && span.f) bar.style.opacity = '0.6';
+    div.appendChild(bar);
+    return div;
+  }
+
+  function renderHistory(text) {
+    els.termHistory.textContent = '';
+    if (!text) return;
+    const frag = document.createDocumentFragment();
+    let plain = [];
+    const flush = () => {
+      if (plain.length) frag.appendChild(document.createTextNode(plain.join('\n')));
+      plain = [];
+    };
+    for (const line of text.split('\n')) {
+      const rule = ruleOf(line);
+      if (!rule) {
+        plain.push(line);
+        continue;
+      }
+      flush();
+      frag.appendChild(ruleElement(rule, null));
+    }
+    flush();
+    els.termHistory.appendChild(frag);
   }
 
   function sendWs(obj) {
@@ -631,27 +754,277 @@
     els.btnJump.classList.add('hidden');
   });
 
-  els.quickKeys.addEventListener('click', async (e) => {
-    const btn = e.target.closest('.qkey');
-    if (!btn || !state.activePane) return;
-    try {
-      if (btn.dataset.key) {
-        await api('/api/pane/' + state.activePane + '/keys', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ keys: btn.dataset.key }),
-        });
-      } else if (btn.dataset.text) {
-        await api('/api/pane/' + state.activePane + '/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: btn.dataset.text, enter: btn.dataset.enter === '1' }),
-        });
-      }
-      setTimeout(() => { if (state.activePane) fetchPane(state.activePane); }, 120);
-    } catch (err) {
-      showToast(err.message);
+  // ---- Keys: the core row, the tray behind More, and direct key mode ----
+
+  // Text and keys reach the pane one request at a time, in the order they were given. Adjacent text
+  // goes as one request; keys never merge, so each arrives as its own press. An op may carry
+  // resolve and reject to learn how it went; a failure drops everything queued after it.
+  const inputQueue = [];
+  let inputBusy = false;
+
+  function queueInput(op) {
+    op.pane = op.pane || state.activePane;
+    if (!op.pane) return;
+    const last = inputQueue[inputQueue.length - 1];
+    if (op.text !== undefined && !op.enter && last && last.text !== undefined && !last.enter && last.pane === op.pane) {
+      last.text += op.text;
+    } else {
+      inputQueue.push(op);
     }
+    pumpInput();
+  }
+
+  async function pumpInput() {
+    if (inputBusy) return;
+    inputBusy = true;
+    while (inputQueue.length) {
+      const op = inputQueue.shift();
+      try {
+        if (op.keys) {
+          await post('/api/pane/' + op.pane + '/keys', { keys: op.keys });
+        } else {
+          await post('/api/pane/' + op.pane + '/send', { text: op.text, enter: Boolean(op.enter) });
+        }
+        if (op.resolve) op.resolve();
+      } catch (err) {
+        for (const dropped of [op, ...inputQueue.splice(0)]) {
+          if (dropped.reject) dropped.reject(err);
+        }
+        if (!op.reject && err.message !== 'unauthorized') showToast(err.message);
+      }
+    }
+    inputBusy = false;
+    refreshPaneSoon();
+  }
+
+  function setTray(open) {
+    els.keyTray.classList.toggle('hidden', !open);
+    els.btnMoreKeys.setAttribute('aria-expanded', String(open));
+  }
+
+  // An empty field cannot report Backspace, so direct mode keeps one invisible character in it.
+  const DIRECT_SENTINEL = '\u200b';
+
+  function resetDirectInput() {
+    els.directInput.value = DIRECT_SENTINEL;
+    els.directInput.setSelectionRange(1, 1);
+  }
+
+  function setDirect(on, focus) {
+    state.direct = on;
+    try { localStorage.setItem('aiodev.remote.direct', on ? '1' : '0'); } catch (_) {}
+    els.btnDirect.setAttribute('aria-pressed', String(on));
+    els.composer.classList.toggle('direct', on);
+    els.directInput.classList.toggle('hidden', !on);
+    renderAttachments();
+    if (on) {
+      resetDirectInput();
+      // Focus inside the tap's own handler, or iOS does not raise the keyboard.
+      if (focus) els.directInput.focus({ preventScroll: true });
+    } else if (document.activeElement === els.directInput) {
+      els.composerInput.focus({ preventScroll: true });
+    }
+  }
+
+  // Keys a hardware keyboard sends in direct mode, by KeyboardEvent.key. Backspace and typed text
+  // arrive as beforeinput instead.
+  const DIRECT_KEYS = {
+    Enter: 'Enter', Escape: 'Esc', Tab: 'Tab',
+    ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+    Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Delete: 'Delete',
+  };
+
+  els.directInput.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.altKey || e.metaKey) return;
+    let chord = DIRECT_KEYS[e.key];
+    if (!chord && e.ctrlKey && /^[a-z]$/i.test(e.key)) chord = 'Ctrl+' + e.key.toUpperCase();
+    if (!chord) return;
+    e.preventDefault();
+    queueInput({ keys: chord });
+  });
+
+  els.directInput.addEventListener('beforeinput', (e) => {
+    if (e.isComposing || e.inputType === 'insertCompositionText') return;
+    e.preventDefault();
+    if ((e.inputType === 'insertText' || e.inputType === 'insertReplacementText') && e.data) {
+      queueInput({ text: e.data });
+    } else if (e.inputType.startsWith('deleteContentBackward') || e.inputType.startsWith('deleteWordBackward')) {
+      queueInput({ keys: 'Backspace' });
+    } else if (e.inputType === 'deleteContentForward') {
+      queueInput({ keys: 'Delete' });
+    }
+  });
+
+  els.directInput.addEventListener('compositionend', (e) => {
+    if (e.data) queueInput({ text: e.data });
+    resetDirectInput();
+  });
+
+  els.directInput.addEventListener('input', (e) => {
+    if (!e.isComposing) resetDirectInput();
+  });
+
+  els.directInput.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (text) queueInput({ text });
+  });
+
+  // A tapped key or Send leaves the keyboard up: the press keeps focus where it was, and a tap that
+  // took it anyway gives it back.
+  let dockField = null;
+
+  els.paneDock.addEventListener('pointerdown', (e) => {
+    dockField = e.target.closest('.qkey, .send-btn') && editableFocused() ? document.activeElement : null;
+  });
+
+  els.paneDock.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.qkey, .send-btn')) e.preventDefault();
+  });
+
+  els.paneDock.addEventListener('click', (e) => {
+    const btn = e.target.closest('.qkey, .send-btn');
+    if (!btn) return;
+    const field = dockField;
+    dockField = null;
+    if (btn === els.btnDirect) {
+      setDirect(!state.direct, true);
+      return;
+    }
+    if (btn === els.btnMoreKeys) {
+      setTray(els.keyTray.classList.contains('hidden'));
+    } else if (btn.dataset.key) {
+      queueInput({ keys: btn.dataset.key });
+    } else if (btn.dataset.text) {
+      queueInput({ text: btn.dataset.text, enter: btn.dataset.enter === '1' });
+    }
+    if (field && field.isConnected && !field.classList.contains('hidden') && document.activeElement !== field) {
+      field.focus({ preventScroll: true });
+    }
+  });
+
+  // ---- Image attachments: uploaded as soon as they are picked or pasted, sent as file paths ----
+
+  const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+  let nextAttachment = 1;
+
+  function addImages(files) {
+    for (const file of files) {
+      const item = {
+        id: nextAttachment++, url: URL.createObjectURL(file), status: 'uploading',
+        progress: 0, path: '', error: '', xhr: null, done: null,
+      };
+      state.attachments.push(item);
+      if (file.size > MAX_UPLOAD_BYTES) {
+        item.status = 'failed';
+        item.error = 'Images up to 12 MB can be attached';
+        item.done = Promise.resolve();
+        showToast(item.error);
+      } else {
+        item.done = uploadImage(item, file);
+      }
+    }
+    renderAttachments();
+  }
+
+  function uploadImage(item, file) {
+    return new Promise((resolve) => {
+      const xhr = new XMLHttpRequest();
+      item.xhr = xhr;
+      const finish = (error) => {
+        item.xhr = null;
+        if (item.status !== 'removed') {
+          item.status = error ? 'failed' : 'done';
+          item.error = error;
+          if (error) showToast(error);
+          renderAttachments();
+        }
+        resolve();
+      };
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        item.progress = e.loaded / e.total;
+        const chip = els.attachments.querySelector('[data-id="' + item.id + '"]');
+        if (chip) chip.style.setProperty('--progress', Math.round(item.progress * 100) + '%');
+      };
+      xhr.onload = () => {
+        let json = null;
+        try { json = JSON.parse(xhr.responseText); } catch (_) {}
+        if (xhr.status === 401) showPairScreen();
+        if (xhr.status === 200 && json && json.path) {
+          item.path = json.path;
+          finish('');
+        } else {
+          finish((json && json.error) || 'Could not upload the image');
+        }
+      };
+      xhr.onerror = () => finish('Could not upload the image');
+      xhr.onabort = () => finish('');
+      xhr.open('POST', '/api/upload');
+      xhr.send(file);
+    });
+  }
+
+  function removeAttachment(item) {
+    item.status = 'removed';
+    if (item.xhr) item.xhr.abort();
+    URL.revokeObjectURL(item.url);
+    state.attachments = state.attachments.filter((a) => a !== item);
+    renderAttachments();
+  }
+
+  function renderAttachments() {
+    els.attachments.classList.toggle('hidden', state.direct || !state.attachments.length);
+    els.attachments.textContent = '';
+    for (const item of state.attachments) {
+      const chip = document.createElement('div');
+      chip.className = 'attachment ' + item.status;
+      chip.dataset.id = String(item.id);
+      chip.style.backgroundImage = 'url("' + item.url + '")';
+      chip.style.setProperty('--progress', Math.round(item.progress * 100) + '%');
+      if (item.error) {
+        chip.title = item.error;
+        chip.addEventListener('click', () => showToast(item.error));
+      }
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'attachment-remove';
+      remove.setAttribute('aria-label', 'Remove image');
+      remove.innerHTML = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+      remove.addEventListener('click', (e) => {
+        e.stopPropagation();
+        removeAttachment(item);
+      });
+      chip.appendChild(remove);
+      els.attachments.appendChild(chip);
+    }
+  }
+
+  function imageFiles(list) {
+    return Array.from(list || []).filter((f) => f && f.type.startsWith('image/'));
+  }
+
+  // A path with spaces is quoted, as a terminal quotes a dropped file.
+  function quotePath(path) {
+    return /\s/.test(path) ? '"' + path + '"' : path;
+  }
+
+  els.btnAttach.addEventListener('click', () => els.attachInput.click());
+
+  els.attachInput.addEventListener('change', () => {
+    addImages(imageFiles(els.attachInput.files));
+    els.attachInput.value = '';
+  });
+
+  els.composerInput.addEventListener('paste', (e) => {
+    const data = e.clipboardData;
+    if (!data) return;
+    const files = imageFiles(Array.from(data.items || [])
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile()));
+    if (!files.length) return;
+    if (!data.getData('text/plain')) e.preventDefault();
+    addImages(files);
   });
 
   els.composerInput.addEventListener('input', () => {
@@ -668,24 +1041,109 @@
     }
   });
 
+  // Sends the message with the attached images' paths after it, once their uploads finish. An
+  // image that failed stays in the tray and is left out.
   els.composer.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!state.activePane) return;
+    if (!state.activePane || state.direct) return;
+    const pane = state.activePane;
     const text = els.composerInput.value;
+    const attached = state.attachments.slice();
     els.composerInput.value = '';
     els.composerInput.style.height = 'auto';
+    if (attached.some((a) => a.status === 'uploading')) {
+      els.btnSend.disabled = true;
+      await Promise.all(attached.map((a) => a.done));
+      els.btnSend.disabled = false;
+    }
+    const sent = attached.filter((a) => a.status === 'done');
+    const paths = sent.map((a) => quotePath(a.path));
+    const message = paths.length ? [text.trimEnd(), ...paths].filter(Boolean).join(' ') : text;
+    if (!message && attached.length) {
+      showToast('The images could not be attached');
+      return;
+    }
     try {
-      await api('/api/pane/' + state.activePane + '/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, enter: true }),
-      });
+      await new Promise((resolve, reject) => queueInput({ pane, text: message, enter: true, resolve, reject }));
+      for (const item of sent) removeAttachment(item);
       state.followBottom = true;
-      setTimeout(() => { if (state.activePane) fetchPane(state.activePane); }, 120);
     } catch (err) {
-      showToast(err.message);
+      if (!els.composerInput.value) els.composerInput.value = text;
+      if (err.message !== 'unauthorized') showToast(err.message);
     }
   });
+
+  // ---- Taps on terminal rows: a click for programs that read the mouse, else a list pick ----
+
+  let tap = null;
+
+  els.termScreen.addEventListener('pointerdown', (e) => {
+    const line = e.isPrimary && e.button === 0 ? e.target.closest('.term-line') : null;
+    tap = line && {
+      line, id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp, scroll: els.termScroll.scrollTop,
+    };
+  });
+
+  els.termScreen.addEventListener('pointercancel', () => { tap = null; });
+
+  els.termScreen.addEventListener('pointerup', (e) => {
+    const t = tap;
+    tap = null;
+    if (!t || e.pointerId !== t.id || !state.activePane) return;
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) > 10 || e.timeStamp - t.at > 500) return;
+    if (Math.abs(els.termScroll.scrollTop - t.scroll) > 2) return;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    clickLine(t.line, e.clientX, e.clientY);
+  });
+
+  async function clickLine(line, x, y) {
+    const row = Number(line.dataset.row);
+    if (!Number.isInteger(row)) return;
+    try {
+      const res = await post('/api/pane/' + state.activePane + '/click', { row, col: columnAt(line, x, y) });
+      if (!res || res.action === 'none') return;
+      line.classList.add('tapped');
+      setTimeout(() => line.classList.remove('tapped'), 180);
+      refreshPaneSoon();
+    } catch (err) {
+      if (err.message !== 'unauthorized') showToast(err.message);
+    }
+  }
+
+  // The terminal column under the point: wide characters take two.
+  function columnAt(line, x, y) {
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      if (p) { node = p.offsetNode; offset = p.offset; }
+    } else if (document.caretRangeFromPoint) {
+      const r = document.caretRangeFromPoint(x, y);
+      if (r) { node = r.startContainer; offset = r.startOffset; }
+    }
+    if (!node || !line.contains(node)) return 0;
+    let col = 0;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n === node) return col + cellWidth(n.data.slice(0, offset));
+      col += cellWidth(n.data);
+    }
+    return col;
+  }
+
+  function cellWidth(text) {
+    let n = 0;
+    for (const ch of text) {
+      const c = ch.codePointAt(0);
+      const wide = (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) ||
+        (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) ||
+        (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) ||
+        (c >= 0x20000 && c <= 0x3fffd);
+      n += wide ? 2 : 1;
+    }
+    return n;
+  }
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !els.app.classList.contains('hidden')) {
@@ -703,6 +1161,9 @@
   window.addEventListener('hashchange', checkHash);
 
   async function bootAuthenticated() {
+    let direct = false;
+    try { direct = localStorage.getItem('aiodev.remote.direct') === '1'; } catch (_) {}
+    setDirect(direct, false);
     await refreshState();
     connectWs();
     initPush();

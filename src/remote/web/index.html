@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- default, not black-translucent: iOS 26+ lays a blur band over content drawn under the status bar,
+       and a translucent install sizes the page one status bar short of the screen. Changing this
+       needs the Home Screen icon removed and added again. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="AIODev">
   <meta name="theme-color" content="#0c0c0e" id="meta-theme-color">
   <title>AIODev</title>
@@ -86,33 +89,53 @@
           </div>
         </header>
 
-        <div id="term-scroll" class="term-scroll">
-          <div id="term-history" class="term-history"></div>
-          <div id="term-screen" class="term-screen"></div>
+        <div class="term-wrap">
+          <div id="term-scroll" class="term-scroll">
+            <div id="term-history" class="term-history"></div>
+            <div id="term-screen" class="term-screen"></div>
+          </div>
+
+          <button id="btn-jump-bottom" class="jump-bottom hidden">
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 6 8 10.5 12.5 6"/></svg>
+            <span>Latest output</span>
+          </button>
         </div>
 
-        <button id="btn-jump-bottom" class="jump-bottom hidden">
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 6 8 10.5 12.5 6"/></svg>
-          <span>Latest output</span>
-        </button>
-
-        <div class="pane-dock">
-          <div id="quick-keys" class="quick-keys">
-            <button class="qkey" data-key="Enter">Enter</button>
-            <button class="qkey" data-key="Escape">Esc</button>
-            <button class="qkey qkey-danger" data-key="Ctrl+C">Ctrl+C</button>
-            <button class="qkey" data-key="Tab">Tab</button>
-            <button class="qkey" data-key="Up" aria-label="Up">&uarr;</button>
-            <button class="qkey" data-key="Down" aria-label="Down">&darr;</button>
+        <div id="pane-dock" class="pane-dock">
+          <div id="key-tray" class="key-tray hidden">
             <button class="qkey" data-text="y" data-enter="1">y</button>
             <button class="qkey" data-text="n" data-enter="1">n</button>
             <button class="qkey" data-text="1" data-enter="1">1</button>
             <button class="qkey" data-text="2" data-enter="1">2</button>
             <button class="qkey" data-text="3" data-enter="1">3</button>
+            <button class="qkey" data-key="Left" aria-label="Left">&larr;</button>
+            <button class="qkey" data-key="Right" aria-label="Right">&rarr;</button>
             <button class="qkey" data-key="Space">Space</button>
+            <button class="qkey" data-key="Ctrl+D" title="Ctrl+D" aria-label="Ctrl+D">^D</button>
+            <button class="qkey" data-key="Ctrl+L" title="Ctrl+L" aria-label="Ctrl+L">^L</button>
           </div>
+          <div id="key-bar" class="key-bar">
+            <button class="qkey" data-key="Esc">Esc</button>
+            <button class="qkey qkey-danger" data-key="Ctrl+C" title="Ctrl+C" aria-label="Ctrl+C">^C</button>
+            <button class="qkey" data-key="Tab">Tab</button>
+            <button class="qkey" data-key="Up" aria-label="Up">&uarr;</button>
+            <button class="qkey" data-key="Down" aria-label="Down">&darr;</button>
+            <button class="qkey" data-key="Enter">Enter</button>
+            <button id="btn-more-keys" class="qkey qkey-toggle" title="More keys" aria-label="More keys" aria-expanded="false">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor"><circle cx="3.5" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12.5" cy="8" r="1.15"/></svg>
+            </button>
+            <button id="btn-direct" class="qkey qkey-toggle" title="Direct key mode" aria-label="Direct key mode" aria-pressed="false">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="3.75" width="12.5" height="8.5" rx="2"/><path d="M4.5 6.5h.01M7 6.5h.01M9.5 6.5h.01M11.75 6.5h.01M5.25 9.5h5.5"/></svg>
+            </button>
+          </div>
+          <div id="attachments" class="attachments hidden"></div>
           <form id="composer" class="composer">
+            <button id="btn-attach" type="button" class="attach-btn" title="Attach images" aria-label="Attach images">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.75" width="12" height="10.5" rx="2"/><circle cx="5.75" cy="6.25" r="1.25"/><path d="M14 10.25l-3.25-3.25L4.5 13.25"/></svg>
+            </button>
+            <input id="attach-input" type="file" accept="image/*" multiple hidden>
             <textarea id="composer-input" rows="1" placeholder="Send message or command…" enterkeyhint="send"></textarea>
+            <input id="direct-input" class="direct-input hidden" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" aria-label="Direct key input">
             <button id="btn-send" type="submit" class="send-btn" aria-label="Send">
               <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2L7 9"/><path d="M14 2L9.5 14L7 9L2 6.5L14 2Z"/></svg>
             </button>

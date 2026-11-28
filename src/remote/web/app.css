@@ -30,6 +30,14 @@
   --r-overlay: 8px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* A Home Screen icon added while the page asked for a translucent status bar keeps drawing under
+     it, where iOS 26+ blurs about 30px below the inset. Clear that band only when there is an inset. */
+  --top-clear: min(24px, calc(var(--safe-top) * 100));
+}
+
+/* The software keyboard covers the home indicator, so the bottom bars drop its inset while it shows. */
+:root[data-kb="true"] {
+  --safe-bottom: 0px;
 }
 
 :root[data-light="true"] {
@@ -43,18 +51,29 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* A fixed root: iOS cannot pan or rubber-band the document under the keyboard and leave it
+   offset after the keyboard closes. .app follows the visual viewport instead (app.js). */
 html, body {
-  margin: 0;
-  padding: 0;
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
-  background: var(--window);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
   color: var(--fg);
   font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   font-size: 13.5px;
   line-height: 1.4;
-  overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Only body is painted: a second colour on html shows as a hairline at the page's edge on iOS. The
+   bottom bars share this colour, so any strip iOS leaves below the page matches them. */
+body {
+  background: var(--chrome);
 }
 
 .hidden { display: none !important; }
@@ -72,7 +91,12 @@ html, body {
 
 /* Pairing screen */
 .pair-screen {
-  min-height: 100%;
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
+  height: var(--vvh, 100%);
+  overflow-y: auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -157,10 +181,15 @@ html, body {
 
 /* App shell — Desktop split rail + pane card */
 .app {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
+  height: var(--vvh, 100%);
   display: flex;
-  height: 100dvh;
-  max-height: 100dvh;
   overflow: hidden;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   background: var(--window);
 }
 
@@ -175,12 +204,16 @@ html, body {
 }
 
 .rail-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   flex: 0 0 auto;
   height: 44px;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 12px;
+  background: var(--chrome);
   border-bottom: 1px solid var(--border);
 }
 
@@ -328,6 +361,7 @@ html, body {
 .rail-body {
   flex: 1 1 auto;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 8px;
 }
@@ -639,6 +673,9 @@ html, body {
 }
 
 .pane-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   flex: 0 0 auto;
   height: 36px;
   display: flex;
@@ -685,10 +722,19 @@ html, body {
 }
 
 /* Terminal reader */
+.term-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .term-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 12px 14px 20px;
   background: var(--term-bg);
@@ -715,12 +761,29 @@ html, body {
 
 .term-line {
   min-height: 1.48em;
+  border-radius: 3px;
+  transition: background 80ms linear;
+}
+
+.term-line.tapped { background: var(--pressed); }
+
+/* A row of box-drawing dashes drawn as one hairline, so a 120-column rule does not wrap on a phone. */
+.term-rule {
+  display: flex;
+  align-items: center;
+  height: 1.48em;
+}
+
+.term-rule > .rule {
+  flex: 0 1 auto;
+  height: 0;
+  border-top: 1px solid currentColor;
 }
 
 .jump-bottom {
   position: absolute;
   right: 16px;
-  bottom: 104px;
+  bottom: 12px;
   height: 28px;
   padding: 0 11px;
   border-radius: 999px;
@@ -741,29 +804,30 @@ html, body {
 
 /* Dock: keycaps + composer */
 .pane-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   flex: 0 0 auto;
   background: var(--chrome);
   border-top: 1px solid var(--border);
-  padding: 8px 10px calc(8px + var(--safe-bottom));
+  padding: 8px 10px max(8px, var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
 
-.quick-keys {
-  display: flex;
+/* Core keys in one row that never scrolls; the rest wait in the tray above it. */
+.key-bar,
+.key-tray {
+  display: grid;
   gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  grid-template-columns: repeat(auto-fill, 52px);
 }
 
-.quick-keys::-webkit-scrollbar { display: none; }
-
 .qkey {
-  flex: 0 0 auto;
-  min-width: 34px;
+  min-width: 0;
   height: 26px;
-  padding: 0 9px;
+  padding: 0 4px;
   border-radius: var(--r-control);
   border: 1px solid var(--border);
   background: var(--surface);
@@ -771,7 +835,14 @@ html, body {
   font-family: "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11.5px;
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
   transition: background 80ms linear, border-color 80ms linear, color 80ms linear;
 }
 
@@ -785,6 +856,15 @@ html, body {
   border-color: var(--pane-focus);
 }
 
+.qkey-toggle { color: var(--muted); }
+
+.qkey-toggle[aria-pressed="true"],
+.qkey-toggle[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--pane-focus);
+  color: var(--fg);
+}
+
 .qkey-danger {
   color: var(--error);
   background: color-mix(in srgb, var(--error) 12%, var(--surface));
@@ -795,14 +875,96 @@ html, body {
   background: color-mix(in srgb, var(--error) 20%, var(--surface));
 }
 
+/* Attached images waiting to go with the next message */
+.attachments {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.attachments::-webkit-scrollbar { display: none; }
+
+.attachment {
+  position: relative;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--border);
+  background-color: var(--pane);
+  background-position: center;
+  background-size: cover;
+  overflow: hidden;
+}
+
+.attachment.uploading { opacity: 0.6; }
+
+.attachment.uploading::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--progress, 0%);
+  background: var(--accent);
+  transition: width 80ms linear;
+}
+
+.attachment.failed {
+  border-color: var(--error);
+  box-shadow: inset 0 0 0 48px color-mix(in srgb, var(--error) 30%, transparent);
+}
+
+.attachment-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;
   gap: 8px;
 }
 
+.attach-btn {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 80ms linear, color 80ms linear, border-color 80ms linear;
+}
+
+.attach-btn:hover {
+  background: var(--hover);
+  border-color: var(--rim);
+  color: var(--fg);
+}
+
+.attach-btn:active { background: var(--pressed); }
+
 .composer textarea {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 36px;
   max-height: 128px;
   padding: 8px 11px;
@@ -821,6 +983,25 @@ html, body {
 
 .composer textarea::placeholder { color: var(--faint); }
 .composer textarea:focus { border-color: var(--pane-focus); }
+
+/* Direct key mode: every key goes to the pane as it is typed. */
+.direct-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--pane-focus);
+  background: var(--pane);
+  color: var(--fg);
+  font-family: "Cascadia Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 14px;
+  outline: none;
+}
+
+.composer.direct .attach-btn,
+.composer.direct textarea,
+.composer.direct .send-btn { display: none; }
 
 .send-btn {
   flex: 0 0 auto;
@@ -859,7 +1040,7 @@ html, body {
 
   .rail-header {
     height: auto;
-    padding: calc(10px + var(--safe-top)) 14px 10px;
+    padding: calc(10px + var(--safe-top) + var(--top-clear)) 14px 10px;
   }
 
   .seg-tabs { display: none; }
@@ -876,7 +1057,8 @@ html, body {
 
   .pane-header {
     height: auto;
-    padding: calc(10px + var(--safe-top)) 12px 10px;
+    padding: calc(10px + var(--safe-top) + var(--top-clear)) 12px 10px;
+    background: var(--chrome);
   }
 
   .pane-titles {
@@ -889,29 +1071,39 @@ html, body {
     padding: 10px 12px 18px;
   }
 
+  .key-bar { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .key-tray { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
   .qkey {
-    height: 30px;
-    min-width: 38px;
-    padding: 0 11px;
+    height: 34px;
     font-size: 12px;
   }
 
-  .composer textarea {
+  .composer textarea,
+  .direct-input {
     font-size: 16px;
     min-height: 40px;
-    padding: 9px 12px;
   }
 
+  .composer textarea { padding: 9px 12px; }
+  .direct-input { height: 40px; padding: 0 12px; }
+
+  .attach-btn,
   .send-btn {
     width: 40px;
     height: 40px;
   }
 
+  .pair-form input { font-size: 16px; }
+
   .tabbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
     flex: 0 0 auto;
     display: flex;
     gap: 6px;
-    padding: 6px 10px calc(6px + var(--safe-bottom));
+    padding: 6px 10px max(6px, var(--safe-bottom));
     background: var(--chrome);
     border-top: 1px solid var(--border);
   }
@@ -965,10 +1157,11 @@ html, body {
 }
 
 .toast {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: calc(64px + var(--safe-bottom));
+  top: calc(var(--safe-top) + var(--top-clear) + 56px);
   transform: translateX(-50%);
+  max-width: calc(100% - 32px);
   padding: 8px 14px;
   border-radius: var(--r-overlay);
   background: var(--surface);

@@ -8,9 +8,12 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:hash"
 import "core:log"
+import "core:path/filepath"
 import "core:strings"
 import "core:time"
 import "cosmos:host"
+import "cosmos:input"
+import "cosmos:platform"
 import "cosmos:render"
 
 // Built-in loopback web companion integration (WORK-691, D-113).
@@ -22,10 +25,24 @@ REMOTE_SCREEN_INTERVAL :: 100 * time.Millisecond
 @(private)
 REMOTE_SCROLLBACK_LINES :: 300
 
+// The gap between the arrow presses that move a list's selection to a tapped item, as a held key
+// repeats: programs that read their input in chunks see one press per read.
+@(private)
+REMOTE_KEY_SPACING :: 30 * time.Millisecond
+
 @(private)
 Remote_Watch_Digest :: struct {
 	pane:   u32,
 	digest: u64,
+}
+
+// Arrow presses still to send to a pane, one every REMOTE_KEY_SPACING.
+@(private)
+Remote_Key_Run :: struct {
+	pane:      u32,
+	key:       input.Key,
+	remaining: int,
+	next:      time.Tick,
 }
 
 Remote_App :: struct {
@@ -36,6 +53,7 @@ Remote_App :: struct {
 	remote_failed_port: int,
 	remote_screen_next: time.Tick,
 	remote_digests:     [remote.MAX_WS_CLIENTS]Remote_Watch_Digest,
+	remote_keys:        Remote_Key_Run,
 }
 
 remote_destroy :: proc(app: ^App) {
@@ -55,6 +73,7 @@ remote_stop :: proc(app: ^App) {
 	}
 	app.remote_port = 0
 	app.remote_digests = {}
+	app.remote_keys = {}
 	events.set_interest(&app.events, .Remote, {})
 }
 
@@ -83,7 +102,11 @@ remote_sync :: proc(app: ^App) {
 		app.remote_failed_port = port
 		return
 	}
-	server, err := remote.server_create(port, app.remote_token, host.waker_platform(&app.platform))
+	uploads := ""
+	if app.paths.local != "" {
+		uploads, _ = filepath.join({app.paths.local, remote.UPLOAD_DIR}, context.temp_allocator)
+	}
+	server, err := remote.server_create(port, app.remote_token, host.waker_platform(&app.platform), uploads)
 	if err != .None {
 		log.errorf("remote: starting server on 127.0.0.1:%d failed: %v", port, err)
 		notify(
@@ -173,12 +196,13 @@ remote_rotate_pairing_token :: proc(app: ^App) {
 	}
 }
 
-remote_deadline :: proc(app: ^App) -> (time.Tick, bool) {
+remote_deadline :: proc(app: ^App) -> (next: time.Tick, pending: bool) {
 	if app.remote_server == nil {return {}, false}
+	if app.remote_keys.remaining > 0 {next, pending = app.remote_keys.next, true}
 	watched := make([dynamic]u32, 0, remote.MAX_WS_CLIENTS, context.temp_allocator)
 	remote.server_watched_panes(app.remote_server, &watched)
-	if len(watched) == 0 {return {}, false}
-	return app.remote_screen_next, true
+	if len(watched) > 0 {next, pending = host.earliest(next, pending, app.remote_screen_next)}
+	return
 }
 
 remote_tick :: proc(app: ^App) {
@@ -190,6 +214,7 @@ remote_tick :: proc(app: ^App) {
 		status, body := remote_handle_api(app, req)
 		remote.server_respond(server, req, status, "application/json", transmute([]u8)body)
 	}
+	remote_keys_step(app)
 	remote_push_watched_screens(app)
 }
 
@@ -317,6 +342,9 @@ remote_api_pane :: proc(app: ^App, req: ^remote.Api_Request) -> (int, string) {
 		}
 		return 200, `{"ok":true}`
 	}
+	if req.method == "POST" && sub == "click" {
+		return remote_api_click(app, pane_id, req.body)
+	}
 	if req.method == "POST" && sub == "read" {
 		status_mark(app, pane_id, true)
 		return 200, `{"ok":true}`
@@ -332,6 +360,104 @@ remote_api_pane :: proc(app: ^App, req: ^remote.Api_Request) -> (int, string) {
 		return 200, `{"ok":true}`
 	}
 	return 404, `{"ok":false,"error":"unknown pane action"}`
+}
+
+// A tap on a terminal row from the phone. A program that reports the mouse gets a left click at the
+// cell. Otherwise a list drawn with a pointer moves its selection to the tapped item, or chooses it
+// when it is already selected (remote.tap_plan); other taps do nothing.
+@(private, require_results)
+remote_api_click :: proc(app: ^App, pane_id: u32, body: string) -> (int, string) {
+	Click_Body :: struct {
+		row: int `json:"row"`,
+		col: int `json:"col"`,
+	}
+	parsed: Click_Body
+	if json.unmarshal_string(body, &parsed, allocator = context.temp_allocator) != nil {
+		return 400, `{"ok":false,"error":"invalid json"}`
+	}
+	entry := session_find(app, pane_id)
+	if entry == nil {return 404, `{"ok":false,"error":"pane not found"}`}
+	if entry.status != .Running {return 400, `{"ok":false,"error":"the pane's program is not running"}`}
+	if term.mouse_tracking(entry.session) {
+		point, inside := term.cell_center(term.geometry(entry.session), parsed.col, parsed.row)
+		if !inside {return 400, `{"ok":false,"error":"outside the screen"}`}
+		x, y := f32(point.x), f32(point.y)
+		term.send_mouse(entry.session, .Press, input.Mouse_Button.Left, {.Left}, {}, x, y)
+		term.send_mouse(entry.session, .Release, input.Mouse_Button.Left, {}, {}, x, y)
+		return 200, `{"ok":true,"action":"mouse"}`
+	}
+	shot, shot_err := term.screen_snapshot(entry.session, context.temp_allocator)
+	if shot_err != .None {return 500, `{"ok":false,"error":"could not read the screen"}`}
+	defer term.snapshot_destroy(&shot)
+	plan := remote.tap_plan(remote_tap_rows(&shot), parsed.row)
+	switch plan.action {
+	case .None:
+		return 200, `{"ok":true,"action":"none"}`
+	case .Select:
+		if !remote_press(entry, .Enter) {return 400, `{"ok":false,"error":"the pane is not accepting input"}`}
+		return 200, `{"ok":true,"action":"select"}`
+	case .Move:
+		key: input.Key = plan.steps < 0 ? .Arrow_Up : .Arrow_Down
+		if !remote_press(entry, key) {return 400, `{"ok":false,"error":"the pane is not accepting input"}`}
+		app.remote_keys = {
+			pane      = pane_id,
+			key       = key,
+			remaining = abs(plan.steps) - 1,
+			next      = time.tick_add(host.clock_now(&app.clock), REMOTE_KEY_SPACING),
+		}
+		return 200, `{"ok":true,"action":"move"}`
+	}
+	return 200, `{"ok":true,"action":"none"}`
+}
+
+// The snapshot's rows as remote.tap_plan reads them: each cell's text, the visible cursor's row, and
+// the rows whose text is mostly inverse or on a background colour.
+@(private, require_results)
+remote_tap_rows :: proc(s: ^term.Snapshot) -> []remote.Tap_Row {
+	cols := int(s.columns)
+	cursor_row := -1
+	if position, shown := s.cursor.position.?; shown && s.cursor.visible {cursor_row = position[1]}
+	rows := make([]remote.Tap_Row, int(s.rows), context.temp_allocator)
+	for &row, y in rows {
+		cells := make([]string, cols, context.temp_allocator)
+		filled, marked := 0, 0
+		for c, x in s.cells[y * cols:(y + 1) * cols] {
+			cells[x] = c.text
+			if c.text == "" || c.text == " " {continue}
+			filled += 1
+			if c.style.inverse || c.background != nil {marked += 1}
+		}
+		row = {cells = cells, cursor = y == cursor_row, highlight = filled >= 2 && marked * 5 >= filled * 3}
+	}
+	return rows
+}
+
+// Presses and releases `key` in the pane, as pane_send presses Enter.
+@(private, require_results)
+remote_press :: proc(entry: ^Session_Entry, key: input.Key) -> bool {
+	buffer: [32]u8
+	press, press_error := platform.synthesize_key(0, key, {}, true, buffer[:])
+	if press_error != .None || !term.send_key(entry.session, press) {return false}
+	// Only win32-input-mode programs see the release; VT encodings send nothing for it.
+	release, release_error := platform.synthesize_key(0, key, {}, false, buffer[:])
+	if release_error == .None {_ = term.send_key(entry.session, release)}
+	return true
+}
+
+// Sends the next arrow of a tap's selection move once its gap has passed.
+@(private)
+remote_keys_step :: proc(app: ^App) {
+	run := &app.remote_keys
+	if run.remaining <= 0 {return}
+	now := host.clock_now(&app.clock)
+	if time.tick_diff(run.next, now) < 0 {return}
+	entry := session_find(app, run.pane)
+	if entry == nil || entry.status != .Running || !remote_press(entry, run.key) {
+		run^ = {}
+		return
+	}
+	run.remaining -= 1
+	run.next = time.tick_add(now, REMOTE_KEY_SPACING)
 }
 
 @(private, require_results)

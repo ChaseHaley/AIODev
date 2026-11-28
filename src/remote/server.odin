@@ -1,6 +1,7 @@
 package remote
 
 import "base:runtime"
+import "core:encoding/json"
 import "core:log"
 import "core:net"
 import "core:strings"
@@ -62,6 +63,9 @@ Server :: struct {
 	listener:      net.TCP_Socket,
 	accept_thread: ^thread.Thread,
 	stopping:      bool,
+	// Folder phone uploads are saved to; empty refuses uploads. Set once at creation.
+	upload_dir:    string,
+	upload_seq:    u64,
 	// Guarded by token_mutex so rotation applies immediately without restarting sockets.
 	token_mutex:   sync.Mutex,
 	token:         string,
@@ -93,11 +97,13 @@ ASSET_ICON_SVG := #load("../../assets/aiodev.svg")
 @(private, rodata)
 ASSET_ICON_PNG := #load("../../assets/aiodev-notification.png")
 
+// Serves on 127.0.0.1:`port`, saving uploaded images to `upload_dir` (none when empty).
 @(require_results)
 server_create :: proc(
 	port: int,
 	token: string,
 	wake: host.Waker,
+	upload_dir := "",
 	allocator := context.allocator,
 ) -> (
 	^Server,
@@ -120,10 +126,12 @@ server_create :: proc(
 	s.port = port
 	s.listener = listener
 	s.token = strings.clone(token, allocator)
+	s.upload_dir = strings.clone(upload_dir, allocator)
 	t := thread.create(accept_loop)
 	if t == nil {
 		net.close(listener)
 		delete(s.token, allocator)
+		delete(s.upload_dir, allocator)
 		free(s, allocator)
 		return nil, .Thread_Failed
 	}
@@ -176,6 +184,7 @@ server_destroy :: proc(s: ^Server) {
 	}
 	sync.mutex_unlock(&s.active_mutex)
 	delete(s.token, s.allocator)
+	delete(s.upload_dir, s.allocator)
 	free(s, s.allocator)
 }
 
@@ -372,9 +381,21 @@ client_thread :: proc(t: ^thread.Thread) {
 			r, off, cl, ok := http_parse_head(buf[:], heap)
 			if ok {
 				req, body_offset, content_length, parsed = r, off, cl, true
-				if content_length > MAX_BODY_BYTES {
+				if content_length > http_body_limit(req.method, req.path) {
 					send_error(sock, 413, "body too large")
 					return
+				}
+				// Reading a large upload waits until the request shows it may send one.
+				if content_length > MAX_BODY_BYTES {
+					if !http_origin_allowed(&req) {
+						send_error(sock, 403, "origin not allowed")
+						return
+					}
+					if !server_token_check(s, http_auth_token(&req)) {
+						send_json_error(sock, 401, "unauthorized")
+						return
+					}
+					reserve(&buf, body_offset + content_length)
 				}
 			} else if strings.contains(string(buf[:]), "\r\n\r\n") {
 				send_error(sock, 400, "malformed request")
@@ -449,6 +470,11 @@ handle_http_request :: proc(s: ^Server, sock: net.TCP_Socket, req: ^Http_Request
 
 	if req.path == "/ws" && http_is_websocket_upgrade(req) {
 		handle_websocket(s, sock, req)
+		return
+	}
+
+	if req.method == "POST" && req.path == UPLOAD_PATH {
+		handle_upload(s, sock, req)
 		return
 	}
 
@@ -533,6 +559,47 @@ handle_pair :: proc(s: ^Server, sock: net.TCP_Socket, req: ^Http_Request) {
 			content_type = "application/json",
 			body = transmute([]u8)string(`{"ok":true}`),
 			extra_header = cookie,
+		},
+		context.temp_allocator,
+	)
+	_, _ = net.send_tcp(sock, resp)
+}
+
+// Saves an uploaded image on this worker thread, off the main loop, and replies with its path.
+@(private)
+handle_upload :: proc(s: ^Server, sock: net.TCP_Socket, req: ^Http_Request) {
+	if s.upload_dir == "" {
+		send_json_error(sock, 503, "uploads are unavailable")
+		return
+	}
+	seq := sync.atomic_add(&s.upload_seq, 1) + 1
+	body := transmute([]u8)req.body
+	path, err := upload_save(s.upload_dir, body, seq, time.now(), context.temp_allocator)
+	switch err {
+	case .None:
+	case .Not_Image:
+		send_json_error(sock, 415, "only PNG, JPEG, GIF and WebP images can be attached")
+		return
+	case .Write_Failed:
+		log.errorf("remote: saving an upload in %s failed", s.upload_dir)
+		send_json_error(sock, 500, "could not save the image")
+		return
+	}
+	Upload_Reply :: struct {
+		ok:   bool   `json:"ok"`,
+		path: string `json:"path"`,
+	}
+	reply, marshal_err := json.marshal(Upload_Reply{ok = true, path = path}, {}, context.temp_allocator)
+	if marshal_err != nil {
+		send_json_error(sock, 500, "could not save the image")
+		return
+	}
+	resp := http_format_response(
+		{
+			status = 200,
+			content_type = "application/json",
+			body = reply,
+			extra_header = "Cache-Control: no-store\r\n",
 		},
 		context.temp_allocator,
 	)
