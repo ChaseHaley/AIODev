@@ -78,7 +78,7 @@ float_is_root :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return floating
 }
 
-// The first pane under `id` that a stack shows, for focus and capsule restoration.
+// The first pane under `id` that its places show, for focus and capsule restoration.
 @(private)
 pane_first :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -87,6 +87,7 @@ pane_first :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	case Pane:
 		if !node.hidden {return id}
 	case Split:
+		if node.hidden {return INVALID_NODE}
 		if pane := pane_first(l, node.first); pane != INVALID_NODE {return pane}
 		return pane_first(l, node.second)
 	}
@@ -117,12 +118,11 @@ float_order :: proc(l: ^Layout, id: Node_Id) -> u64 {
 	return root == INVALID_NODE ? max(u64) : pane_order_first(l, root)
 }
 
-// Whether the node is a pane the tiling shows: in no linked or floating slot, in front of its stack.
+// Whether the node is a pane the tiling shows: in no linked or floating slot, in its place's shown tab.
 @(private)
 pane_tiled :: proc(l: ^Layout, node: Node_Id) -> bool {
 	if int(node) >= len(l.nodes) {return false}
-	pane, is_pane := l.nodes[node].(Pane)
-	if !is_pane || pane.hidden {return false}
+	if _, is_pane := l.nodes[node].(Pane); !is_pane || pane_hidden(l, node) {return false}
 	return float_root(l, node) == INVALID_NODE && link_root(l, node) == INVALID_NODE
 }
 
@@ -135,8 +135,8 @@ pane_settle :: proc(pane: ^Pane) {
 @(private)
 focus_valid :: proc(l: ^Layout, node: Node_Id) -> bool {
 	if int(node) >= len(l.nodes) {return false}
-	pane, is_pane := l.nodes[node].(Pane)
-	if !is_pane || pane.hidden || link_root(l, node) != INVALID_NODE {return false}
+	if _, is_pane := l.nodes[node].(Pane); !is_pane || pane_hidden(l, node) {return false}
+	if link_root(l, node) != INVALID_NODE {return false}
 	root := float_root(l, node)
 	if root == INVALID_NODE {return true}
 	floating, _ := node_float(l, root)
@@ -262,12 +262,13 @@ float_minimize :: proc(l: ^Layout, node: Node_Id, minimized: bool) -> bool {
 
 // Moves focus to a pane, remembering the tiled pane a floating group was opened over. A floating group
 // comes to the top and out of its capsule; the result reports the presentation change. A fill showing a
-// floating pane alone hides every other pane, so it shows whichever pane focus moves to. A hidden pane comes
-// to the front of its stack first.
+// floating pane alone hides every other pane, so it shows whichever pane focus moves to. A pane in a hidden
+// tab brings its tab to the front of its place first, and every tab remembers the pane focused in it.
 focus_set :: proc(l: ^Layout, node: Node_Id) -> (floats_changed: bool) {
 	if int(node) >= len(l.nodes) {return false}
 	if _, pane := l.nodes[node].(Pane); !pane {return false}
 	stack_show(l, node)
+	tab_remember(l, node)
 	following := fill_floating(l) != INVALID_NODE
 	if pane_tiled(l, node) {
 		l.tiled_focus = node
@@ -302,7 +303,9 @@ float_shown :: proc(l: ^Layout, root: Node_Id) -> Node_Id {
 	if float_root(l, l.focus) == root {return l.focus}
 	floating, _ := node_float(l, root)
 	if float_root(l, floating.focus) == root {
-		if pane, is_pane := l.nodes[floating.focus].(Pane); is_pane && !pane.hidden {return floating.focus}
+		if _, is_pane := l.nodes[floating.focus].(Pane); is_pane && !pane_hidden(l, floating.focus) {
+			return floating.focus
+		}
 	}
 	return pane_first(l, root)
 }
@@ -330,7 +333,16 @@ float_next :: proc(
 }
 
 @(private)
-float_place :: proc(l: ^Layout, id: Node_Id, area: Rect, gap: f32, group: u64, out: ^[dynamic]Pane_Rect) {
+float_place :: proc(
+	l: ^Layout,
+	id: Node_Id,
+	area: Rect,
+	gap: f32,
+	frame: Stack_Frame,
+	group: u64,
+	out: ^[dynamic]Pane_Rect,
+	stacks: ^[dynamic]Stack_Rect,
+) {
 	switch node in l.nodes[id] {
 	case Vacant:
 	case Pane:
@@ -338,14 +350,18 @@ float_place :: proc(l: ^Layout, id: Node_Id, area: Rect, gap: f32, group: u64, o
 			append(out, Pane_Rect{id, node.content, area, node.order, true, group})
 		}
 	case Split:
+		if node.hidden {return}
 		if node.stacked {
-			float_place(l, node.first, area, gap, group, out)
-			float_place(l, node.second, area, gap, group, out)
+			strip, plate, inside := stack_area(area, frame)
+			if stacks != nil {append(stacks, Stack_Rect{id, strip, plate, true, group})}
+			if tab := stack_first_shown(l, id); tab != INVALID_NODE {
+				float_place(l, tab, inside, gap, frame, group, out, stacks)
+			}
 			return
 		}
 		p := partition(area, node.axis, node.ratio, gap)
-		float_place(l, node.first, p.first, gap, group, out)
-		float_place(l, node.second, p.second, gap, group, out)
+		float_place(l, node.first, p.first, gap, frame, group, out, stacks)
+		float_place(l, node.second, p.second, gap, frame, group, out, stacks)
 	}
 }
 
@@ -357,8 +373,16 @@ float_content_rect :: proc(frame: Rect, header: f32) -> Rect {
 }
 
 // Appends every shown floating group, bottom first, and every pane inside it, or only the pane a zoomed
-// group shows. A fill showing a floating pane alone hides them all.
-floats_place :: proc(l: ^Layout, area: Rect, gap, header: f32, out: ^[dynamic]Pane_Rect) {
+// group shows, each stack's shown tab framed by `frame`, adding where those stacks draw to `stacks` when
+// given. A fill showing a floating pane alone hides them all.
+floats_place :: proc(
+	l: ^Layout,
+	area: Rect,
+	gap, header: f32,
+	out: ^[dynamic]Pane_Rect,
+	frame: Stack_Frame = {},
+	stacks: ^[dynamic]Stack_Rect = nil,
+) {
 	if fill_floating(l) != INVALID_NODE {return}
 	stack: u64
 	index := -1
@@ -368,7 +392,7 @@ floats_place :: proc(l: ^Layout, area: Rect, gap, header: f32, out: ^[dynamic]Pa
 		rect, _ := float_rect(l, root, area)
 		floating, _ := node_float(l, root)
 		shown := floating.zoomed ? float_shown(l, root) : root
-		float_place(l, shown, float_content_rect(rect, header), gap, floating.id, out)
+		float_place(l, shown, float_content_rect(rect, header), gap, frame, floating.id, out, stacks)
 		stack, index = next_stack, int(root)
 	}
 }
@@ -380,28 +404,48 @@ float_group_place :: proc(
 	area: Rect,
 	gap, header: f32,
 	out: ^[dynamic]Pane_Rect,
+	frame: Stack_Frame = {},
 ) {
 	root := float_root(l, node)
 	rect, found := float_rect(l, root, area)
 	if !found {return}
 	floating, _ := node_float(l, root)
-	float_place(l, root, float_content_rect(rect, header), gap, floating.id, out)
+	float_place(l, root, float_content_rect(rect, header), gap, frame, floating.id, out, nil)
 }
 
 @(private)
-float_place_dividers :: proc(l: ^Layout, id: Node_Id, area: Rect, gap: f32, out: ^[dynamic]Divider) {
+float_place_dividers :: proc(
+	l: ^Layout,
+	id: Node_Id,
+	area: Rect,
+	gap: f32,
+	frame: Stack_Frame,
+	out: ^[dynamic]Divider,
+) {
 	if split, ok := l.nodes[id].(Split); ok {
-		// A stack shows one pane at a time, with no divider between its panes.
-		if split.stacked {return}
+		if split.hidden {return}
+		if split.stacked {
+			_, _, inside := stack_area(area, frame)
+			if tab := stack_first_shown(l, id); tab != INVALID_NODE {
+				float_place_dividers(l, tab, inside, gap, frame, out)
+			}
+			return
+		}
 		p := partition(area, split.axis, split.ratio, gap)
 		append(out, Divider{id, split.axis, area, p.bar})
-		float_place_dividers(l, split.first, p.first, gap, out)
-		float_place_dividers(l, split.second, p.second, gap, out)
+		float_place_dividers(l, split.first, p.first, gap, frame, out)
+		float_place_dividers(l, split.second, p.second, gap, frame, out)
 	}
 }
 
 // Appends dividers inside every shown floating group that is not zoomed, bottom groups first.
-floats_dividers :: proc(l: ^Layout, area: Rect, gap, header: f32, out: ^[dynamic]Divider) {
+floats_dividers :: proc(
+	l: ^Layout,
+	area: Rect,
+	gap, header: f32,
+	out: ^[dynamic]Divider,
+	frame: Stack_Frame = {},
+) {
 	if fill_floating(l) != INVALID_NODE {return}
 	stack: u64
 	index := -1
@@ -410,7 +454,7 @@ floats_dividers :: proc(l: ^Layout, area: Rect, gap, header: f32, out: ^[dynamic
 		if root == INVALID_NODE {return}
 		rect, _ := float_rect(l, root, area)
 		if floating, _ := node_float(l, root); !floating.zoomed {
-			float_place_dividers(l, root, float_content_rect(rect, header), gap, out)
+			float_place_dividers(l, root, float_content_rect(rect, header), gap, frame, out)
 		}
 		stack, index = next_stack, int(root)
 	}

@@ -21,7 +21,7 @@ clone :: proc(l: ^Layout, allocator := context.allocator) -> (Layout, runtime.Al
 // One node of a tree flattened root first: a split comes before its first subtree, which comes before its
 // second, and names both by index, so the first pane under any node is the first pane at or after it.
 // `linked` and `floating` mark the root of a linked slot or a floating group. A `stacked` split is part of a
-// stack, whose `hidden` panes wait behind the one it shows.
+// stack, whose `hidden` tabs wait behind the one it shows; a tab is a pane or a split.
 Flat_Node :: struct {
 	split:         bool,
 	axis:          Axis,
@@ -69,6 +69,7 @@ flatten_node :: proc(l: ^Layout, id: Node_Id, out: ^[dynamic]Flat_Node, focus: ^
 			floating = node.floating,
 			float    = node.float,
 			stacked  = node.stacked,
+			hidden   = node.hidden,
 		}
 		append(out, flat)
 		first := flatten_node(l, node.first, out, focus)
@@ -81,10 +82,10 @@ flatten_node :: proc(l: ^Layout, id: Node_Id, out: ^[dynamic]Flat_Node, focus: ^
 
 // Rebuilds `l` from flat nodes; node i of the tree is flat node i, so the caller can find each pane again.
 // Every node must be reached exactly once from the root at 0, so cycles, shared children and orphans fail,
-// as do unknown content kinds and axes, NaN ratios and stacks holding anything but panes. Ratios and floating
-// bounds are brought into range, focus order follows the flat order, and focus starts on `focus` or else the
-// first pane; the tree comes back in the split view. A linked or floating group holds no other group, a slot
-// holds only `linkable` content, only a stack's root carries a mark, each stack shows one pane, the focused
+// as do unknown content kinds and axes, NaN ratios and a stack inside a tab. Ratios and floating bounds are
+// brought into range, focus order follows the flat order, and focus starts on `focus` or else the first
+// pane; the tree comes back in the split view. A linked or floating group holds no other group, a slot
+// holds only `linkable` content, nothing in a stack carries a mark, each stack shows one tab, the focused
 // one when it holds focus, and a tree left with no shown pane takes its detached panes back. A failure frees
 // the nodes it allocated.
 @(require_results)
@@ -102,7 +103,7 @@ unflatten :: proc(
 	nodes, nodes_error := make([dynamic]Node, count, allocator)
 	if nodes_error != nil {return false}
 	l^ = {nodes = nodes}
-	if !unflatten_node(l, flat, 0, visited, linkable, false, false, false) {
+	if !unflatten_node(l, flat, 0, visited, linkable, false, false, false, false) {
 		destroy(l)
 		return false
 	}
@@ -127,7 +128,7 @@ unflatten_node :: proc(
 	index: int,
 	visited: []bool,
 	linkable: bit_set[Content_Kind],
-	in_slot, in_float, in_stack: bool,
+	in_slot, in_float, in_stack, in_tab: bool,
 ) -> bool {
 	if index < 0 || index >= len(flat) || visited[index] {return false}
 	visited[index] = true
@@ -150,16 +151,15 @@ unflatten_node :: proc(
 		return true
 	}
 	if node.axis != .Horizontal && node.axis != .Vertical {return false}
-	if math.is_nan(node.ratio) {return false}
+	if math.is_nan(node.ratio) || (node.stacked && in_tab) {return false}
 	// A linked or floating slot holds no nested slots; only linkable content can have a linked window.
 	floating := node.floating && !nested && !node.linked
 	linked := node.linked && !nested && !floating
 	nested_slot, nested_float := in_slot || linked, in_float || floating
-	if !unflatten_node(l, flat, node.first, visited, linkable, nested_slot, nested_float, node.stacked) ||
-	   !unflatten_node(l, flat, node.second, visited, linkable, nested_slot, nested_float, node.stacked) {
-		return false
-	}
-	if node.stacked && (!stack_member(l, Node_Id(node.first)) || !stack_member(l, Node_Id(node.second))) {
+	// Under a stack, every node that is not stacked lies in a tab, and so does all below it.
+	stack, tab := in_stack || node.stacked, in_tab || (in_stack && !node.stacked)
+	if !unflatten_node(l, flat, node.first, visited, linkable, nested_slot, nested_float, stack, tab) ||
+	   !unflatten_node(l, flat, node.second, visited, linkable, nested_slot, nested_float, stack, tab) {
 		return false
 	}
 	if linked {
@@ -174,21 +174,9 @@ unflatten_node :: proc(
 		floating = floating,
 		float    = floating ? float_import(node.float) : {},
 		stacked  = node.stacked,
+		hidden   = node.hidden && !node.stacked,
 	}
 	return true
-}
-
-// Whether `id` may sit inside a stack: a pane, or a stacked split.
-@(private)
-stack_member :: proc(l: ^Layout, id: Node_Id) -> bool {
-	switch node in l.nodes[id] {
-	case Vacant:
-	case Pane:
-		return true
-	case Split:
-		return node.stacked
-	}
-	return false
 }
 
 @(private)

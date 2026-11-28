@@ -61,7 +61,7 @@ find_content :: proc(l: ^Layout, content: Content) -> Node_Id {
 	return INVALID_NODE
 }
 
-// Whether two subtrees are arranged identically, ratios and the pane each stack shows included.
+// Whether two subtrees are arranged identically, ratios and the tab each stack shows included.
 same_arrangement :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool {
 	switch x in a.nodes[a_id] {
 	case Vacant:
@@ -76,6 +76,7 @@ same_arrangement :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -
 			x.axis == y.axis &&
 			x.ratio == y.ratio &&
 			x.stacked == y.stacked &&
+			x.hidden == y.hidden &&
 			same_arrangement(a, x.first, b, y.first) &&
 			same_arrangement(a, x.second, b, y.second) \
 		)
@@ -100,7 +101,7 @@ same_panes :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool
 
 // Copies a subtree into nodes already reserved, without its link mark. With `adopt_order`, a pane `dest`
 // already holds keeps its place in `dest`'s focus order and a new one goes last; otherwise each takes
-// `source`'s order. Stacks keep the pane they show.
+// `source`'s order. Stacks keep the tab they show, and tabs the pane they focus.
 @(private)
 node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node_Id {
 	switch node in source.nodes[id] {
@@ -125,6 +126,11 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 		branch.linked, branch.floating, branch.float = false, false, {}
 		branch.first = node_copy(dest, source, node.first, adopt_order)
 		branch.second = node_copy(dest, source, node.second, adopt_order)
+		if remembered := adopt_order ? pane_ordered(source, id, node.tab_focus) : INVALID_NODE;
+		   remembered != INVALID_NODE {
+			copied := find_content(dest, source.nodes[remembered].(Pane).content)
+			branch.tab_focus = dest.nodes[copied].(Pane).order
+		}
 		return allocate_node(dest, branch)
 	}
 	return INVALID_NODE
@@ -231,7 +237,7 @@ slot_take_pane :: proc(
 		if !root && link_root(l, target) != slot {return INVALID_NODE, false}
 	}
 	// A shown pane leaving its tab must leave a pane the tab can still show.
-	if current == INVALID_NODE && shown_count(l, l.root) <= 1 && stack_successor(l, node) == INVALID_NODE {
+	if current == INVALID_NODE && shown_count(l, l.root) <= 1 && stack_count(l, node) <= 1 {
 		return INVALID_NODE, false
 	}
 	if reserve(&l.nodes, len(l.nodes) + 2) != nil {return INVALID_NODE, false}
@@ -263,7 +269,7 @@ transfer_pane_to_slot :: proc(
 	// A tab must keep a pane it can show when it still holds linked panes.
 	if link_root(source, node) == INVALID_NODE &&
 	   shown_count(source, source.root) <= 1 &&
-	   stack_successor(source, node) == INVALID_NODE &&
+	   stack_count(source, node) <= 1 &&
 	   pane_count(source) > 1 {return INVALID_NODE, false}
 	// Content is a reference owned elsewhere, so it may appear once in a tree.
 	if find_content(destination, pane.content) != INVALID_NODE {return INVALID_NODE, false}

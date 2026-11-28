@@ -21,15 +21,14 @@ Step_Neighbour :: struct {
 }
 
 // The pane's own split runs across the move, so the pane turns to sit beside `target`, its neighbour across
-// that split, on the move's side, sharing the place that neighbour held. A pane leaving its stack sits beside
-// the stack, whose next pane is `target`.
+// that split, on the move's side, sharing the place that neighbour held.
 Step_Beside :: struct {
 	target: Node_Id,
 }
 
 // The pane docks along the move's edge of `region`, a split holding it: one running across the move around a
 // row the pane already ends, or at the edge of the whole tiling or float, its top split, so the pane takes
-// that half.
+// that half. A pane that is a whole tab docks so beside its place, which it leaves.
 Step_Region :: struct {
 	region: Node_Id,
 }
@@ -40,11 +39,12 @@ Step_Region :: struct {
 // Past every split the pane is at the edge, and docks as that half unless it already is it. So in a row of
 // A and B a quarter each and C a half, A moving right passes B, enters C's half beside C, passes C, and
 // then becomes the right half; and in a column of three the bottom pane moving right first turns beside
-// its neighbour above. A pane sharing its stack first leaves it, beside the stack on the move's side.
+// its neighbour above. A pane that is a whole tab of its place first leaves it, beside the place on the
+// move's side; a pane in a tab with others moves among them, and on out of the place.
 @(require_results)
 step_plan :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> Step {
 	if int(node) >= len(l.nodes) {return nil}
-	if successor := stack_successor(l, node); successor != INVALID_NODE {return Step_Beside{successor}}
+	if stack_tab(l, node) == node && stack_count(l, node) > 1 {return Step_Region{stack_root(l, node)}}
 	axis, before := direction_parts(direction)
 	top := INVALID_NODE
 	// No split that divides lies between the pane and x yet, so x stands for the pane alone.
@@ -102,11 +102,11 @@ opposite :: proc(direction: Direction) -> Direction {
 }
 
 // Whether the pane at `node` already runs along the whole `direction` edge of the panes it shares its
-// tiling or floating group with, so docking it to that edge would change nothing on screen. A pane sharing
-// its stack would leave it.
+// tiling or floating group with, so docking it to that edge would change nothing on screen. A pane that is
+// a whole tab of its place would leave it.
 @(require_results)
 spans_edge :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> bool {
-	if int(node) >= len(l.nodes) || stack_successor(l, node) != INVALID_NODE {return false}
+	if int(node) >= len(l.nodes) || (stack_tab(l, node) == node && stack_count(l, node) > 1) {return false}
 	axis, before := direction_parts(direction)
 	for x := node; !float_is_root(l, x) && !node_linked(l, x); {
 		parent := parent_of(l, x)

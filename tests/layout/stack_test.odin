@@ -8,28 +8,37 @@ import "aio:layout"
 AREA :: layout.Rect{0, 0, 404, 204}
 
 @(private = "file")
+STRIP :: 24
+
+@(private = "file")
+FRAME :: layout.Stack_Frame{strip = STRIP}
+
+@(private = "file")
 placed :: proc(l: ^layout.Layout) -> [dynamic]layout.Pane_Rect {
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.compute(l, AREA, 4, &rects)
+	layout.compute(l, AREA, 4, &rects, FRAME)
 	return rects
 }
 
 @(private = "file")
-content_of :: proc(l: ^layout.Layout, node: layout.Node_Id) -> layout.Content {
-	return l.nodes[node].(layout.Pane).content
+stacks_of :: proc(l: ^layout.Layout) -> [dynamic]layout.Stack_Rect {
+	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
+	stacks := make([dynamic]layout.Stack_Rect, context.temp_allocator)
+	layout.compute(l, AREA, 4, &rects, FRAME, &stacks)
+	return stacks
 }
 
-// The contents of the stack holding `node`, in tab order.
+// What each tab of the place holding `node` focuses, in tab order.
 @(private = "file")
 tabs :: proc(l: ^layout.Layout, node: layout.Node_Id) -> [dynamic]layout.Content {
 	nodes: [16]layout.Node_Id
-	count := layout.stack_panes(l, node, nodes[:])
+	count := layout.stack_tabs(l, node, nodes[:])
 	out := make([dynamic]layout.Content, context.temp_allocator)
-	for n in nodes[:count] {append(&out, content_of(l, n))}
+	for tab in nodes[:count] {append(&out, l.nodes[layout.tab_pane(l, tab)].(layout.Pane).content)}
 	return out
 }
 
-// A tree of A | B with C added to B's stack.
+// A tree of A | B with C added to B's place as a second tab.
 @(private = "file")
 tree_with_stack :: proc(t: ^testing.T, l: ^layout.Layout) -> (a, b, c: layout.Node_Id) {
 	testing.expect_value(t, layout.init(l, terminal(1)), nil)
@@ -42,33 +51,52 @@ tree_with_stack :: proc(t: ^testing.T, l: ^layout.Layout) -> (a, b, c: layout.No
 	return
 }
 
+// tree_with_stack with D split below C, so C's tab holds C over D.
+@(private = "file")
+tree_with_split_tab :: proc(t: ^testing.T, l: ^layout.Layout) -> (a, b, c, d: layout.Node_Id) {
+	a, b, c = tree_with_stack(t, l)
+	err: runtime.Allocator_Error
+	d, err = layout.split_direction(l, c, .Down, 0.5, terminal(4))
+	testing.expect_value(t, err, nil)
+	return
+}
+
 @(test)
-a_stack_shows_its_newest_pane_in_one_place :: proc(t: ^testing.T) {
+a_stack_shows_its_newest_tab_below_its_strip :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, b, c := tree_with_stack(t, &l)
 	rects := placed(&l)
 	testing.expect_value(t, len(rects), 2)
 	testing.expect_value(t, rects[1].content, terminal(3))
-	testing.expect_value(t, rects[1].rect, layout.Rect{204, 0, 200, 204})
+	testing.expect_value(t, rects[1].rect, layout.Rect{204, STRIP, 200, 204 - STRIP})
+	stacks := stacks_of(&l)
+	testing.expect_value(t, len(stacks), 1)
+	testing.expect_value(t, stacks[0].root, layout.stack_root(&l, b))
+	testing.expect_value(t, stacks[0].strip, layout.Rect{204, 0, 200, STRIP})
+	testing.expect_value(t, stacks[0].plate, layout.Rect{204, STRIP, 200, 204 - STRIP})
+	// A plate inset keeps the tab's panes inside the plate's edges.
+	inset := make([dynamic]layout.Pane_Rect, context.temp_allocator)
+	layout.compute(&l, AREA, 4, &inset, {strip = STRIP, inset = 4})
+	testing.expect_value(t, inset[1].rect, layout.Rect{208, STRIP + 4, 192, 204 - STRIP - 8})
 	testing.expect(t, layout.pane_hidden(&l, b))
 	testing.expect(t, !layout.pane_hidden(&l, c))
-	testing.expect_value(t, layout.stack_shown(&l, b), c)
+	testing.expect_value(t, layout.stack_shown_tab(&l, b), c)
 	order := tabs(&l, b)
 	testing.expect_value(t, len(order), 2)
 	testing.expect_value(t, order[0], terminal(2))
 	testing.expect_value(t, order[1], terminal(3))
 	dividers := make([dynamic]layout.Divider, context.temp_allocator)
-	layout.dividers(&l, AREA, 4, &dividers)
+	layout.dividers(&l, AREA, 4, &dividers, FRAME)
 	testing.expect_value(t, len(dividers), 1)
-	g := layout.Geometry{tiled = AREA, gap = 4}
+	g := layout.Geometry{tiled = AREA, gap = 4, stack = FRAME}
 	hidden_rect, found := layout.pane_rect(&l, g, b)
 	testing.expect(t, found)
-	testing.expect_value(t, hidden_rect, layout.Rect{204, 0, 200, 204})
+	testing.expect_value(t, hidden_rect, layout.Rect{204, STRIP, 200, 204 - STRIP})
 }
 
 @(test)
-closing_the_shown_pane_shows_its_right_neighbour :: proc(t: ^testing.T) {
+closing_the_shown_tab_shows_its_right_neighbour :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, b, c := tree_with_stack(t, &l)
@@ -77,30 +105,31 @@ closing_the_shown_pane_shows_its_right_neighbour :: proc(t: ^testing.T) {
 	// Tabs read 2, 4, 3 with 4 shown and focused.
 	_ = layout.focus_set(&l, d)
 	testing.expect(t, layout.remove(&l, d))
-	testing.expect_value(t, layout.stack_shown(&l, b), c)
+	testing.expect_value(t, layout.stack_shown_tab(&l, b), c)
 	testing.expect_value(t, l.focus, c)
 	// The last tab closing shows the one before it.
 	testing.expect(t, layout.remove(&l, c))
-	testing.expect_value(t, layout.stack_shown(&l, b), b)
+	testing.expect_value(t, layout.stack_shown_tab(&l, b), b)
 	testing.expect_value(t, l.focus, b)
 	testing.expect_value(t, layout.stack_count(&l, b), 1)
 	testing.expect_value(t, len(placed(&l)), 2)
+	testing.expect_value(t, len(stacks_of(&l)), 0)
 }
 
 @(test)
-closing_a_hidden_pane_leaves_the_shown_one :: proc(t: ^testing.T) {
+closing_a_hidden_tab_leaves_the_shown_one :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	a, b, c := tree_with_stack(t, &l)
 	l.focus = a
 	testing.expect(t, layout.remove(&l, b))
-	testing.expect_value(t, layout.stack_shown(&l, c), c)
+	testing.expect_value(t, layout.stack_shown_tab(&l, c), c)
 	testing.expect_value(t, l.focus, a)
 	testing.expect(t, !layout.pane_hidden(&l, c))
 }
 
 @(test)
-focusing_a_hidden_pane_brings_it_to_the_front :: proc(t: ^testing.T) {
+focusing_a_hidden_pane_brings_its_tab_to_the_front :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, b, c := tree_with_stack(t, &l)
@@ -111,24 +140,52 @@ focusing_a_hidden_pane_brings_it_to_the_front :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_split_beside_a_stacked_pane_goes_beside_the_whole_stack :: proc(t: ^testing.T) {
+a_split_inside_a_tab_stays_in_that_tab_and_hides_with_it :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
-	_, b, c := tree_with_stack(t, &l)
-	below, err := layout.split_direction(&l, c, .Down, 0.5, terminal(4))
-	testing.expect_value(t, err, nil)
-	testing.expect_value(t, layout.stack_count(&l, c), 2)
-	testing.expect_value(t, layout.stack_count(&l, below), 1)
+	_, b, c, d := tree_with_split_tab(t, &l)
+	testing.expect_value(t, layout.stack_count(&l, d), 2)
+	testing.expect_value(t, layout.stack_tab(&l, d), layout.stack_tab(&l, c))
 	rects := placed(&l)
 	testing.expect_value(t, len(rects), 3)
-	testing.expect_value(t, rects[1].content, terminal(3))
-	testing.expect_value(t, rects[1].rect, layout.Rect{204, 0, 200, 100})
-	testing.expect_value(t, rects[2].rect, layout.Rect{204, 104, 200, 100})
-	testing.expect(t, layout.pane_hidden(&l, b))
+	testing.expect_value(t, rects[1].rect, layout.Rect{204, STRIP, 200, 88})
+	testing.expect_value(t, rects[2].rect, layout.Rect{204, STRIP + 92, 200, 88})
+	// Switching tabs swaps the whole arrangement and remembers the pane focused in it.
+	_ = layout.focus_set(&l, d)
+	testing.expect(t, layout.stack_show(&l, b))
+	testing.expect(t, layout.pane_hidden(&l, c))
+	testing.expect(t, layout.pane_hidden(&l, d))
+	testing.expect_value(t, l.focus, b)
+	rects = placed(&l)
+	testing.expect_value(t, len(rects), 2)
+	testing.expect_value(t, rects[1].content, terminal(2))
+	dividers := make([dynamic]layout.Divider, context.temp_allocator)
+	layout.dividers(&l, AREA, 4, &dividers, FRAME)
+	testing.expect_value(t, len(dividers), 1)
+	testing.expect(t, layout.stack_show(&l, c))
+	testing.expect_value(t, l.focus, d)
+	g := layout.Geometry{tiled = AREA, gap = 4, stack = FRAME}
+	_ = layout.stack_show(&l, b)
+	hidden_rect, _ := layout.pane_rect(&l, g, d)
+	testing.expect_value(t, hidden_rect, layout.Rect{204, STRIP + 92, 200, 88})
 }
 
 @(test)
-a_split_beside_a_stack_in_its_own_window_stays_in_that_window :: proc(t: ^testing.T) {
+closing_a_pane_of_a_hidden_tab_keeps_the_rest_hidden :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	_, b, c, d := tree_with_split_tab(t, &l)
+	_ = layout.stack_show(&l, b)
+	testing.expect(t, layout.remove(&l, d))
+	testing.expect(t, layout.pane_hidden(&l, c))
+	testing.expect_value(t, layout.stack_count(&l, b), 2)
+	rects := placed(&l)
+	testing.expect_value(t, len(rects), 2)
+	testing.expect_value(t, rects[1].content, terminal(2))
+}
+
+@(test)
+a_split_beside_a_tab_in_its_own_window_stays_in_that_window :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, b, c := tree_with_stack(t, &l)
@@ -141,7 +198,7 @@ a_split_beside_a_stack_in_its_own_window_stays_in_that_window :: proc(t: ^testin
 }
 
 @(test)
-joining_moves_a_pane_into_a_stack_at_its_place :: proc(t: ^testing.T) {
+joining_moves_a_pane_into_a_place_as_a_tab :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	a, b, _ := tree_with_stack(t, &l)
@@ -150,10 +207,10 @@ joining_moves_a_pane_into_a_stack_at_its_place :: proc(t: ^testing.T) {
 	order := tabs(&l, joined)
 	testing.expect_value(t, len(order), 3)
 	testing.expect_value(t, order[1], terminal(1))
-	testing.expect_value(t, layout.stack_shown(&l, joined), joined)
+	testing.expect_value(t, layout.stack_shown_tab(&l, joined), joined)
 	rects := placed(&l)
 	testing.expect_value(t, len(rects), 1)
-	testing.expect_value(t, rects[0].rect, AREA)
+	testing.expect_value(t, rects[0].rect, layout.Rect{0, STRIP, 404, 204 - STRIP})
 	testing.expect_value(t, rects[0].content, terminal(1))
 }
 
@@ -171,23 +228,74 @@ the_last_shown_pane_cannot_join_a_float :: proc(t: ^testing.T) {
 }
 
 @(test)
-moving_a_pane_along_its_stack_keeps_it_shown :: proc(t: ^testing.T) {
+moving_a_tab_along_its_place_keeps_it_shown :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, b, c := tree_with_stack(t, &l)
-	moved, ok := layout.stack_move(&l, c, -1)
-	testing.expect(t, ok)
-	order := tabs(&l, moved)
+	testing.expect(t, layout.stack_move(&l, c, -1))
+	order := tabs(&l, c)
 	testing.expect_value(t, order[0], terminal(3))
 	testing.expect_value(t, order[1], terminal(2))
-	testing.expect_value(t, layout.stack_shown(&l, moved), moved)
-	_, past := layout.stack_move(&l, moved, -1)
-	testing.expect(t, !past)
+	testing.expect_value(t, layout.stack_shown_tab(&l, c), c)
+	testing.expect(t, !layout.stack_move(&l, c, -1))
 	testing.expect_value(t, layout.stack_index(&l, b), 1)
 }
 
 @(test)
-a_pane_leaving_its_stack_goes_beside_it :: proc(t: ^testing.T) {
+a_tab_of_several_panes_moves_whole :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	_, b, c, d := tree_with_split_tab(t, &l)
+	tab := layout.stack_tab(&l, c)
+	testing.expect(t, layout.tab_move(&l, tab, b, 0))
+	testing.expect_value(t, layout.stack_tab(&l, d), tab)
+	order := tabs(&l, b)
+	testing.expect_value(t, order[0], terminal(3))
+	testing.expect_value(t, order[1], terminal(2))
+	testing.expect_value(t, len(placed(&l)), 3)
+}
+
+@(test)
+a_whole_place_joins_another_with_all_its_tabs :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	a, _, c := tree_with_stack(t, &l)
+	e, err := layout.stack_insert(&l, a, 1, terminal(5))
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, l.focus, e)
+	testing.expect(t, layout.tab_move(&l, layout.stack_root(&l, a), c, 2))
+	order := tabs(&l, c)
+	testing.expect_value(t, len(order), 4)
+	testing.expect_value(t, order[2], terminal(1))
+	testing.expect_value(t, order[3], terminal(5))
+	testing.expect_value(t, l.focus, e)
+	rects := placed(&l)
+	testing.expect_value(t, len(rects), 1)
+	testing.expect_value(t, rects[0].content, terminal(5))
+	testing.expect_value(t, len(stacks_of(&l)), 1)
+}
+
+@(test)
+a_tab_moves_out_beside_a_pane_and_a_place_stays_out_of_tabs :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	a, b, c, _ := tree_with_split_tab(t, &l)
+	testing.expect(t, layout.subtree_move(&l, layout.stack_tab(&l, c), a, .Left))
+	testing.expect_value(t, layout.stack_count(&l, c), 1)
+	testing.expect_value(t, layout.stack_count(&l, b), 1)
+	testing.expect(t, !layout.pane_hidden(&l, b))
+	testing.expect(t, !layout.pane_hidden(&l, c))
+	testing.expect_value(t, len(placed(&l)), 4)
+	// A place beside a pane of a tab would put a stack inside that tab.
+	e, err := layout.stack_insert(&l, a, 1, terminal(5))
+	testing.expect_value(t, err, nil)
+	_, err = layout.stack_insert(&l, b, 1, terminal(6))
+	testing.expect_value(t, err, nil)
+	testing.expect(t, !layout.subtree_move(&l, layout.stack_root(&l, b), e, .Right))
+}
+
+@(test)
+a_pane_leaving_its_place_goes_beside_the_whole_place :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, b, c := tree_with_stack(t, &l)
@@ -204,40 +312,47 @@ a_pane_leaving_its_stack_goes_beside_it :: proc(t: ^testing.T) {
 }
 
 @(test)
-keyboard_moves_take_a_pane_out_of_its_stack_first :: proc(t: ^testing.T) {
-	l: layout.Layout
-	defer layout.destroy(&l)
-	_, b, c := tree_with_stack(t, &l)
-	step, is_beside := layout.step_plan(&l, c, .Right).(layout.Step_Beside)
-	testing.expect(t, is_beside)
-	testing.expect_value(t, step.target, b)
-	testing.expect(t, !layout.spans_edge(&l, c, .Right))
-}
-
-@(test)
-stacked_panes_float_and_link_only_after_leaving :: proc(t: ^testing.T) {
+keyboard_moves_take_a_whole_tab_out_and_move_within_a_shared_tab :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, _, c := tree_with_stack(t, &l)
-	testing.expect(t, !layout.set_floating(&l, c, true, {0.1, 0.1, 0.5, 0.5}))
-	testing.expect(t, !layout.set_linked(&l, c, true))
+	step, is_region := layout.step_plan(&l, c, .Right).(layout.Step_Region)
+	testing.expect(t, is_region)
+	testing.expect_value(t, step.region, layout.stack_root(&l, c))
+	testing.expect(t, !layout.spans_edge(&l, c, .Right))
+	d, err := layout.split_direction(&l, c, .Down, 0.5, terminal(4))
+	testing.expect_value(t, err, nil)
+	neighbour, is_neighbour := layout.step_plan(&l, d, .Up).(layout.Step_Neighbour)
+	testing.expect(t, is_neighbour)
+	testing.expect(t, neighbour.passes)
 }
 
 @(test)
-swapping_a_stacked_pane_trades_the_whole_stack :: proc(t: ^testing.T) {
+panes_in_a_place_of_tabs_float_and_link_only_after_leaving :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	_, _, c, d := tree_with_split_tab(t, &l)
+	testing.expect(t, !layout.set_floating(&l, c, true, {0.1, 0.1, 0.5, 0.5}))
+	testing.expect(t, !layout.set_linked(&l, c, true))
+	testing.expect(t, !layout.set_linked(&l, d, true))
+}
+
+@(test)
+swapping_a_whole_tab_pane_trades_the_whole_place :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	a, b, c := tree_with_stack(t, &l)
 	testing.expect(t, layout.swap(&l, a, c))
 	rects := placed(&l)
 	testing.expect_value(t, rects[0].content, terminal(3))
+	testing.expect_value(t, rects[0].rect, layout.Rect{0, STRIP, 200, 204 - STRIP})
 	testing.expect_value(t, rects[1].content, terminal(1))
 	testing.expect_value(t, layout.stack_count(&l, b), 2)
 	testing.expect(t, !layout.swap(&l, b, c))
 }
 
 @(test)
-a_stack_in_a_float_shows_one_pane_without_dividers :: proc(t: ^testing.T) {
+a_stack_in_a_float_shows_one_tab_below_its_strip :: proc(t: ^testing.T) {
 	l: layout.Layout
 	testing.expect_value(t, layout.init(&l, terminal(1)), nil)
 	defer layout.destroy(&l)
@@ -248,16 +363,20 @@ a_stack_in_a_float_shows_one_pane_without_dividers :: proc(t: ^testing.T) {
 	testing.expect(t, layout.is_floating(&l, added))
 	testing.expect(t, layout.is_floating(&l, floating))
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.floats_place(&l, AREA, 4, 0, &rects)
+	stacks := make([dynamic]layout.Stack_Rect, context.temp_allocator)
+	layout.floats_place(&l, AREA, 4, 0, &rects, FRAME, &stacks)
 	testing.expect_value(t, len(rects), 1)
 	testing.expect_value(t, rects[0].content, terminal(3))
+	testing.expect_value(t, len(stacks), 1)
+	testing.expect(t, stacks[0].floating)
+	testing.expect_value(t, rects[0].rect.y, stacks[0].strip.y + STRIP)
 	dividers := make([dynamic]layout.Divider, context.temp_allocator)
-	layout.floats_dividers(&l, AREA, 4, 0, &dividers)
+	layout.floats_dividers(&l, AREA, 4, 0, &dividers, FRAME)
 	testing.expect_value(t, len(dividers), 0)
 }
 
 @(test)
-a_pane_from_another_tree_joins_a_stack :: proc(t: ^testing.T) {
+a_pane_from_another_tree_joins_a_place :: proc(t: ^testing.T) {
 	source, destination: layout.Layout
 	defer layout.destroy(&source)
 	defer layout.destroy(&destination)
@@ -275,10 +394,53 @@ a_pane_from_another_tree_joins_a_stack :: proc(t: ^testing.T) {
 }
 
 @(test)
-saved_stacks_keep_their_order_and_shown_pane :: proc(t: ^testing.T) {
+a_tab_from_another_tree_keeps_its_panes_together :: proc(t: ^testing.T) {
+	source, destination: layout.Layout
+	defer layout.destroy(&source)
+	defer layout.destroy(&destination)
+	_, b, c, _ := tree_with_split_tab(t, &source)
+	testing.expect_value(t, layout.init(&destination, terminal(9)), nil)
+	tab := layout.stack_tab(&source, c)
+	copied, ok := layout.transfer_subtree(&source, &destination, tab, destination.root, .Right, 1, true)
+	testing.expect(t, ok)
+	testing.expect_value(t, layout.pane_count(&source), 2)
+	testing.expect_value(t, layout.stack_count(&source, b), 1)
+	testing.expect(t, !layout.pane_hidden(&source, b))
+	testing.expect_value(t, destination.nodes[destination.focus].(layout.Pane).content, terminal(3))
+	testing.expect_value(t, layout.stack_tab(&destination, destination.focus), copied)
+	testing.expect_value(t, layout.stack_count(&destination, copied), 2)
+	rects := placed(&destination)
+	testing.expect_value(t, len(rects), 2)
+	testing.expect_value(t, rects[0].rect, layout.Rect{0, STRIP, 404, 88})
+	testing.expect_value(t, rects[1].content, terminal(4))
+}
+
+@(test)
+a_tab_taken_into_a_tree_of_its_own_keeps_its_split :: proc(t: ^testing.T) {
+	source: layout.Layout
+	defer layout.destroy(&source)
+	_, b, c, d := tree_with_split_tab(t, &source)
+	_ = layout.focus_set(&source, d)
+	separated, ok := layout.separate_subtree(&source, layout.stack_tab(&source, c))
+	defer layout.destroy(&separated)
+	testing.expect(t, ok)
+	testing.expect_value(t, layout.pane_count(&source), 2)
+	testing.expect_value(t, layout.stack_count(&source, b), 1)
+	testing.expect_value(t, source.nodes[source.focus].(layout.Pane).content, terminal(1))
+	testing.expect_value(t, separated.nodes[separated.focus].(layout.Pane).content, terminal(4))
+	rects := placed(&separated)
+	testing.expect_value(t, len(rects), 2)
+	testing.expect_value(t, rects[0].rect, layout.Rect{0, 0, 404, 100})
+	// The last shown panes cannot leave their tree.
+	_, alone := layout.separate_subtree(&separated, separated.root)
+	testing.expect(t, !alone)
+}
+
+@(test)
+saved_stacks_keep_their_order_and_shown_tab :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
-	a, b, _ := tree_with_stack(t, &l)
+	a, b, _, _ := tree_with_split_tab(t, &l)
 	_ = layout.focus_set(&l, a)
 	_ = layout.stack_show(&l, b)
 	flat := make([dynamic]layout.Flat_Node, context.temp_allocator)
@@ -290,15 +452,19 @@ saved_stacks_keep_their_order_and_shown_pane :: proc(t: ^testing.T) {
 	rects := placed(&restored)
 	testing.expect_value(t, len(rects), 2)
 	testing.expect_value(t, rects[1].content, terminal(2))
-	other := layout.find_content(&restored, terminal(3))
-	testing.expect(t, layout.pane_hidden(&restored, other))
-	order := tabs(&restored, other)
+	c := layout.find_content(&restored, terminal(3))
+	d := layout.find_content(&restored, terminal(4))
+	testing.expect(t, layout.pane_hidden(&restored, c))
+	testing.expect(t, layout.pane_hidden(&restored, d))
+	order := tabs(&restored, c)
 	testing.expect_value(t, order[0], terminal(2))
 	testing.expect_value(t, order[1], terminal(3))
+	testing.expect(t, layout.stack_show(&restored, d))
+	testing.expect_value(t, len(placed(&restored)), 3)
 }
 
 @(test)
-restoring_repairs_stacks_and_refuses_splits_inside_them :: proc(t: ^testing.T) {
+restoring_repairs_stacks_and_refuses_stacks_inside_tabs :: proc(t: ^testing.T) {
 	// A stack of two panes both marked shown: the first keeps showing.
 	two_shown := []layout.Flat_Node {
 		{split = true, stacked = true, first = 1, second = 2, ratio = 0.5},
@@ -310,22 +476,27 @@ restoring_repairs_stacks_and_refuses_splits_inside_them :: proc(t: ^testing.T) {
 	testing.expect(t, !layout.pane_hidden(&l, 1))
 	testing.expect(t, layout.pane_hidden(&l, 2))
 	layout.destroy(&l)
-	// Focus saved on a hidden pane brings it to the front.
+	// Focus saved on a hidden pane brings its tab to the front.
 	focused_hidden := []layout.Flat_Node {
 		{split = true, stacked = true, first = 1, second = 2, ratio = 0.5},
 		{content = terminal(1)},
-		{content = terminal(2), hidden = true},
+		{split = true, axis = .Vertical, first = 3, second = 4, ratio = 0.5, hidden = true},
+		{content = terminal(2)},
+		{content = terminal(3)},
 	}
-	testing.expect(t, layout.unflatten(&l, focused_hidden, 2, {.Terminal}))
-	testing.expect_value(t, l.focus, layout.Node_Id(2))
+	testing.expect(t, layout.unflatten(&l, focused_hidden, 4, {.Terminal}))
+	testing.expect_value(t, l.focus, layout.Node_Id(4))
 	testing.expect(t, layout.pane_hidden(&l, 1))
+	testing.expect(t, !layout.pane_hidden(&l, 3))
 	layout.destroy(&l)
-	split_inside := []layout.Flat_Node {
+	stack_inside_tab := []layout.Flat_Node {
 		{split = true, stacked = true, first = 1, second = 2, ratio = 0.5},
 		{content = terminal(1)},
 		{split = true, first = 3, second = 4, ratio = 0.5},
 		{content = terminal(2)},
+		{split = true, stacked = true, first = 5, second = 6, ratio = 0.5},
 		{content = terminal(3)},
+		{content = terminal(4)},
 	}
-	testing.expect(t, !layout.unflatten(&l, split_inside, 1, {.Terminal}))
+	testing.expect(t, !layout.unflatten(&l, stack_inside_tab, 1, {.Terminal}))
 }

@@ -98,8 +98,8 @@ Pane :: struct {
 	// see floats.odin.
 	floating: bool,
 	float:    Float,
-	// Behind the pane its stack shows in their shared place; it keeps running and takes no space. See
-	// stacks.odin.
+	// A tab of a stack, alone in it, behind the tab its stack shows: it keeps running and takes no space.
+	// See stacks.odin.
 	hidden:   bool,
 }
 
@@ -112,9 +112,13 @@ Split :: struct {
 	// Drawn as one floating pane group with every pane under it; see floats.odin.
 	floating:      bool,
 	float:         Float,
-	// Its panes share one place and show one at a time, as tabs: part of a stack, whose axis and ratio
-	// mean nothing. See stacks.odin.
+	// Part of a stack: its sides are tabs, or more of the stack, sharing one place and showing one at a
+	// time; its axis and ratio mean nothing. See stacks.odin.
 	stacked:       bool,
+	// The root of a tab of a stack, holding several panes, behind the tab its stack shows.
+	hidden:        bool,
+	// The root of a tab: the order of the pane last focused in it, which it focuses when it shows again.
+	tab_focus:     u64,
 }
 
 Node :: union {
@@ -370,9 +374,8 @@ wrap :: proc(
 // Puts a split where `node` is, holding `node` and `pane` side by side along `axis`, the pane first when
 // `before`; `ratio` is the first side's share. A floating group's frame moves from `node` to the split, so
 // the group keeps every pane under it; with `join_slot`, a slot's link mark moves the same way. Allocates
-// two nodes, which the caller has reserved or just freed. A side-by-side split beside a pane of a stack goes
-// beside the whole stack, whose panes share one place. With `stacked` the pane joins the stack of `node`
-// instead, beside it in tab order, and shows there.
+// two nodes, which the caller has reserved or just freed. With `stacked` the pane joins the stack of tab
+// `node` as a tab beside it, and shows there.
 @(private)
 node_wrap :: proc(
 	l: ^Layout,
@@ -384,13 +387,31 @@ node_wrap :: proc(
 	join_slot := false,
 	stacked := false,
 ) -> Node_Id {
-	anchor := stacked ? node : stack_root(l, node)
+	added := pane
+	added.hidden = false
+	return node_join(l, node, allocate_node(l, added), axis, before, ratio, join_slot, stacked)
+}
+
+// Puts a split where `anchor` is, holding `anchor` and `added`, a subtree outside the tree, side by side
+// along `axis`, `added` first when `before`, as node_wrap does with a new pane. A split inside a tab stays
+// in that tab, which the split now roots. With `stacked`, `added` joins the stack of tab `anchor` beside it
+// and shows; a whole stack added so joins its tabs to that stack.
+@(private)
+node_join :: proc(
+	l: ^Layout,
+	anchor, added: Node_Id,
+	axis: Axis,
+	before: bool,
+	ratio: f32,
+	join_slot := false,
+	stacked := false,
+) -> Node_Id {
 	// Before the new split exists: it also holds `anchor`, and a vacant node can put it first in the scan.
 	parent := parent_of(l, anchor)
-	shown := stacked ? stack_shown(l, anchor) : INVALID_NODE
+	shown := stacked ? stack_shown_tab(l, anchor) : INVALID_NODE
 	// A floating group gaining a pane changes nothing the tiling shows, so the tiling keeps its zoom and
 	// fill. The group's zoom ends so it shows the new pane, as does a fill showing one of its panes alone. A
-	// stack gaining a pane still shows one pane in its place, so every view stays.
+	// stack gaining a tab still shows one tab in its place, so every view stays.
 	if !stacked {
 		group_root := float_root(l, anchor)
 		group, in_float := node_float(l, group_root)
@@ -400,19 +421,17 @@ node_wrap :: proc(
 	frame: Float
 	floating, was_floating := node_float(l, anchor)
 	if was_floating {frame = floating^; node_set_float(l, anchor, false)}
-	// A pane placed beside a pane of a slot's stack stays in the slot, as one beside a pane inside it does.
-	linked := (join_slot || stacked || anchor != node) && node_linked(l, anchor)
+	linked := (join_slot || stacked) && node_linked(l, anchor)
 	if linked {node_set_linked(l, anchor, false)}
-	added_pane := pane
-	added_pane.hidden = false
-	added := allocate_node(l, added_pane)
+	hidden := !stacked && node_hidden(l, anchor)
+	if hidden {node_set_hidden(l, anchor, false)}
 	first, second := anchor, added
 	if before {first, second = added, anchor}
 	branch := allocate_node(
 		l,
 		Split {
-			axis = axis, ratio = ratio, first = first, second = second,
-			linked = linked, floating = was_floating, float = frame, stacked = stacked,
+			axis = axis, ratio = ratio, first = first, second = second, linked = linked,
+			floating = was_floating, float = frame, stacked = stacked, hidden = hidden,
 		},
 	)
 	node_replace(l, parent, anchor, branch)
@@ -454,17 +473,19 @@ split_direction :: proc(
 	return wrap(l, node, axis, before, beside_ratio(ratio, before), content, join_slot)
 }
 
-// Trades the places of two panes. A pane sharing a stack trades its whole stack's place, so the tabs stay
-// together; two panes of one stack trade nothing.
+// Trades the places of two panes. A pane that is a whole tab of a stack trades its whole stack's place, so
+// the tabs stay together, and two tabs of one stack trade nothing.
 @(require_results)
 swap :: proc(l: ^Layout, first, second: Node_Id) -> bool {
 	if int(first) >= len(l.nodes) || int(second) >= len(l.nodes) || first == second {return false}
 	a, a_ok := l.nodes[first].(Pane)
 	b, b_ok := l.nodes[second].(Pane)
 	if !a_ok || !b_ok {return false}
-	a_root, b_root := stack_root(l, first), stack_root(l, second)
-	if a_root == b_root {return false}
-	if a_root != first || b_root != second {
+	a_tab := stack_tab(l, first) == first && stack_count(l, first) > 1
+	b_tab := stack_tab(l, second) == second && stack_count(l, second) > 1
+	if a_tab || b_tab {
+		a_root, b_root := stack_root(l, first), stack_root(l, second)
+		if a_root == b_root {return false}
 		stacks_trade(l, a_root, b_root)
 		return true
 	}
@@ -516,7 +537,7 @@ first_shown :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	case Pane:
 		if !node.linked && !node.floating && !node.hidden {return id}
 	case Split:
-		if node.linked || node.floating {return INVALID_NODE}
+		if node.linked || node.floating || node.hidden {return INVALID_NODE}
 		if found := first_shown(l, node.first); found != INVALID_NODE {return found}
 		return first_shown(l, node.second)
 	}
@@ -530,7 +551,8 @@ shown_count :: proc(l: ^Layout, id: Node_Id) -> int {
 	case Pane:
 		return node.linked || node.floating || node.hidden ? 0 : 1
 	case Split:
-		return node.linked || node.floating ? 0 : shown_count(l, node.first) + shown_count(l, node.second)
+		hidden := node.linked || node.floating || node.hidden
+		return hidden ? 0 : shown_count(l, node.first) + shown_count(l, node.second)
 	}
 	return 0
 }
@@ -543,12 +565,12 @@ split_divides :: proc(l: ^Layout, s: Split) -> bool {
 
 // Moves a pane, or a whole slot on its way back, to or from its own window. Its slot stays, so it returns
 // exactly where it was. A tree must keep one pane it can show and focus, so the last shown pane cannot leave.
-// A pane sharing a stack leaves it first (stack_leave); a slot never splits a stack.
+// A pane in a stack leaves it first (stack_leave); a slot never splits a stack.
 @(require_results)
 set_linked :: proc(l: ^Layout, node: Node_Id, linked: bool) -> bool {
 	if int(node) >= len(l.nodes) {return false}
 	if _, vacant := l.nodes[node].(Vacant); vacant || node_linked(l, node) == linked {return false}
-	if linked && (is_floating(l, node) || stack_root(l, node) != node) {return false}
+	if linked && (is_floating(l, node) || in_stack(l, node)) {return false}
 	if linked && (l.root == INVALID_NODE || shown_count(l, l.root) <= 1) {return false}
 	sibling, _, _, _, placed := placement(l, node)
 	node_set_linked(l, node, linked)
@@ -578,10 +600,11 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 	if int(node) >= len(l.nodes) {return false}
 	pane, ok := l.nodes[node].(Pane)
 	if !ok {return false}
-	// A stack shows the pane after a shown pane that leaves it, or the one before when it was last, in the
-	// same place, so focus and every view stay with that place.
-	if successor := stack_successor(l, node); !pane.hidden && successor != INVALID_NODE {
-		stack_hand_over(l, node, successor)
+	// A stack shows the tab after a shown tab whose last pane leaves it, or the one before when it was last,
+	// in the same place, so focus and every view stay with that place.
+	if stack_tab(l, node) == node && !pane.hidden {
+		successor := stack_successor(l, node)
+		if successor != INVALID_NODE {stack_hand_over(l, node, successor)}
 	}
 	float_group := float_root(l, node)
 	if float_group == INVALID_NODE {
@@ -599,9 +622,11 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 		branch := l.nodes[parent].(Split)
 		sibling := branch.first == node ? branch.second : branch.first
 		node_replace(l, parent_of(l, parent), parent, sibling)
-		// The last two panes of a linked or floating slot: the one that stays is the slot now.
+		// The last two panes of a linked or floating slot, or of a tab: the one that stays is the slot or
+		// the tab.
 		if branch.linked {node_set_linked(l, sibling, true)}
 		if branch.floating {node_set_float(l, sibling, true, branch.float)}
+		if branch.hidden {node_set_hidden(l, sibling, true)}
 		if l.focus == node {
 			if float_group != INVALID_NODE && float_group != node {
 				l.focus = pane_first(l, sibling)
@@ -743,39 +768,85 @@ focus_cycle :: proc(rects: []Pane_Rect, focus: Node_Id, delta: int) -> Node_Id {
 }
 
 // Where a window places a tree: tiled panes share `tiled` with `gap` between them, and floating groups are
-// fractions of `floating`, each under a `header` strip. A window's layout and a trial of a change read the
-// same value, so a trial judges the placement the change would get.
+// fractions of `floating`, each under a `header` strip. A stack's place is framed by `stack`. A window's
+// layout and a trial of a change read the same value, so a trial judges the placement the change would get.
 Geometry :: struct {
 	tiled, floating: Rect,
 	gap, header:     f32,
+	stack:           Stack_Frame,
+}
+
+// How a stack's place frames the tab it shows: a `strip` high tab strip across its top, and below it a
+// plate whose panes sit `inset` inside its edges.
+Stack_Frame :: struct {
+	strip, inset: f32,
+}
+
+// Where a shown stack draws its tab strip and the plate below it, which holds its shown tab's panes: `root`
+// is the stack's root, and `floating` and `group` say which floating group, if any, holds it, as for a
+// Pane_Rect.
+Stack_Rect :: struct {
+	root:         Node_Id,
+	strip, plate: Rect,
+	floating:     bool,
+	group:        u64,
 }
 
 // Places the panes a window shows: every tiled pane, or only the focused one when `solo`, then the floating
-// groups above them. The window's view decides what shows alone, not the tab's zoom. A fill showing a
-// floating pane places it alone in `tiled`, outside its float, as the tiled pane it stands in for.
-place_shown :: proc(l: ^Layout, g: Geometry, solo: bool, out: ^[dynamic]Pane_Rect) {
+// groups above them, and writes where the stacks they show draw to `stacks` when given. The window's view
+// decides what shows alone, not the tab's zoom. A fill showing a floating pane places it alone in `tiled`,
+// outside its float, as the tiled pane it stands in for. A pane shown alone shows no tab strip.
+place_shown :: proc(
+	l: ^Layout,
+	g: Geometry,
+	solo: bool,
+	out: ^[dynamic]Pane_Rect,
+	stacks: ^[dynamic]Stack_Rect = nil,
+) {
+	if stacks != nil {clear(stacks)}
 	if filled := fill_floating(l); filled != INVALID_NODE {
 		clear(out)
 		pane := l.nodes[filled].(Pane)
 		append(out, Pane_Rect{filled, pane.content, g.tiled, pane.order, false, 0})
 		return
 	}
-	if solo {compute_focused(l, g.tiled, out)} else {compute(l, g.tiled, g.gap, out)}
-	floats_place(l, g.floating, g.gap, g.header, out)
+	if solo {compute_focused(l, g.tiled, out)} else {compute(l, g.tiled, g.gap, out, g.stack, stacks)}
+	floats_place(l, g.floating, g.gap, g.header, out, g.stack, stacks)
 }
 
 // The dividers a window shows: those between tiled panes unless one shows alone, then those inside
 // floating groups.
 dividers_shown :: proc(l: ^Layout, g: Geometry, solo: bool, out: ^[dynamic]Divider) {
-	if solo || fill_floating(l) != INVALID_NODE {clear(out)} else {dividers(l, g.tiled, g.gap, out)}
-	floats_dividers(l, g.floating, g.gap, g.header, out)
+	if solo || fill_floating(l) != INVALID_NODE {clear(out)} else {dividers(l, g.tiled, g.gap, out, g.stack)}
+	floats_dividers(l, g.floating, g.gap, g.header, out, g.stack)
 }
 
-// Places the tiled panes; floats_place adds the floating ones above them.
-compute :: proc(l: ^Layout, area: Rect, gap: f32, out: ^[dynamic]Pane_Rect) {
+// Places the tiled panes, each stack's shown tab framed by `frame`, and adds where those stacks draw to
+// `stacks` when given; floats_place adds the floating panes above them.
+compute :: proc(
+	l: ^Layout,
+	area: Rect,
+	gap: f32,
+	out: ^[dynamic]Pane_Rect,
+	frame: Stack_Frame = {},
+	stacks: ^[dynamic]Stack_Rect = nil,
+) {
 	clear(out)
 	if l.root == INVALID_NODE {return}
-	place(l, l.root, area, gap, out)
+	place(l, l.root, area, gap, frame, out, stacks)
+}
+
+// Divides a stack's place into its tab strip across the top and the plate below, and gives the area inside
+// the plate, which its shown tab fills.
+@(private, require_results)
+stack_area :: proc(area: Rect, frame: Stack_Frame) -> (strip, plate, inside: Rect) {
+	height := clamp(frame.strip, 0, area.height)
+	strip, plate = area, area
+	strip.height = height
+	plate.y, plate.height = area.y + height, area.height - height
+	inset := clamp(frame.inset, 0, min(plate.width, plate.height) / 2)
+	inside = {plate.x + inset, plate.y + inset, plate.width - 2 * inset, plate.height - 2 * inset}
+	return
 }
 
 @(private)
@@ -802,7 +873,15 @@ partition :: proc(area: Rect, axis: Axis, ratio: f32, gap: f32) -> Partition {
 }
 
 @(private)
-place :: proc(l: ^Layout, id: Node_Id, area: Rect, gap: f32, out: ^[dynamic]Pane_Rect) {
+place :: proc(
+	l: ^Layout,
+	id: Node_Id,
+	area: Rect,
+	gap: f32,
+	frame: Stack_Frame,
+	out: ^[dynamic]Pane_Rect,
+	stacks: ^[dynamic]Stack_Rect,
+) {
 	switch node in l.nodes[id] {
 	case Vacant:
 	case Pane:
@@ -810,71 +889,124 @@ place :: proc(l: ^Layout, id: Node_Id, area: Rect, gap: f32, out: ^[dynamic]Pane
 			append(out, Pane_Rect{id, node.content, area, node.order, false, 0})
 		}
 	case Split:
-		if node.floating {return}
+		if node.floating || node.hidden {return}
+		if node.stacked {
+			strip, plate, inside := stack_area(area, frame)
+			if stacks != nil {append(stacks, Stack_Rect{id, strip, plate, false, 0})}
+			if tab := stack_first_shown(l, id); tab != INVALID_NODE {
+				place(l, tab, inside, gap, frame, out, stacks)
+			}
+			return
+		}
 		if !split_divides(l, node) {
-			place(l, first_shown(l, node.first) != INVALID_NODE ? node.first : node.second, area, gap, out)
+			shown := first_shown(l, node.first) != INVALID_NODE ? node.first : node.second
+			place(l, shown, area, gap, frame, out, stacks)
 			return
 		}
 		p := partition(area, node.axis, node.ratio, gap)
-		place(l, node.first, p.first, gap, out)
-		place(l, node.second, p.second, gap, out)
+		place(l, node.first, p.first, gap, frame, out, stacks)
+		place(l, node.second, p.second, gap, frame, out, stacks)
 	}
 }
 
 // Where the split view places pane `node`, as place_shown does with nothing shown alone: its share of the
-// tiling, or of its float's content below the float header; a hidden pane of a stack takes its stack's
-// place. False for a node that is not a pane, or one in its own window.
+// tiling, or of its float's content below the float header. A pane in a hidden tab takes the share it
+// would take were its tab shown. False for a node that is not a pane, or one in its own window.
 @(require_results)
 pane_rect :: proc(l: ^Layout, g: Geometry, node: Node_Id) -> (Rect, bool) {
 	if int(node) < 0 || int(node) >= len(l.nodes) {return {}, false}
 	if pane, is_pane := l.nodes[node].(Pane); !is_pane || pane.linked {return {}, false}
 	if root := float_root(l, node); root != INVALID_NODE {
 		frame, _ := float_rect(l, root, g.floating)
-		return node_area(l, root, node, float_content_rect(frame, g.header), g.gap, true)
+		return node_area(l, root, node, float_content_rect(frame, g.header), g.gap, g.stack, true)
 	}
 	if l.root == INVALID_NODE {return {}, false}
-	return node_area(l, l.root, node, g.tiled, g.gap, false)
+	return node_area(l, l.root, node, g.tiled, g.gap, g.stack, false)
 }
 
 // The area `target` takes when the subtree at `id` fills `area`, dividing as place, or float_place within
-// a float, does. Every pane of a stack takes the stack's whole area.
+// a float, does. Every tab of a stack fills the inside of the stack's plate.
 @(private, require_results)
-node_area :: proc(l: ^Layout, id, target: Node_Id, area: Rect, gap: f32, floating: bool) -> (Rect, bool) {
+node_area :: proc(
+	l: ^Layout,
+	id, target: Node_Id,
+	area: Rect,
+	gap: f32,
+	frame: Stack_Frame,
+	floating: bool,
+) -> (
+	Rect,
+	bool,
+) {
 	if id == target {return area, true}
 	s, is_split := l.nodes[id].(Split)
 	if !is_split {return {}, false}
 	if !floating && (s.floating || s.linked) {return {}, false}
 	if s.stacked {
-		if r, found := node_area(l, s.first, target, area, gap, floating); found {return r, true}
-		return node_area(l, s.second, target, area, gap, floating)
+		_, _, inside := stack_area(area, frame)
+		return tab_area(l, id, target, inside, gap, frame, floating)
 	}
 	if !floating && !split_divides(l, s) {
 		shown := first_shown(l, s.first) != INVALID_NODE ? s.first : s.second
-		return node_area(l, shown, target, area, gap, false)
+		return node_area(l, shown, target, area, gap, frame, false)
 	}
 	p := partition(area, s.axis, s.ratio, gap)
-	if r, found := node_area(l, s.first, target, p.first, gap, floating); found {return r, true}
-	return node_area(l, s.second, target, p.second, gap, floating)
+	if r, found := node_area(l, s.first, target, p.first, gap, frame, floating); found {return r, true}
+	return node_area(l, s.second, target, p.second, gap, frame, floating)
 }
 
-dividers :: proc(l: ^Layout, area: Rect, gap: f32, out: ^[dynamic]Divider) {
+// The area `target` takes in the tabs of the stack run at `id`, each filling `inside`.
+@(private, require_results)
+tab_area :: proc(
+	l: ^Layout,
+	id, target: Node_Id,
+	inside: Rect,
+	gap: f32,
+	frame: Stack_Frame,
+	floating: bool,
+) -> (
+	Rect,
+	bool,
+) {
+	if id == target {return inside, true}
+	s, is_split := l.nodes[id].(Split)
+	if !is_split || !s.stacked {return node_area(l, id, target, inside, gap, frame, floating)}
+	if r, found := tab_area(l, s.first, target, inside, gap, frame, floating); found {return r, true}
+	return tab_area(l, s.second, target, inside, gap, frame, floating)
+}
+
+dividers :: proc(l: ^Layout, area: Rect, gap: f32, out: ^[dynamic]Divider, frame: Stack_Frame = {}) {
 	clear(out)
-	if l.root != INVALID_NODE {place_dividers(l, l.root, area, gap, out)}
+	if l.root != INVALID_NODE {place_dividers(l, l.root, area, gap, frame, out)}
 }
 
 @(private)
-place_dividers :: proc(l: ^Layout, id: Node_Id, area: Rect, gap: f32, out: ^[dynamic]Divider) {
+place_dividers :: proc(
+	l: ^Layout,
+	id: Node_Id,
+	area: Rect,
+	gap: f32,
+	frame: Stack_Frame,
+	out: ^[dynamic]Divider,
+) {
 	if s, ok := l.nodes[id].(Split); ok {
-		if s.floating {return}
+		if s.floating || s.hidden {return}
+		if s.stacked {
+			_, _, inside := stack_area(area, frame)
+			if tab := stack_first_shown(l, id); tab != INVALID_NODE {
+				place_dividers(l, tab, inside, gap, frame, out)
+			}
+			return
+		}
 		if !split_divides(l, s) {
 			shown := first_shown(l, s.first) != INVALID_NODE ? s.first : s.second
-			place_dividers(l, shown, area, gap, out)
+			place_dividers(l, shown, area, gap, frame, out)
 			return
 		}
 		p := partition(area, s.axis, s.ratio, gap)
 		append(out, Divider{id, s.axis, area, p.bar})
-		place_dividers(l, s.first, p.first, gap, out)
-		place_dividers(l, s.second, p.second, gap, out)
+		place_dividers(l, s.first, p.first, gap, frame, out)
+		place_dividers(l, s.second, p.second, gap, frame, out)
 	}
 }
 
