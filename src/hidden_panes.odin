@@ -20,12 +20,26 @@ import "cosmos:host"
 // view and does not leave it. The map stays while the pointer heads from the glyph to it (ui.Hover_Reveal).
 
 // The map's reveal from the glyph, the map cell under the pointer, and while the map shows, a render state
-// for each terminal it previews.
+// for each terminal it previews and the schedule of the shown web page's snapshots.
 Hidden_Panes_State :: struct {
 	reveal:   ui.Hover_Reveal,
 	hovered:  Maybe(int),
 	previews: [dynamic]Hidden_Pane_Preview,
+	snapshot: Hidden_Panes_Snapshot,
 }
+
+// The shown pane's page stays live in the pane, so its card shows snapshots of it instead, asked for every
+// HIDDEN_PANES_SNAPSHOT_EVERY while the map shows it: the web pane by id (0 for none), the size its card
+// draws the page at in pixels, and when to ask next.
+@(private)
+Hidden_Panes_Snapshot :: struct {
+	page: u32,
+	size: [2]i32,
+	due:  time.Tick,
+}
+
+@(private = "file")
+HIDDEN_PANES_SNAPSHOT_EVERY :: 250 * time.Millisecond
 
 // A terminal's own view of its screen for its preview, apart from the view its pane draws with.
 @(private)
@@ -155,6 +169,7 @@ hidden_panes_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 		return .Ok
 	}
 	for &preview in w.hidden_panes.previews {preview.used = false}
+	w.hidden_panes.snapshot.page = 0
 	// A preview shows the pane as it is, not as the pointer over the map would hover it.
 	pointer := w.pointer
 	w.pointer = {-width, -height}
@@ -174,7 +189,7 @@ hidden_panes_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 
 // Fills `card` with the pane's background and draws `pane` below its header where it is laid out, shrunk to
 // fit under the card's label band and centred there, with a hidden web pane's page. The shown web pane's
-// page stays in its pane, so its preview has the page's frame only.
+// page stays in its pane, so its card shows the page's last snapshot.
 @(private = "file")
 hidden_pane_preview_draw :: proc(
 	app: ^App,
@@ -200,7 +215,12 @@ hidden_pane_preview_draw :: proc(
 	placement: Web_Placement
 	if page != nil {placement = page.placement}
 	background, result := hidden_pane_content_draw(app, w, pane)
-	if page != nil && shown {page.placement = placement}
+	if page != nil && shown {
+		page.placement = placement
+		web_snapshot_draw(app, w, page.id, pane.rect)
+		w.hidden_panes.snapshot.page = page.id
+		w.hidden_panes.snapshot.size = web_page_size(app, w, page.id, pane.rect, factor)
+	}
 	if result != .Ok {return result}
 	if fill < len(w.list.rects) {w.list.rects[fill].color = background}
 	render.draw_scale(&w.list, mark, {body.x, body.y}, factor)
@@ -302,10 +322,12 @@ hidden_panes_previews_prune :: proc(w: ^Window) {
 	}
 }
 
-// Releases every preview, as the map closes, and their storage, as the window goes.
+// Releases every preview and stops the snapshots, as the map closes, and the previews' storage, as the
+// window goes; the next opening asks for a snapshot at once.
 hidden_panes_previews_clear :: proc(w: ^Window) {
 	for &preview in w.hidden_panes.previews {term_view.destroy(&preview.view)}
 	clear(&w.hidden_panes.previews)
+	w.hidden_panes.snapshot = {}
 }
 
 hidden_panes_destroy :: proc(w: ^Window) {
@@ -345,15 +367,25 @@ hidden_panes_close :: proc(w: ^Window) {
 	w.hidden_panes.hovered, w.dirty = nil, true
 }
 
-// An aim at the map that stopped short of it hides the map.
-hidden_panes_tick :: proc(w: ^Window, now: time.Tick) {
+// Asks for the shown web page's next snapshot when it is due; an aim at the map that stopped short of it
+// hides the map.
+hidden_panes_tick :: proc(app: ^App, w: ^Window, now: time.Tick) {
+	snapshot := &w.hidden_panes.snapshot
+	if w.hidden_panes.reveal.open && snapshot.page != 0 && time.tick_diff(snapshot.due, now) >= 0 {
+		web_snapshot_request(app, snapshot.page, snapshot.size)
+		snapshot.due = time.tick_add(now, HIDDEN_PANES_SNAPSHOT_EVERY)
+	}
 	if !ui.hover_reveal_tick(&w.hidden_panes.reveal, now) {return}
 	if !w.hidden_panes.reveal.open {hidden_panes_previews_clear(w)}
 	w.hidden_panes.hovered, w.dirty = nil, true
 }
 
 hidden_panes_deadline :: proc(w: ^Window) -> (time.Tick, bool) {
-	return ui.hover_reveal_deadline(w.hidden_panes.reveal)
+	at, pending := ui.hover_reveal_deadline(w.hidden_panes.reveal)
+	snapshot := w.hidden_panes.snapshot
+	if !w.hidden_panes.reveal.open || snapshot.page == 0 {return at, pending}
+	if !pending || time.tick_diff(snapshot.due, at) > 0 {return snapshot.due, true}
+	return at, pending
 }
 
 // Hidden panes pointer surface: the glyph opens the map, which stays while the pointer is on it or heading

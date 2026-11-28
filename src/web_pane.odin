@@ -116,6 +116,9 @@ Web_Pane :: struct {
 	find_index:      i32,
 	find_failed:     bool,
 	favicon_serial:  u32,
+	// The last page snapshot uploaded under web_snapshot_key, its size in pixels, and its serial.
+	snapshot_serial: u32,
+	snapshot_size:   [2]i32,
 	// Where the last frame that drew the pane showed its page.
 	placement:       Web_Placement,
 	// Permissions already reported as blocked, so a page that keeps asking raises one notice each.
@@ -536,6 +539,16 @@ web_events_process :: proc(app: ^App) {
 		if snap.favicon_serial != pane.favicon_serial {
 			pane.favicon_serial = snap.favicon_serial
 			_ = web_favicon_set(app, &pane.favicon, snap.favicon)
+			changed = true
+		}
+		if snap.capture_serial != pane.snapshot_serial {
+			pane.snapshot_serial = snap.capture_serial
+			if len(snap.capture) > 0 && app.device != nil {
+				size := snap.capture_size
+				key := web_snapshot_key(pane.id)
+				render.image_upload(app.device, key, int(size.x), int(size.y), snap.capture)
+				pane.snapshot_size = size
+			}
 			changed = true
 		}
 		if snap.note.kind != .None {
@@ -1063,11 +1076,45 @@ web_window_scale_pages :: proc(app: ^App, w: ^Window, scale: f32, origin: [2]f32
 }
 
 // Shrinks the page of web pane `id`, placed by w this frame, by `scale` toward `origin`, as the hidden panes
-// thumbnails shrink its pane into its tile.
+// map shrinks the pane into its card.
 web_page_shrink :: proc(app: ^App, w: ^Window, id: u32, scale: f32, origin: [2]f32) {
 	pane := web_find(app, id)
 	if pane == nil || pane.placement.window != w.id || !pane.placement.visible {return}
 	web_placement_shrink(&pane.placement, scale, origin)
+}
+
+// The texture key of a web pane's page snapshot. Terminal images key their textures by generation, which
+// never reaches this bit, and render keeps the top two bits for its own textures.
+@(private = "file")
+web_snapshot_key :: proc(id: u32) -> u64 {
+	return u64(1) << 61 | u64(id)
+}
+
+// Asks for a snapshot of web pane `id`'s page, no larger than `size` pixels, for a preview that cannot
+// show the live page because its pane shows it; web_events_process uploads it when it arrives.
+web_snapshot_request :: proc(app: ^App, id: u32, size: [2]i32) {
+	pane := web_find(app, id)
+	if pane == nil || pane.view == nil || pane.crashed != .None {return}
+	platform.webview_capture(pane.view, size.x, size.y)
+}
+
+// Draws the last snapshot of web pane `id`'s page where its page shows with the pane at `rect`, in the draw
+// list's current layer; nothing before the first snapshot arrives.
+web_snapshot_draw :: proc(app: ^App, w: ^Window, id: u32, rect: layout.Rect) {
+	pane := web_find(app, id)
+	if pane == nil || pane.snapshot_size.x <= 0 || app.device == nil {return}
+	key := web_snapshot_key(id)
+	if !render.image_known(app.device, key) {return}
+	body := web_body_rect(app, w, pane, rect)
+	_ = render.push_image(&w.list, {rect = body, uv = {0, 0, 1, 1}, key = key})
+}
+
+// The size in pixels of the page web pane `id` shows with the pane at `rect`, shrunk by `scale`.
+web_page_size :: proc(app: ^App, w: ^Window, id: u32, rect: layout.Rect, scale: f32) -> [2]i32 {
+	pane := web_find(app, id)
+	if pane == nil {return {}}
+	body := web_body_rect(app, w, pane, rect)
+	return {i32(math.ceil(body.width * scale)), i32(math.ceil(body.height * scale))}
 }
 
 // Places the pages kept with a workspace's last frame in its overview card, the frame shrunk by `scale`

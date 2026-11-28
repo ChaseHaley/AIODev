@@ -556,7 +556,7 @@ window_timer_advance :: proc(app: ^App, w: ^Window, timer: Window_Timer, now: ti
 	case .Tooltip:
 		tooltip_tick(w, now)
 	case .Hidden_Panes:
-		hidden_panes_tick(w, now)
+		hidden_panes_tick(app, w, now)
 	case .Link_Submenu:
 		document_submenu_tick(app, w, now)
 	case .Command_Submenu:
