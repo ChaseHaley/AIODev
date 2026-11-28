@@ -66,6 +66,8 @@ $note = Join-Path $work 'note.md'
 function Write-Settings([hashtable] $Overrides = @{}) {
     $values = [ordered]@{
         'control.enabled' = 'true'
+        # The journey drives the built-in Markdown editor's caret (pane.edit_markdown), not Neovim's (D-111).
+        'markdown.editor' = 'builtin'
         'shell.command' = 'pwsh.exe -NoLogo -NoProfile -NoExit'
         'cursor.blink' = 'false'
         'cursor.style' = 'bar'

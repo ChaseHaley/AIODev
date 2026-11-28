@@ -555,11 +555,12 @@ control_markdown_open :: proc(
 	if !ok {return outcome_failure(.Failed, "that file is not available; use a local, absolute path")}
 	defer localpath.open_file_destroy(&file)
 	if file.confirm {return outcome_failure(.Failed, "that file type is not shown as Markdown")}
+	// An explicit --float adds a float even beside a floating pane, in either Markdown editor.
 	if .Float in invocation.given {
 		if markdown_uses_neovim(app) {
-			if !neovim_markdown_open_at(
-				app, w, target.workspace, target.pane.tab, target.pane.node, file.target,
-				focus = invocation.focus, floating = true,
+			if !neovim_markdown_place(
+				app, w, target.workspace, target.pane.tab, target.pane.node, file.target, .Float,
+				invocation.focus,
 			) {
 				return outcome_failure(.Failed, "could not open the file")
 			}

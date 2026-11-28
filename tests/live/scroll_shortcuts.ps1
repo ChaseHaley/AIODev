@@ -68,7 +68,8 @@ Git commit -q -m initial
 Set-Content -LiteralPath (Join-Path $repoDir 'big.txt') -Value (1..400 | ForEach-Object { "new line $_" })
 
 $settings = Join-Path $work 'settings.ini'
-"control.enabled = true`ncursor.blink = false`nshell.command = pwsh.exe -NoLogo -NoProfile -NoExit`n" | Set-Content -LiteralPath $settings -Encoding utf8
+# The built-in Markdown pane's scroll keys are under test, not Neovim's (D-111).
+"control.enabled = true`ncursor.blink = false`nmarkdown.editor = builtin`nshell.command = pwsh.exe -NoLogo -NoProfile -NoExit`n" | Set-Content -LiteralPath $settings -Encoding utf8
 Invoke-Aio launch --fresh --settings $settings | Out-Null
 try {
     # The prompt is whatever the user's profile draws, so readiness is a marker the shell prints.

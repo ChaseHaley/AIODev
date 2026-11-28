@@ -1081,11 +1081,33 @@ neovim_markdown_open_at :: proc(
 		}
 		return true
 	}
+	tree := &workspace.tabs[tab_index].tree
+	placement: Pane_Placement = floating && !layout.is_floating(tree, node) ? .Float : .Split_Auto
+	return neovim_markdown_place(
+		app, w, workspace, tab_index, node, path, placement, focus, ratio, direction, heading,
+	)
+}
+
+// Shows `path` in a new Neovim pane with rich Markdown at `placement` beside `node` of the workspace's tab
+// at `tab_index`, as pane_place places content. An explicit --float names .Float here, which adds a float
+// even beside a floating pane.
+@(require_results)
+neovim_markdown_place :: proc(
+	app: ^App,
+	w: ^Window,
+	workspace: ^Workspace,
+	tab_index: int,
+	node: layout.Node_Id,
+	path: string,
+	placement: Pane_Placement,
+	focus: bool,
+	ratio: f32 = 0.5,
+	direction: Maybe(layout.Direction) = nil,
+	heading := "",
+) -> bool {
 	pane := neovim_pane_create(app, path, filepath_dir_or_home(path), markdown_pane = true)
 	if pane == nil {return false}
 	if heading != "" {pane.markdown.pending_heading, _ = strings.clone(heading)}
-	tree := &workspace.tabs[tab_index].tree
-	placement: Pane_Placement = floating && !layout.is_floating(tree, node) ? .Float : .Split_Auto
 	content := layout.Content{.Neovim, pane.id}
 	if !pane_place(app, w, workspace, tab_index, node, content, placement, focus, ratio, direction) {
 		neovim_pane_remove(app, pane.id)
@@ -1105,15 +1127,8 @@ neovim_markdown_open_placed :: proc(
 ) -> bool {
 	acting, beside, found := pane_placement_window(app, w, node, placement)
 	if !found {return false}
-	pane := neovim_pane_create(app, path, filepath_dir_or_home(path), markdown_pane = true)
-	if pane == nil {return false}
 	tab := acting.workspace.selected
-	if !pane_place(app, acting, acting.workspace, tab, beside, {.Neovim, pane.id}, placement, true) {
-		neovim_pane_remove(app, pane.id)
-		return false
-	}
-	acting.dirty = true
-	return true
+	return neovim_markdown_place(app, acting, acting.workspace, tab, beside, path, placement, true)
 }
 
 @(private = "file")

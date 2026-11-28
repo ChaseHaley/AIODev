@@ -169,17 +169,27 @@ try {
     $preference = Invoke-Aio @('settings.get', '--name', 'pane.web_floating')
     Check ($preference.Code -eq 0 -and $preference.Text -eq 'false') 'the flag changed the saved preference'
 
-    # The same CLI flag works on every single-pane opener.
+    # The same CLI flag works on every single-pane opener, beside the floating shell the first one adds.
+    # Markdown floats in both editors (D-111); the Neovim one needs nvim on PATH.
     $markdown = Join-Path $work 'float.md'
     Set-Content -LiteralPath $markdown '# Floating Markdown'
     $openers = @(
         @{ Kind = 'terminal'; Args = @('pane.split', '--float', '--bounds', '0.1,0.1,0.6,0.6') }
-        @{ Kind = 'markdown'; Args = @('pane.open_markdown', '--float', $markdown) }
+        @{ Kind = 'markdown'; Editor = 'builtin'; Args = @('pane.open_markdown', '--float', $markdown) }
+    )
+    if (Get-Command nvim -ErrorAction SilentlyContinue) {
+        $openers += @{ Kind = 'neovim'; Editor = 'neovim'; Args = @('pane.open_markdown', '--float', $markdown) }
+    }
+    $openers += @(
         @{ Kind = 'changes'; Args = @('pane.agent_changes', '--float') }
         @{ Kind = 'settings'; Args = @('settings.open', '--float') }
     )
     $count = 2
     foreach ($opener in $openers) {
+        if ($opener.Editor) {
+            $set = Invoke-Aio @('settings.set', '--name', 'markdown.editor', $opener.Editor)
+            Check ($set.Code -eq 0) "settings.set markdown.editor $($opener.Editor): $($set.Text)"
+        }
         $result = Invoke-Aio $opener.Args
         Check ($result.Code -eq 0) "$($opener.Args[0]): $($result.Text)"
         $count++
