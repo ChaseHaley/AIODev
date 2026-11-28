@@ -12,21 +12,22 @@ import "cosmos:ui"
 import "cosmos:host"
 
 // While Zoom, Fill window or Fullscreen shows one tiled pane of a tab that has others, that pane's header
-// carries a glyph of the tab's tiled layout. Hovering the glyph shows the other panes as the taskbar
-// previews a program's windows: a tile for each, its badge, title and status dot over a live thumbnail of
-// its content, whatever its kind; clicking one shows it in the same view (D-087, WORK-686). The glyph only
-// answers "here are your other panes": it looks the same in every view and does not leave it. The
-// thumbnails stay while the pointer heads from the glyph to them (ui.Hover_Reveal).
+// carries a glyph of the tab's tiled layout. Hovering the glyph shows every tiled pane as the taskbar
+// previews a program's windows: a tile for each in layout order, its badge, title and status dot over a
+// live thumbnail of its content, whatever its kind, and the shown pane's ringed in the accent; clicking
+// another shows it in the same view (D-087, WORK-686). The glyph only answers "here are your other panes":
+// it looks the same in every view and does not leave it. The thumbnails stay while the pointer heads from
+// the glyph to them (ui.Hover_Reveal).
 
 // The thumbnails' reveal from the glyph, the tile under the pointer, and while the thumbnails show, a
-// render state for each hidden terminal they draw.
+// render state for each terminal they draw.
 Hidden_Panes_State :: struct {
 	reveal:   ui.Hover_Reveal,
 	hovered:  Maybe(int),
 	previews: [dynamic]Hidden_Pane_Preview,
 }
 
-// A hidden terminal's own view of its screen, read only for its thumbnail.
+// A terminal's own view of its screen for its thumbnail, apart from the view its pane draws with.
 @(private)
 Hidden_Pane_Preview :: struct {
 	content: layout.Content,
@@ -36,7 +37,7 @@ Hidden_Pane_Preview :: struct {
 }
 
 // The glyph and thumbnails of the pane a window's view shows alone, built in temporary memory. `placed`
-// puts every tiled pane where the split view would.
+// puts the shown pane where it is and every other tiled pane where the split view would.
 @(private = "file")
 Hidden_Panes :: struct {
 	glyph, surface: render.Rect,
@@ -52,8 +53,8 @@ hidden_panes_glyph_shown :: proc(w: ^Window, pane: layout.Pane_Rect) -> bool {
 	return tree != nil && pane.node == layout.focus_tiled(tree) && layout.shown_pane_count(tree) > 1
 }
 
-// Every tiled pane of the tab, placed as the split view would place it, a hidden one with a grid at that
-// grid's size (hidden_pane_grid_size); false while no pane carries the glyph.
+// Every tiled pane of the tab: the shown one where it is, the others placed as the split view would place
+// them, one with a grid at that grid's size (hidden_pane_grid_size); false while no pane carries the glyph.
 @(private = "file")
 hidden_panes_of :: proc(app: ^App, w: ^Window) -> (h: Hidden_Panes, ok: bool) {
 	for pane in window_tiled_rects(w) {
@@ -69,7 +70,11 @@ hidden_panes_of :: proc(app: ^App, w: ^Window) -> (h: Hidden_Panes, ok: bool) {
 			r := placed.rect
 			entry := workspace_session_for_content(app, placed.content)
 			grid, kept := hidden_pane_grid_size(app, w, placed.content, entry)
-			if kept && placed.node != pane.node {placed.rect.width, placed.rect.height = grid.x, grid.y}
+			if placed.node == pane.node {
+				placed.rect = pane.rect
+			} else if kept {
+				placed.rect.width, placed.rect.height = grid.x, grid.y
+			}
 			body := pane_body_rect(w, placed)
 			status, _ := pane_status_line(app, content_status(app, placed.content, entry))
 			h.panes[i] = {
@@ -133,14 +138,13 @@ hidden_panes_glyph_draw :: proc(app: ^App, w: ^Window, box: render.Rect) {
 	views.hidden_panes_glyph_draw(&w.list, app.theme, box, h.panes, w.hidden_panes.reveal.open, w.scale)
 }
 
-// Draws the thumbnails above the panes while they show: the flyout and each tile's row, each hidden pane's
-// content shrunk into its tile, then the thumbnails' outlines.
+// Draws the thumbnails above the panes while they show: the flyout and each tile's row, each pane's content
+// shrunk into its tile, then the thumbnails' outlines.
 hidden_panes_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if !w.hidden_panes.reveal.open {return .Ok}
 	h, ok := hidden_panes_of(app, w)
 	if !ok {return .Ok}
 	for &pane, i in h.panes {
-		if pane.shown {continue}
 		entry := workspace_session_for_content(app, h.placed[i].content)
 		badge, result := content_badge(app, entry, h.placed[i].content, ui.ICON_BUTTON * w.scale)
 		if result != .Ok {return result}
@@ -158,8 +162,8 @@ hidden_panes_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	w.pointer = {-width, -height}
 	defer w.pointer = pointer
 	for pane, i in h.panes {
-		if pane.shown {continue}
-		if result = hidden_pane_thumbnail_draw(app, w, h.placed[i], h.tiles[i].thumbnail); result != .Ok {
+		result = hidden_pane_thumbnail_draw(app, w, h.placed[i], h.tiles[i].thumbnail, pane.shown)
+		if result != .Ok {
 			return result
 		}
 	}
@@ -170,14 +174,16 @@ hidden_panes_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	return .Ok
 }
 
-// Draws hidden `pane` below its header, laid out where the split view puts it, then shrinks the drawing,
-// and a web pane's page, into `thumbnail`.
+// Draws `pane` below its header where it is laid out, then shrinks the drawing, and a hidden web pane's
+// page, into `thumbnail`. The shown web pane's page stays in its pane, so its thumbnail has the page's
+// frame only.
 @(private = "file")
 hidden_pane_thumbnail_draw :: proc(
 	app: ^App,
 	w: ^Window,
 	pane: layout.Pane_Rect,
 	thumbnail: render.Rect,
+	shown: bool,
 ) -> render.Build_Status {
 	body := pane_body_rect(w, pane)
 	if body.width < 1 || body.height < 1 || thumbnail.width < 1 || thumbnail.height < 1 {return .Ok}
@@ -188,19 +194,23 @@ hidden_pane_thumbnail_draw :: proc(
 	}
 	card := len(w.list.rects)
 	_ = render.push_rect(&w.list, {rect = body, color = app.theme.pane})
+	page := pane.content.kind == .Web ? web_find(app, pane.content.id) : nil
+	placement: Web_Placement
+	if page != nil {placement = page.placement}
 	background, result := hidden_pane_content_draw(app, w, pane)
+	if page != nil && shown {page.placement = placement}
 	if result != .Ok {return result}
 	if card < len(w.list.rects) {w.list.rects[card].color = background}
 	render.draw_scale(&w.list, mark, {body.x, body.y}, factor)
 	render.draw_translate(&w.list, mark, {thumbnail.x - body.x, thumbnail.y - body.y}, thumbnail)
-	if pane.content.kind == .Web {
+	if page != nil && !shown {
 		origin := [2]f32{thumbnail.x - body.x * factor, thumbnail.y - body.y * factor}
 		web_page_shrink(app, w, pane.content.id, factor, origin)
 	}
 	return .Ok
 }
 
-// Draws what hidden `pane` shows, as its own view would at its place, and returns its background.
+// Draws what `pane` shows, as its own view would at its place, and returns its background.
 @(private = "file")
 hidden_pane_content_draw :: proc(
 	app: ^App,
@@ -321,7 +331,7 @@ hidden_panes_hit :: proc(app: ^App, w: ^Window, x, y: f32) -> (h: Hidden_Panes, 
 	if render.rect_contains(h.glyph, x, y) {return h, cell, true}
 	if !w.hidden_panes.reveal.open || !render.rect_contains(h.surface, x, y) {return}
 	for tile, i in h.tiles {
-		if !h.panes[i].shown && render.rect_contains(tile.rect, x, y) {cell = i; break}
+		if render.rect_contains(tile.rect, x, y) {cell = i; break}
 	}
 	return h, cell, true
 }
@@ -376,7 +386,8 @@ hidden_panes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: inpu
 	if owner == .Hidden_Panes {pointer_set(app, w, hovered != nil ? .Hand : .Arrow)}
 }
 
-// The flyout takes both halves of a click; a press on a tile shows its pane in the same view.
+// The flyout takes both halves of a click; a press on another pane's tile shows that pane in the same view,
+// and on the shown pane's only closes the flyout.
 @(private)
 hidden_panes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	gesture_swallow(w, e.button, .Hidden_Panes)
@@ -384,7 +395,7 @@ hidden_panes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	h, cell, _ := hidden_panes_hit(app, w, f32(e.x), f32(e.y))
 	if cell < 0 {return}
 	hidden_panes_close(w)
-	pane_focus(app, w, h.placed[cell].node)
+	if !h.panes[cell].shown {pane_focus(app, w, h.placed[cell].node)}
 }
 
 @(private)
@@ -399,11 +410,9 @@ when AIO_CONTROL {
 		state_rect(r, "panes.hidden_map", ok && w.hidden_panes.reveal.open ? h.surface : {})
 		state_value(r, "panes.hidden_map_hover", w.hidden_panes.hovered.? or_else -1)
 		state_value(r, "panes.hidden_map_aiming", w.hidden_panes.reveal.aiming)
-		// Each hidden pane's tile by its place in the tab's layout, so a drive can point at one.
+		// Each pane's tile by its place in the tab's layout, so a drive can point at one.
 		if ok && w.hidden_panes.reveal.open {
-			for tile, i in h.tiles {
-				if !h.panes[i].shown {state_rect(r, state_key("panes.hidden_tile.%d", i), tile.rect)}
-			}
+			for tile, i in h.tiles {state_rect(r, state_key("panes.hidden_tile.%d", i), tile.rect)}
 		}
 	}
 }

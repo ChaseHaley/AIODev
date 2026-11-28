@@ -88,8 +88,9 @@ hidden_panes_glyph_sticks_to_the_right_end_while_buttons_hide :: proc(t: ^testin
 }
 
 // Hovering the glyph opens the thumbnails, which stay open across the gap, while the pointer heads
-// diagonally for a far tile over the header, and over the tiles; a press on a tile shows that pane in the
-// same view. Turning away from the thumbnails closes them.
+// diagonally for a far tile over the header, and over the tiles. A press on the shown pane's tile only
+// closes them; a press on another pane's tile shows that pane in the same view. Turning away from the
+// thumbnails closes them.
 @(test)
 hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -107,8 +108,12 @@ hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.
 
 	move(s, w, g.x + g.width / 2, g.y + g.height / 2)
 	testing.expect(t, w.hidden_panes.reveal.open, "hovering the glyph opens the thumbnails")
+	shown := app.pane_body_rect(w, app.window_tiled_rects(w)[0])
 	body := app.pane_body_rect(w, right)
-	panes := []views.Hidden_Pane{{shown = true}, {size = {body.width, body.height}}}
+	panes := []views.Hidden_Pane {
+		{shown = true, size = {shown.width, shown.height}},
+		{size = {body.width, body.height}},
+	}
 	tiles: [2]views.Hidden_Panes_Tile
 	surface := views.hidden_panes_flyout_layout(g, panes, f32(w.width), f32(w.height), w.scale, tiles[:])
 	move(s, w, g.x + g.width / 2, (g.y + g.height + surface.y) / 2)
@@ -122,8 +127,21 @@ hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.
 	move(s, w, aim.x, aim.y)
 	testing.expect(t, w.hidden_panes.reveal.open && w.hidden_panes.reveal.aiming, "heading for them keeps them")
 
-	// The right pane is the only hidden one, so its tile fills the flyout inside its padding.
-	x, y := surface.x + surface.width / 2, surface.y + surface.height / 2
+	// The shown pane's tile comes first, in layout order; choosing it keeps the view as it is.
+	center :: proc(r: render.Rect) -> [2]f32 {return {r.x + r.width / 2, r.y + r.height / 2}}
+	at := center(tiles[0].rect)
+	move(s, w, at.x, at.y)
+	testing.expect_value(t, w.hidden_panes.hovered.? or_else -1, 0)
+	gesture_button(s, w, .Left, true, at.x, at.y)
+	gesture_button(s, w, .Left, false, at.x, at.y)
+	testing.expect(t, !w.hidden_panes.reveal.open, "choosing the shown pane closes the thumbnails")
+	testing.expect_value(t, app.window_tree(w).focus, left.node)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+
+	move(s, w, g.x + g.width / 2, g.y + g.height / 2)
+	testing.expect(t, w.hidden_panes.reveal.open)
+	at = center(tiles[1].rect)
+	x, y := at.x, at.y
 	move(s, w, x, y)
 	testing.expect_value(t, w.hidden_panes.hovered.? or_else -1, 1)
 	gesture_button(s, w, .Left, true, x, y)

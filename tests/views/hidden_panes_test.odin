@@ -13,9 +13,9 @@ inside :: proc(inner, outer: render.Rect) -> bool {
 		inner.y + inner.height <= outer.y + outer.height + 0.01
 }
 
-// As the taskbar previews windows (WORK-686): one tile for each hidden pane, side by side under the glyph
-// and ending at its right, each thumbnail in its pane's shape and inside its tile, under the tile's row.
-// The shown pane gets no tile.
+// As the taskbar previews windows (WORK-686): one tile for each pane, the shown one included, side by side
+// under the glyph and ending at its right, each thumbnail in its pane's shape and inside its tile, under the
+// tile's row.
 @(test)
 hidden_panes_flyout_tiles_keep_each_pane_shape :: proc(t: ^testing.T) {
 	scale := f32(1.5)
@@ -28,22 +28,21 @@ hidden_panes_flyout_tiles_keep_each_pane_shape :: proc(t: ^testing.T) {
 	}
 	tiles: [4]views.Hidden_Panes_Tile
 	surface := views.hidden_panes_flyout_layout(glyph, panes, 2000, 1200, scale, tiles[:])
-	testing.expect_value(t, tiles[0], views.Hidden_Panes_Tile{})
 	testing.expect(t, surface.y >= glyph.y + glyph.height, "the flyout hangs under the glyph")
 	testing.expect(t, math.abs(surface.x + surface.width - (glyph.x + glyph.width + ui.SPACE_1 * scale)) < 1,
 		"the flyout ends just past the glyph")
-	for tile, i in tiles[1:] {
-		pane := panes[i + 1]
+	for tile, i in tiles {
+		pane := panes[i]
 		thumb := tile.thumbnail
-		testing.expectf(t, inside(tile.rect, surface) && inside(thumb, tile.rect), "%d: nested", i + 1)
-		testing.expectf(t, thumb.y >= tile.title.y + tile.title.height, "%d: under its row", i + 1)
+		testing.expectf(t, inside(tile.rect, surface) && inside(thumb, tile.rect), "%d: nested", i)
+		testing.expectf(t, thumb.y >= tile.title.y + tile.title.height, "%d: under its row", i)
 		testing.expectf(t, math.abs(thumb.width / thumb.height - pane.size.x / pane.size.y) < 0.02,
-			"%d: keeps the pane's shape", i + 1)
+			"%d: keeps the pane's shape", i)
 		testing.expectf(t, thumb.width <= 200 * scale + 0.5 && thumb.height <= 125 * scale + 0.5,
-			"%d: fits the thumbnail box", i + 1)
-		testing.expect_value(t, tile.rect.y, tiles[1].rect.y)
+			"%d: fits the thumbnail box", i)
+		testing.expect_value(t, tile.rect.y, tiles[0].rect.y)
 	}
-	testing.expect(t, tiles[1].rect.x + tiles[1].rect.width < tiles[2].rect.x, "tiles run left to right")
+	testing.expect(t, tiles[0].rect.x + tiles[0].rect.width < tiles[1].rect.x, "tiles run left to right")
 }
 
 // A window too narrow for the row shrinks the tiles, then wraps them into rows, always inside the window.
@@ -60,7 +59,7 @@ hidden_panes_flyout_fits_the_window :: proc(t: ^testing.T) {
 	testing.expect(t, inside(surface, window), "the flyout stays inside the window")
 	rows: map[f32]bool
 	defer delete(rows)
-	for tile in tiles[1:] {
+	for tile in tiles {
 		testing.expect(t, inside(tile.rect, surface))
 		testing.expect(t, tile.thumbnail.width < 200, "the tiles shrink")
 		rows[tile.rect.y] = true

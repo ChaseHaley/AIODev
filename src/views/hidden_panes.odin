@@ -4,8 +4,8 @@ import "core:math"
 import "cosmos:render"
 import "cosmos:ui"
 
-// One tiled pane of a tab whose view shows a single pane, for the glyph and the thumbnails that show the
-// others.
+// One tiled pane of a tab whose view shows a single pane, for the glyph and the thumbnails that show every
+// tiled pane.
 Hidden_Pane :: struct {
 	// Where the pane sits in the tab, as fractions of the tiled area.
 	rect:   render.Rect,
@@ -81,8 +81,9 @@ hidden_panes_glyph_draw :: proc(
 }
 
 // The flyout under the glyph `box`, its right edge just past the glyph's, kept inside a `width` by `height`
-// window, and in `out` a tile for each hidden pane of `panes` in order; the shown pane's stays empty. Tiles
-// sit in one row, shrinking to fit the window, and wrap into rows once they would get too small.
+// window, and in `out` a tile for each of `panes` in order, the shown pane's among them, as the taskbar
+// previews the active window with the rest. Tiles sit in one row, shrinking to fit the window, and wrap
+// into rows once they would get too small.
 hidden_panes_flyout_layout :: proc(
 	box: render.Rect,
 	panes: []Hidden_Pane,
@@ -105,8 +106,7 @@ hidden_panes_flyout_layout :: proc(
 	surface := size + 2 * edge
 	x := clamp(box.x + box.width + inset - surface.x, inset, max(inset, width - surface.x - inset))
 	origin := [2]f32{math.round(x + edge), math.round(top + edge)}
-	for &tile, i in out[:min(len(out), len(panes))] {
-		if panes[i].shown {continue}
+	for &tile in out[:min(len(out), len(panes))] {
 		tile.rect.x += origin.x
 		tile.rect.y += origin.y
 		tile.title.x += origin.x
@@ -117,8 +117,8 @@ hidden_panes_flyout_layout :: proc(
 	return {origin.x - edge, origin.y - edge, surface.x, surface.y}
 }
 
-// Lays the hidden panes' tiles out from the origin at `factor` of their full size, starting a new row
-// where a tile would pass `limit`. Returns the size they take.
+// Lays the tiles out from the origin at `factor` of their full size, starting a new row where a tile would
+// pass `limit`. Returns the size they take.
 @(private = "file")
 hidden_panes_flow :: proc(
 	panes: []Hidden_Pane,
@@ -133,8 +133,6 @@ hidden_panes_flow :: proc(
 	x, y, widest: f32
 	for pane, i in panes {
 		if i >= len(out) {break}
-		out[i] = {}
-		if pane.shown {continue}
 		fit := pane.size.x > 0 && pane.size.y > 0 ? min(room.x / pane.size.x, room.y / pane.size.y) : 0
 		thumb := [2]f32{math.round(pane.size.x * fit), math.round(pane.size.y * fit)}
 		column := max(thumb.x, math.round(HIDDEN_PANES_COLUMN_MIN * scale * factor))
@@ -186,7 +184,7 @@ hidden_panes_flyout_open :: proc(
 	badge := ui.ICON_BUTTON * scale
 	gap := ui.SPACE_2 * scale
 	for pane, i in panes {
-		if pane.shown || i >= len(tiles) {continue}
+		if i >= len(tiles) {continue}
 		tile := tiles[i]
 		if i == hovered {
 			radius := ui.RADIUS_CONTROL * scale
@@ -217,8 +215,8 @@ hidden_panes_flyout_open :: proc(
 	return true, .Ok
 }
 
-// Finishes the flyout over the thumbnails: a hairline round each, so a pane the colour of the flyout
-// still reads as a window.
+// Finishes the flyout over the thumbnails: a hairline round each, so a pane the colour of the flyout still
+// reads as a window, and an accent ring round the shown pane's.
 hidden_panes_flyout_finish :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -230,7 +228,14 @@ hidden_panes_flyout_finish :: proc(
 	if render.push_layer(list, surface, ui.RADIUS_OVERLAY * scale) != .None {return}
 	radius := hidden_panes_thumbnail_radius(scale)
 	for pane, i in panes {
-		if pane.shown || i >= len(tiles) || tiles[i].thumbnail.width < 1 {continue}
-		ui.draw_rect(list, {rect = tiles[i].thumbnail, color = theme.border, radius = radius, stroke = 1})
+		if i >= len(tiles) || tiles[i].thumbnail.width < 1 {continue}
+		if pane.shown {
+			ring := 1.5 * scale
+			r := tiles[i].thumbnail
+			r = {r.x - ring, r.y - ring, r.width + 2 * ring, r.height + 2 * ring}
+			ui.draw_rect(list, {rect = r, color = theme.accent, radius = radius + ring, stroke = ring})
+		} else {
+			ui.draw_rect(list, {rect = tiles[i].thumbnail, color = theme.border, radius = radius, stroke = 1})
+		}
 	}
 }
