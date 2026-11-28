@@ -104,6 +104,15 @@ Neovim_Window_Hook :: struct {
 	// Optional predicate to suppress cell-aligned overlay floats (e.g. treesitter-context) anchored
 	// to a custom-rendered window: suppressed floats cast no shadow, blur, or cells.
 	hide_grid:     proc(data: rawptr, grid: ^neovim.Grid_View) -> bool,
+	// Optional pixel shift applied to a grid (e.g. aligning cursor-anchored floats such as
+	// completion menus and their child docs/scrollbars to a custom-rendered window's cursor).
+	grid_offset:   proc(
+		data: rawptr,
+		grid: ^neovim.Grid_View,
+		screen: ^neovim.Screen,
+		origin: [2]f32,
+		metrics: Metrics,
+	) -> [2]f32,
 }
 
 // Changing the cursor's shape or the grid's geometry puts the cursor where it is at once, as a
@@ -362,17 +371,20 @@ neovim_move_of :: proc(v: ^Neovim_View, grid: int) -> ^Neovim_Move {
 @(private)
 neovim_grid_origin :: proc(
 	v: ^Neovim_View,
+	s: ^neovim.Screen,
 	grid: ^neovim.Grid_View,
 	origin: [2]f32,
 	metrics: Metrics,
+	hook: Neovim_Window_Hook = {},
 ) -> [2]f32 {
 	cell := [2]f32{metrics.cell_width, metrics.cell_height}
 	to := [2]f32{f32(grid.column), f32(grid.row)} * cell
+	extra := hook.grid_offset != nil ? hook.grid_offset(hook.data, grid, s, origin, metrics) : [2]f32{}
 	move := neovim_move_of(v, grid.id)
-	if move == nil || move.t >= 1 {return origin + to}
+	if move == nil || move.t >= 1 {return origin + to + extra}
 	fraction := to - {math.floor(to.x), math.floor(to.y)}
 	at := move.at * cell - fraction
-	return origin + {math.round(at.x), math.round(at.y)} + fraction
+	return origin + {math.round(at.x), math.round(at.y)} + fraction + extra
 }
 
 // The place a split's new window is drawn inside while it slides out of the split line.
@@ -516,7 +528,7 @@ neovim_build :: proc(
 	for &grid, index in s.grids {
 		hidden := hook.hide_grid != nil && hook.hide_grid(hook.data, &grid)
 		draw := Neovim_Grid_Draw {
-			origin  = neovim_grid_origin(v, &grid, origin, metrics),
+			origin  = neovim_grid_origin(v, s, &grid, origin, metrics, hook),
 			opacity = neovim_grid_opacity(&grid, style),
 		}
 		layer := pane
@@ -578,11 +590,13 @@ neovim_float_run_end :: proc(grids: []neovim.Grid_View, first: int) -> int {
 @(private)
 neovim_grid_rect :: proc(
 	v: ^Neovim_View,
+	s: ^neovim.Screen,
 	grid: ^neovim.Grid_View,
 	origin: [2]f32,
 	metrics: Metrics,
+	hook: Neovim_Window_Hook = {},
 ) -> render.Rect {
-	at := neovim_grid_origin(v, grid, origin, metrics)
+	at := neovim_grid_origin(v, s, grid, origin, metrics, hook)
 	return {at.x, at.y, f32(grid.columns) * metrics.cell_width, f32(grid.rows) * metrics.cell_height}
 }
 
@@ -615,7 +629,7 @@ neovim_float_backdrops :: proc(
 		for &grid in run {
 			if hook.hide_grid != nil && hook.hide_grid(hook.data, &grid) {continue}
 			if !neovim_see_through(s, &grid, neovim_grid_opacity(&grid, style)) {continue}
-			area := neovim_intersect(pane.clip, neovim_grid_rect(v, &grid, origin, metrics))
+			area := neovim_intersect(pane.clip, neovim_grid_rect(v, s, &grid, origin, metrics, hook))
 			if area.width <= 0 || area.height <= 0 {continue}
 			if render.push_backdrop_blur(list, area, style.float_blur) != .None {return false}
 		}
@@ -629,7 +643,7 @@ neovim_float_backdrops :: proc(
 			if render.push_layer(list, pane.clip, pane.radius) != .None {return false}
 			pushed = true
 		}
-		r := neovim_grid_rect(v, &grid, origin, metrics)
+		r := neovim_grid_rect(v, s, &grid, origin, metrics, hook)
 		caster := render.Rect_Instance {
 			rect     = {r.x + shadow.offset.x, r.y + shadow.offset.y, r.width, r.height},
 			color    = shadow.color,
@@ -680,7 +694,7 @@ neovim_cursor_place :: proc(
 	if grid.kind == .Window && hook.cursor_cell != nil {
 		top, rows := neovim_viewport(grid)
 		if rows > 0 {
-			draw_origin := neovim_grid_origin(v, grid, origin, metrics)
+			draw_origin := neovim_grid_origin(v, s, grid, origin, metrics, hook)
 			viewport := render.Rect {
 				draw_origin.x, draw_origin.y + f32(top) * metrics.cell_height,
 				f32(grid.columns) * metrics.cell_width, f32(rows) * metrics.cell_height,
@@ -696,7 +710,7 @@ neovim_cursor_place :: proc(
 		}
 	}
 	if !custom {
-		cell = neovim_cursor_cell(v, grid, row, column, origin, metrics)
+		cell = neovim_cursor_cell(v, s, grid, row, column, origin, metrics, hook)
 	}
 	placed.paint, placed.moving = neovim_cursor_begin(
 		v, s, grid, cell, style, metrics, origin, frame_time, custom,
@@ -873,10 +887,12 @@ neovim_cursor_draw :: proc(
 @(private)
 neovim_cursor_cell :: proc(
 	v: ^Neovim_View,
+	s: ^neovim.Screen,
 	grid: ^neovim.Grid_View,
 	row, column: int,
 	origin: [2]f32,
 	metrics: Metrics,
+	hook: Neovim_Window_Hook = {},
 ) -> render.Rect {
 	wide := column + 1 < grid.columns && grid.cells[row * grid.columns + column + 1].glyph == 0
 	y := f32(row)
@@ -884,8 +900,8 @@ neovim_cursor_cell :: proc(
 	if scroll := neovim_scroll_of(v, grid.id); scroll != nil && row >= top && row < top + rows {
 		y = clamp(y - scroll.position, f32(top), f32(top + rows - 1))
 	}
-	// How far the grid's slide still has it from its place; nothing at rest.
-	slide := neovim_grid_origin(v, grid, origin, metrics) -
+	// How far the grid's slide (and any hook offset) has it from its grid place.
+	slide := neovim_grid_origin(v, s, grid, origin, metrics, hook) -
 		(origin + {f32(grid.column) * metrics.cell_width, f32(grid.row) * metrics.cell_height})
 	cell := render.Rect {
 		slide.x + origin.x + f32(grid.column + column) * metrics.cell_width,

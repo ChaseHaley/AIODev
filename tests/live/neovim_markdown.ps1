@@ -144,6 +144,14 @@ try {
     Send-Command 'lua pcall(vim.api.nvim_win_close, vim.g.tsc_win, true)'
     Wait-For 'neovim.floats' '0'
 
+    # Cursor-anchored completion menu + child docs float align to the rich Markdown cursor.
+    Send-Command "lua local mb=vim.api.nvim_create_buf(false,true); vim.api.nvim_buf_set_lines(mb,0,-1,false,{' 2x1table~ ',' 2x2table~ ',' 2x3table~ '}); local mw=vim.api.nvim_open_win(mb,false,{relative='cursor',row=1,col=0,width=14,height=3,border='single'}); local db=vim.api.nvim_create_buf(false,true); vim.api.nvim_buf_set_lines(db,0,-1,false,{' | Col1 | ',' | ---- | ',' Insert table '}); local dw=vim.api.nvim_open_win(db,false,{relative='win',win=mw,row=0,col=15,width=16,height=3,border='single'}); vim.g.cmp_m=mw; vim.g.cmp_d=dw"
+    Wait-For 'neovim.floats' '2'
+    Start-Sleep -Milliseconds 150
+    Capture '05c-completion-aligned.png'
+    Send-Command 'lua pcall(vim.api.nvim_win_close, vim.g.cmp_d, true); pcall(vim.api.nvim_win_close, vim.g.cmp_m, true)'
+    Wait-For 'neovim.floats' '0'
+
     # Toggle rich Markdown off via :AioMarkdownDisable, then back on via palette command.
     Send-Command 'AioMarkdownDisable'
     Wait-For 'neovim.markdown_windows' '0'

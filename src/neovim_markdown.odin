@@ -7,6 +7,7 @@ import "aio:neovim"
 import "aio:term_view"
 import "aio:views"
 import "core:log"
+import "core:math"
 import "core:strings"
 import "cosmos:colour"
 import "cosmos:input"
@@ -37,9 +38,14 @@ Neovim_Markdown_Win :: struct {
 	revealed_col:    int,
 	revealed_init:   bool,
 	// Viewport pixel rect where this window last drew.
-	viewport:        render.Rect,
+	viewport:          render.Rect,
+	// Last known Neovim monospace cursor cell inside this window's grid, for anchoring floats even
+	// while focus temporarily moves into a hover/docs float.
+	nvim_cursor_row:   int,
+	nvim_cursor_col:   int,
+	nvim_cursor_valid: bool,
 	// Saved x coordinate in view-local pixels for gj/gk stepping across shorter lines.
-	goal_x:          f32,
+	goal_x:            f32,
 	// Heading anchor to scroll and jump to once the buffer loads.
 	pending_heading: string,
 	// Display-offset ranges for hlsearch and <C-v> Visual Block.
@@ -342,6 +348,7 @@ neovim_markdown_hook :: proc(ctx: ^Neovim_Md_Draw_Ctx) -> term_view.Neovim_Windo
 		draw_viewport = neovim_md_hook_draw,
 		cursor_cell   = neovim_md_hook_cursor,
 		hide_grid     = neovim_md_hook_hide_grid,
+		grid_offset   = neovim_md_hook_grid_offset,
 	}
 }
 
@@ -351,6 +358,158 @@ neovim_md_hook_hide_grid :: proc(data: rawptr, grid: ^neovim.Grid_View) -> bool 
 	ctx := (^Neovim_Md_Draw_Ctx)(data)
 	if !ctx.app.settings.neovim.rich_markdown {return false}
 	return neovim.markdown_float_hidden(&ctx.pane.client.markdown, grid.window)
+}
+
+@(private = "file")
+neovim_md_hook_grid_offset :: proc(
+	data: rawptr,
+	grid: ^neovim.Grid_View,
+	screen: ^neovim.Screen,
+	origin: [2]f32,
+	metrics: term_view.Metrics,
+) -> [2]f32 {
+	ctx := (^Neovim_Md_Draw_Ctx)(data)
+	return neovim_md_float_offset(ctx.app, ctx.w, ctx.pane, grid, screen, origin, metrics)
+}
+
+// Computes the pixel shift for a cursor-anchored float (completion menu, child docs, scrollbars,
+// LSP hover) bound to a rich-Markdown window so the whole cluster tracks the proportional Markdown
+// cursor and stays clamped inside the Neovim screen.
+@(private = "file")
+neovim_md_float_offset :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Neovim_Pane,
+	grid: ^neovim.Grid_View,
+	s: ^neovim.Screen,
+	origin: [2]f32,
+	metrics: term_view.Metrics,
+) -> [2]f32 {
+	if grid.kind != .Float || !app.settings.neovim.rich_markdown {return {}}
+	target_win, anchored := neovim.markdown_float_anchor(&pane.client.markdown, grid.window)
+	if !anchored {return {}}
+	mw := neovim.markdown_window_find(&pane.client.markdown, target_win)
+	if !neovim_md_active(app, mw) {return {}}
+	buf := neovim.markdown_buffer_find(&pane.client.markdown, mw.buffer)
+	if buf == nil {return {}}
+	md_grid: ^neovim.Grid_View
+	for &candidate in s.grids {
+		if candidate.kind == .Window && candidate.window == target_win {
+			md_grid = &candidate
+			break
+		}
+	}
+	if md_grid == nil {return {}}
+	cw, ch := metrics.cell_width, metrics.cell_height
+	top := clamp(md_grid.margins[0], 0, md_grid.rows)
+	rows := max(0, md_grid.rows - top - max(md_grid.margins[1], 0))
+	if rows <= 0 {return {}}
+	viewport := render.Rect {
+		origin.x + f32(md_grid.column) * cw,
+		origin.y + f32(md_grid.row + top) * ch,
+		f32(md_grid.columns) * cw,
+		f32(rows) * ch,
+	}
+	win, g := neovim_md_fit_window(app, w, pane, mw, buf, viewport)
+	if win == nil {return {}}
+	if s.cursor_grid == md_grid.id {
+		win.nvim_cursor_row, win.nvim_cursor_col, win.nvim_cursor_valid = s.cursor_row, s.cursor_column, true
+	}
+	if !win.nvim_cursor_valid {return {}}
+	caret_src := neovim.markdown_pos_to_offset(buf, mw.cursor_line, mw.cursor_col)
+	caret_disp := markdown.live_display(&win.document, caret_src)
+	md_cell, found := views.markdown_caret_cell(&win.view, &win.document, caret_disp)
+	if !found {return {}}
+	md_cell.x += g.left
+	md_cell.y += g.top - f32(win.view.scroll)
+	nvim_cell := render.Rect {
+		origin.x + f32(md_grid.column + win.nvim_cursor_col) * cw,
+		origin.y + f32(md_grid.row + win.nvim_cursor_row) * ch,
+		cw,
+		ch,
+	}
+	// Union bounding box of the whole float cluster anchored to `target_win` (menu + docs + scrollbars)
+	// so every companion float moves by the exact same clamped delta and stays glued together.
+	min_x, min_y := max(f32), max(f32)
+	max_x, max_y := -max(f32), -max(f32)
+	for &f in s.grids {
+		if f.kind != .Float {continue}
+		if neovim.markdown_float_hidden(&pane.client.markdown, f.window) {continue}
+		ftarget, fok := neovim.markdown_float_anchor(&pane.client.markdown, f.window)
+		if !fok || ftarget != target_win {continue}
+		fx := origin.x + f32(f.column) * cw
+		fy := origin.y + f32(f.row) * ch
+		min_x = min(min_x, fx)
+		min_y = min(min_y, fy)
+		max_x = max(max_x, fx + f32(f.columns) * cw)
+		max_y = max(max_y, fy + f32(f.rows) * ch)
+	}
+	if max_x <= min_x || max_y <= min_y {return {}}
+	cluster := render.Rect{min_x, min_y, max_x - min_x, max_y - min_y}
+	screen_rect := render.Rect{origin.x, origin.y, f32(s.columns) * cw, f32(s.rows) * ch}
+	dx := md_cell.x - nvim_cell.x
+	nvim_mid_y := nvim_cell.y + nvim_cell.height * 0.5
+	dy: f32
+	if cluster.y >= nvim_mid_y {
+		// Cluster sits below Neovim's cursor: align below the Markdown cursor, flipping above if needed.
+		dy = (md_cell.y + md_cell.height) - (nvim_cell.y + nvim_cell.height)
+		if cluster.y + dy + cluster.height > screen_rect.y + screen_rect.height &&
+		   md_cell.y - screen_rect.y >= cluster.height {
+			dy = (md_cell.y - cluster.height) - cluster.y
+		}
+	} else if cluster.y + cluster.height <= nvim_mid_y {
+		// Cluster sits above Neovim's cursor: align above the Markdown cursor, flipping below if needed.
+		dy = md_cell.y - nvim_cell.y
+		if cluster.y + dy < screen_rect.y &&
+		   (screen_rect.y + screen_rect.height) - (md_cell.y + md_cell.height) >= cluster.height {
+			dy = (md_cell.y + md_cell.height) - cluster.y
+		}
+	} else {
+		dy = md_cell.y - nvim_cell.y
+	}
+	if cluster.width <= screen_rect.width {
+		dx = clamp(dx, screen_rect.x - cluster.x, screen_rect.x + screen_rect.width - (cluster.x + cluster.width))
+	} else {
+		dx = screen_rect.x - cluster.x
+	}
+	if cluster.height <= screen_rect.height {
+		dy = clamp(
+			dy, screen_rect.y - cluster.y, screen_rect.y + screen_rect.height - (cluster.y + cluster.height),
+		)
+	} else {
+		dy = screen_rect.y - cluster.y
+	}
+	return {math.round(dx), math.round(dy)}
+}
+
+// Translates a pointer point inside a shifted rich-Markdown float back into Neovim's unshifted grid
+// coordinates so mouse clicks and wheel events hit the right cell inside completion/docs/hover floats.
+@(private)
+neovim_md_unmap_float_point :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Neovim_Pane,
+	origin: [2]f32,
+	x, y: f32,
+) -> (
+	px, py: f32,
+) {
+	if !app.settings.neovim.rich_markdown || !pane.started || pane.exited {return x, y}
+	s := &pane.client.screen
+	cw, ch := w.metrics.cell_width, w.metrics.cell_height
+	#reverse for &grid in s.grids {
+		if grid.kind != .Float || !grid.focusable {continue}
+		if neovim.markdown_float_hidden(&pane.client.markdown, grid.window) {continue}
+		off := neovim_md_float_offset(app, w, pane, &grid, s, origin, w.metrics)
+		gr := render.Rect {
+			origin.x + f32(grid.column) * cw + off.x,
+			origin.y + f32(grid.row) * ch + off.y,
+			f32(grid.columns) * cw,
+			f32(grid.rows) * ch,
+		}
+		if render.rect_contains(gr, x, y) {return x - off.x, y - off.y}
+	}
+	return x, y
 }
 
 @(private = "file")
@@ -370,6 +529,10 @@ neovim_md_hook_cursor :: proc(
 	if buf == nil {return}
 	win, g := neovim_md_fit_window(ctx.app, ctx.w, ctx.pane, mw, buf, viewport)
 	if win == nil {return}
+	s := &ctx.pane.client.screen
+	if s.cursor_grid == grid.id {
+		win.nvim_cursor_row, win.nvim_cursor_col, win.nvim_cursor_valid = s.cursor_row, s.cursor_column, true
+	}
 	caret_src := neovim.markdown_pos_to_offset(buf, mw.cursor_line, mw.cursor_col)
 	caret_disp := markdown.live_display(&win.document, caret_src)
 	found: bool
@@ -510,9 +673,14 @@ neovim_md_window_at :: proc(
 	s := &pane.client.screen
 	cw, ch := w.metrics.cell_width, w.metrics.cell_height
 	#reverse for &grid in s.grids {
+		if grid.kind == .Float && neovim.markdown_float_hidden(&pane.client.markdown, grid.window) {continue}
+		off: [2]f32
+		if grid.kind == .Float {
+			off = neovim_md_float_offset(app, w, pane, &grid, s, box.origin, w.metrics)
+		}
 		gr := render.Rect {
-			box.origin.x + f32(grid.column) * cw,
-			box.origin.y + f32(grid.row) * ch,
+			box.origin.x + f32(grid.column) * cw + off.x,
+			box.origin.y + f32(grid.row) * ch + off.y,
 			f32(grid.columns) * cw,
 			f32(grid.rows) * ch,
 		}

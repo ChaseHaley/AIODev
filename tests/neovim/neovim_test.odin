@@ -2643,15 +2643,48 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 		len(c.markdown.hidden_floats),
 	)
 
-	// Disabling rich Markdown on the Markdown window immediately stops hiding its context floats.
+	// Simulate cursor-anchored completion menu + child docs + grandchild scrollbar on the Markdown
+	// window (all 3 should anchor to md_win), plus an editor-relative modal and a cursor-anchored
+	// float on the code split (neither should anchor to md_win).
+	anchor_cmd := fmt.tprintf(
+		":lua local function mkbuf() return vim.api.nvim_create_buf(false,true) end; " +
+		"local code_w = vim.api.nvim_get_current_win(); " +
+		"vim.api.nvim_open_win(mkbuf(),false,{{relative='cursor',row=1,col=0,width=8,height=2}}); " +
+		"vim.api.nvim_open_win(mkbuf(),false,{{relative='editor',row=2,col=2,width=8,height=2}}); " +
+		"vim.api.nvim_set_current_win(%d); " +
+		"local menu = vim.api.nvim_open_win(mkbuf(),false,{{relative='cursor',row=1,col=0,width=10,height=3}}); " +
+		"local docs = vim.api.nvim_open_win(mkbuf(),false,{{relative='win',win=menu,row=0,col=10,width=12,height=3}}); " +
+		"vim.api.nvim_open_win(mkbuf(),false,{{relative='win',win=docs,row=0,col=12,width=1,height=2}}); " +
+		"vim.api.nvim_set_current_win(code_w)<CR>",
+		md_win,
+	)
+	testing.expect_value(t, neovim.input(&c, anchor_cmd), neovim.Error.None)
+	anchored_three := false
+	began = time.tick_now()
+	for time.tick_since(began) < 3 * time.Second && !anchored_three {
+		_ = neovim.poll(&c)
+		if len(c.markdown.anchored_floats) == 3 {
+			all_md := true
+			for a in c.markdown.anchored_floats {if a.target_window != md_win {all_md = false}}
+			anchored_three = all_md
+		}
+		if !anchored_three {time.sleep(10 * time.Millisecond)}
+	}
+	testing.expectf(
+		t, anchored_three,
+		"expected 3 cursor-anchored floats (menu+docs+scrollbar) for md_win, got %d",
+		len(c.markdown.anchored_floats),
+	)
+
+	// Disabling rich Markdown on the Markdown window immediately stops hiding and anchoring its floats.
 	testing.expect_value(t, neovim.input(&c, fmt.tprintf(":lua vim.w[%d].aiodev_markdown=false; _G._aiodev_md_report()<CR>", md_win)), neovim.Error.None)
 	hidden_none := false
 	began = time.tick_now()
 	for time.tick_since(began) < 3 * time.Second && !hidden_none {
 		_ = neovim.poll(&c)
-		hidden_none = len(c.markdown.hidden_floats) == 0
+		hidden_none = len(c.markdown.hidden_floats) == 0 && len(c.markdown.anchored_floats) == 0
 		if !hidden_none {time.sleep(10 * time.Millisecond)}
 	}
-	testing.expect(t, hidden_none, "treesitter-context floats should unhide when rich Markdown is disabled")
+	testing.expect(t, hidden_none, "floats should unhide and unanchor when rich Markdown is disabled")
 	nvim_exits(t, &c)
 }

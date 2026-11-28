@@ -713,8 +713,9 @@ neovim_cell_of :: proc(
 ) -> [2]int {
 	box := pane_box(w.metrics, shown.rect, neovim_insets(app, w))
 	s := &pane.client.screen
-	column := int(math.floor((x - box.origin.x) / w.metrics.cell_width))
-	row := int(math.floor((y - box.origin.y) / w.metrics.cell_height))
+	px, py := neovim_md_unmap_float_point(app, w, pane, box.origin, x, y)
+	column := int(math.floor((px - box.origin.x) / w.metrics.cell_width))
+	row := int(math.floor((py - box.origin.y) / w.metrics.cell_height))
 	return {clamp(column, 0, max(s.columns - 1, 0)), clamp(row, 0, max(s.rows - 1, 0))}
 }
 

@@ -62,15 +62,23 @@ Markdown_Visual_Move :: struct {
 	count:     int,
 }
 
+// A cursor-anchored float (e.g. completion menu, docs, scrollbar, LSP hover) bound to a
+// rich-Markdown window so AIODev shifts it to align with the proportional Markdown cursor.
+Markdown_Anchored_Float :: struct {
+	float_window:  i64,
+	target_window: i64,
+}
+
 Markdown_State :: struct {
-	buffers:       [dynamic]Markdown_Buffer,
-	windows:       [dynamic]Markdown_Window,
-	hidden_floats: [dynamic]i64,
-	current_win:   i64,
-	mode:          Markdown_Mode,
-	hlsearch:      bool,
-	visual_moves:  [dynamic]Markdown_Visual_Move,
-	generation:    u64,
+	buffers:         [dynamic]Markdown_Buffer,
+	windows:         [dynamic]Markdown_Window,
+	hidden_floats:   [dynamic]i64,
+	anchored_floats: [dynamic]Markdown_Anchored_Float,
+	current_win:     i64,
+	mode:            Markdown_Mode,
+	hlsearch:        bool,
+	visual_moves:    [dynamic]Markdown_Visual_Move,
+	generation:      u64,
 }
 
 @(private)
@@ -231,21 +239,89 @@ local function report_windows()
 	end
 	vim.rpcnotify(channel, 'aiodev_md_state', curwin, mode, hl, wins)
 end
-local last_hidden = ''
-local function sync_hidden_floats()
+local cursor_floats = {}
+if not _G._aiodev_md_float_hooked then
+	_G._aiodev_md_float_hooked = true
+	local orig_open = vim.api.nvim_open_win
+	vim.api.nvim_open_win = function(buf, enter, cfg)
+		local w = orig_open(buf, enter, cfg)
+		if w and w ~= 0 and type(cfg) == 'table' then
+			if cfg.relative == 'cursor' then cursor_floats[w] = true
+			elseif cfg.relative ~= nil then cursor_floats[w] = nil end
+		end
+		return w
+	end
+	local orig_cfg = vim.api.nvim_win_set_config
+	vim.api.nvim_win_set_config = function(w, cfg)
+		orig_cfg(w, cfg)
+		if type(cfg) == 'table' and cfg.relative ~= nil then
+			local id = w == 0 and vim.api.nvim_get_current_win() or w
+			if cfg.relative == 'cursor' then cursor_floats[id] = true
+			elseif cfg.relative ~= '' then cursor_floats[id] = nil end
+		end
+	end
+end
+local last_floats = ''
+local function sync_floats()
+	local wins = vim.api.nvim_tabpage_list_wins(0)
+	local cfgs = {}
+	for _, win in ipairs(wins) do cfgs[win] = vim.api.nvim_win_get_config(win) end
+	for w, _ in pairs(cursor_floats) do
+		if not cfgs[w] then cursor_floats[w] = nil end
+	end
 	local hidden = {}
-	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+	local hidden_set = {}
+	for _, win in ipairs(wins) do
 		if vim.w[win].treesitter_context or vim.w[win].treesitter_context_line_number then
-			local cfg = vim.api.nvim_win_get_config(win)
+			local cfg = cfgs[win]
 			if cfg and cfg.relative == 'win' and cfg.win and is_rich_win(cfg.win) then
 				hidden[#hidden + 1] = win
+				hidden_set[win] = true
 			end
 		end
 	end
-	local key = table.concat(hidden, ',')
-	if key ~= last_hidden then
-		last_hidden = key
-		vim.rpcnotify(channel, 'aiodev_md_hidden_floats', hidden)
+	local curwin = vim.api.nvim_get_current_win()
+	local cur_rich = is_rich_win(curwin)
+	local anchor_cache = {}
+	local function resolve_anchor(win, depth)
+		if depth > 8 or hidden_set[win] then return false end
+		local cached = anchor_cache[win]
+		if cached ~= nil then return cached end
+		anchor_cache[win] = false
+		local cfg = cfgs[win]
+		if not (cfg and cfg.relative and cfg.relative ~= '') then return false end
+		local buf = vim.api.nvim_win_get_buf(win)
+		local ft = vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].filetype or ''
+		local res = false
+		if cfg.relative == 'win' and cfg.win then
+			if is_rich_win(cfg.win) then
+				if cursor_floats[win] or ft == 'blink-cmp-menu' or ft == 'blink-cmp-signature' then
+					res = cfg.win
+				end
+			else
+				local pcfg = cfgs[cfg.win]
+				if pcfg and pcfg.relative and pcfg.relative ~= '' then
+					res = resolve_anchor(cfg.win, depth + 1)
+				end
+			end
+		elseif (ft == 'cmp_menu' or ft == 'cmp_docs') and cur_rich then
+			res = curwin
+		end
+		anchor_cache[win] = res
+		return res
+	end
+	local anchored = {}
+	for _, win in ipairs(wins) do
+		local target = resolve_anchor(win, 0)
+		if target then
+			anchored[#anchored + 1] = win
+			anchored[#anchored + 1] = target
+		end
+	end
+	local key = table.concat(hidden, ',') .. '|' .. table.concat(anchored, ',')
+	if key ~= last_floats then
+		last_floats = key
+		vim.rpcnotify(channel, 'aiodev_md_floats', hidden, anchored)
 	end
 end
 schedule_report = function()
@@ -253,11 +329,11 @@ schedule_report = function()
 	report_pending = true
 	vim.schedule(function()
 		report_windows()
-		sync_hidden_floats()
+		sync_floats()
 	end)
 end
 local deco_ns = vim.api.nvim_create_namespace('aiodev_markdown_floats')
-vim.api.nvim_set_decoration_provider(deco_ns, { on_start = function() pcall(sync_hidden_floats) end })
+vim.api.nvim_set_decoration_provider(deco_ns, { on_start = function() pcall(sync_floats) end })
 _G._aiodev_md_report = schedule_report
 _G._aiodev_md_flush_all = function()
 	for buf, _ in pairs(attached) do flush_save(buf) end
@@ -314,6 +390,7 @@ markdown_state_destroy :: proc(c: ^Client) {
 	}
 	delete(m.windows)
 	delete(m.hidden_floats)
+	delete(m.anchored_floats)
 	delete(m.visual_moves)
 	m^ = {}
 }
@@ -345,6 +422,17 @@ markdown_float_hidden :: proc(m: ^Markdown_State, window: i64) -> bool {
 	if window == 0 {return false}
 	for id in m.hidden_floats {if id == window {return true}}
 	return false
+}
+
+// Returns the rich-Markdown window that `float_window` (e.g. a completion menu, docs, scrollbar, or
+// LSP hover float) is cursor-anchored to, so AIODev can shift it to align with the Markdown cursor.
+@(require_results)
+markdown_float_anchor :: proc(m: ^Markdown_State, float_window: i64) -> (target: i64, ok: bool) {
+	if float_window == 0 {return 0, false}
+	for entry in m.anchored_floats {
+		if entry.float_window == float_window {return entry.target_window, true}
+	}
+	return 0, false
 }
 
 // Rebuilds the contiguous UTF-8 text and line_offsets table when needed and returns the text.
@@ -679,19 +767,36 @@ markdown_visual_move_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 	c.events.markdown_move = true
 }
 
-// Handles `aiodev_md_hidden_floats`: [[win, ...]].
+// Handles `aiodev_md_floats`: [[hidden_win, ...], [float_win, target_win, ...]].
 @(private)
-markdown_hidden_floats_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
+markdown_floats_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 	params, ok := tuple_open(r)
-	if !ok || params.remaining != 1 {return}
+	if !ok || params.remaining != 2 {return}
 	defer _ = tuple_close(&params)
-	list, list_ok := tuple_next(&params)
-	if !list_ok || list.kind != .Array {return}
+	hidden_hdr, hidden_ok := tuple_next(&params)
+	if !hidden_ok || hidden_hdr.kind != .Array {return}
 	clear(&c.markdown.hidden_floats)
-	for _ in 0 ..< list.count {
+	for _ in 0 ..< hidden_hdr.count {
 		val, err := msgpack_read(r)
 		if err != .None {return}
 		if val.kind == .Integer {_, _ = append(&c.markdown.hidden_floats, val.integer)}
+	}
+	anchored_hdr, anchored_ok := tuple_next(&params)
+	if !anchored_ok || anchored_hdr.kind != .Array {return}
+	clear(&c.markdown.anchored_floats)
+	read_count := 0
+	for read_count + 2 <= anchored_hdr.count {
+		fw, f_err := msgpack_read(r)
+		tw, t_err := msgpack_read(r)
+		read_count += 2
+		if f_err != .None || t_err != .None {return}
+		if fw.kind == .Integer && tw.kind == .Integer {
+			_, _ = append(&c.markdown.anchored_floats, Markdown_Anchored_Float{fw.integer, tw.integer})
+		}
+	}
+	for read_count < anchored_hdr.count {
+		if msgpack_skip(r) != .None {return}
+		read_count += 1
 	}
 	c.markdown.generation += 1
 	c.events.markdown_changed = true

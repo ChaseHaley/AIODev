@@ -736,4 +736,31 @@ neovim_window_hook_replaces_viewport_preserves_margins_and_composes_floats_above
 	// Cell (7, 2) and row 3 beneath it are pure blue again (no red float, no shadow).
 	testing.expect_value(t, cell_pixel(&f, pixels, 7, 2, 1, 1), [4]u8{255, 0, 0, 255})
 	testing.expect_value(t, cell_pixel(&f, pixels, 7, 3, 1, 1), [4]u8{255, 0, 0, 255})
+
+	// Shifting float 1001 via grid_offset moves its cells by the requested pixel delta.
+	hook.hide_grid = nil
+	hook.grid_offset = proc(
+		_: rawptr,
+		grid: ^neovim.Grid_View,
+		_: ^neovim.Screen,
+		_: [2]f32,
+		metrics: term_view.Metrics,
+	) -> [2]f32 {
+		if grid.window != 1001 {return {}}
+		return {-3 * metrics.cell_width, metrics.cell_height}
+	}
+	style.float_shadow = {}
+	style.float_blur = 0
+	render.draw_list_reset(&f.list)
+	testing.expect_value(t, render.push_layer(&f.list, clip, 0), render.Error.None)
+	frame, res = term_view.neovim_build(
+		&v, &c, f.fonts, &f.cache, &f.list, {0, 0}, f.metrics, style, frame_at(0), hook,
+	)
+	testing.expect_value(t, res, render.Build_Status.Ok)
+	testing.expect_value(t, render.frame_render(f.device, f.surface, &f.list, frame.background), render.Error.None)
+	pixels, err = render.surface_read_pixels(f.device, f.surface, context.temp_allocator)
+	testing.expect_value(t, err, render.Error.None)
+	// Original cell (7, 2) is blue; shifted cell (4, 3) is red!
+	testing.expect_value(t, cell_pixel(&f, pixels, 7, 2, 1, 1), [4]u8{255, 0, 0, 255})
+	testing.expect_value(t, cell_pixel(&f, pixels, 4, 3, 1, 1), [4]u8{0, 0, 255, 255})
 }
