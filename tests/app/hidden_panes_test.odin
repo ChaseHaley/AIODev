@@ -87,9 +87,9 @@ hidden_panes_glyph_sticks_to_the_right_end_while_buttons_hide :: proc(t: ^testin
 	testing.expect_value(t, glyph(w), beside)
 }
 
-// Hovering the glyph opens the map, which stays open across the gap, while the pointer heads diagonally for
-// a far card over the header, and over its cells; a press on another pane shows that pane in the same view.
-// Turning away from the map closes it.
+// Hovering the glyph opens the thumbnails, which stay open across the gap, while the pointer heads
+// diagonally for a far tile over the header, and over the tiles; a press on a tile shows that pane in the
+// same view. Turning away from the thumbnails closes them.
 @(test)
 hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -106,21 +106,24 @@ hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.
 	if !testing.expect(t, g.width > 0) {return}
 
 	move(s, w, g.x + g.width / 2, g.y + g.height / 2)
-	testing.expect(t, w.hidden_panes.reveal.open, "hovering the glyph opens the map")
-	area := app.window_content_area(s, w)
-	surface := views.hidden_panes_map_rect(g, {area.width, area.height}, f32(w.width), f32(w.height), w.scale)
+	testing.expect(t, w.hidden_panes.reveal.open, "hovering the glyph opens the thumbnails")
+	body := app.pane_body_rect(w, right)
+	panes := []views.Hidden_Pane{{shown = true}, {size = {body.width, body.height}}}
+	tiles: [2]views.Hidden_Panes_Tile
+	surface := views.hidden_panes_flyout_layout(g, panes, f32(w.width), f32(w.height), w.scale, tiles[:])
 	move(s, w, g.x + g.width / 2, (g.y + g.height + surface.y) / 2)
-	testing.expect(t, w.hidden_panes.reveal.open, "the gap under the glyph keeps the map")
+	testing.expect(t, w.hidden_panes.reveal.open, "the gap under the glyph keeps the thumbnails")
 	move(s, w, g.x + g.width / 2, g.y + g.height / 2)
-	// A tenth of the way from the glyph to the far left card: past the glyph, over the header, above the map.
+	// Just past the glyph's left edge on the way to the flyout's left middle: over the header, above it.
 	apex := [2]f32{g.x + g.width / 2, g.y + g.height / 2}
-	aim := apex + ([2]f32{surface.x + surface.width * 0.1, surface.y + surface.height / 2} - apex) * 0.1
-	testing.expect(t, aim.x < g.x && aim.y < surface.y, "the aim leaves the glyph short of the map")
+	target := [2]f32{surface.x, surface.y + surface.height / 2}
+	aim := apex + (target - apex) * ((apex.x - g.x + 2 * w.scale) / (apex.x - target.x))
+	testing.expect(t, aim.x < g.x && aim.y < surface.y, "the aim leaves the glyph short of the thumbnails")
 	move(s, w, aim.x, aim.y)
-	testing.expect(t, w.hidden_panes.reveal.open && w.hidden_panes.reveal.aiming, "heading for the map keeps it")
+	testing.expect(t, w.hidden_panes.reveal.open && w.hidden_panes.reveal.aiming, "heading for them keeps them")
 
-	// The right pane fills the right half of the map, inside its padding.
-	x, y := surface.x + surface.width * 0.75, surface.y + surface.height / 2
+	// The right pane is the only hidden one, so its tile fills the flyout inside its padding.
+	x, y := surface.x + surface.width / 2, surface.y + surface.height / 2
 	move(s, w, x, y)
 	testing.expect_value(t, w.hidden_panes.hovered.? or_else -1, 1)
 	gesture_button(s, w, .Left, true, x, y)
@@ -129,11 +132,11 @@ hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
 	if !testing.expect_value(t, len(app.window_tiled_rects(w)), 1) {return}
 	testing.expect_value(t, app.window_tiled_rects(w)[0].content, right.content)
-	testing.expect(t, !w.hidden_panes.reveal.open, "choosing a pane closes the map")
+	testing.expect(t, !w.hidden_panes.reveal.open, "choosing a pane closes the thumbnails")
 
 	g = glyph(w)
 	move(s, w, g.x + g.width / 2, g.y + g.height / 2)
 	testing.expect(t, w.hidden_panes.reveal.open)
 	move(s, w, g.x - 60, g.y - 30)
-	testing.expect(t, !w.hidden_panes.reveal.open, "turning up and away from the map closes it")
+	testing.expect(t, !w.hidden_panes.reveal.open, "turning up and away from the thumbnails closes them")
 }

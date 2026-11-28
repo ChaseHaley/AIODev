@@ -966,6 +966,7 @@ web_window_prepare_frame :: proc(app: ^App, w: ^Window) {
 		if pane.placement.window == w.id {pane.placement.visible = false}
 	}
 	w.web.shown = pane_motion_leaves_web(w) || workspace_overview_keeps_pages(w)
+	w.web.shown ||= hidden_panes_previewing(app, w)
 	for pane in w.panes {
 		if pane.content.kind == .Web {w.web.shown = true}
 	}
@@ -1059,6 +1060,14 @@ web_window_scale_pages :: proc(app: ^App, w: ^Window, scale: f32, origin: [2]f32
 		if pane.placement.window != w.id || !pane.placement.visible {continue}
 		web_placement_shrink(&pane.placement, scale, origin)
 	}
+}
+
+// Shrinks the page of web pane `id`, placed by w this frame, by `scale` toward `origin`, as the hidden panes
+// thumbnails shrink its pane into its tile.
+web_page_shrink :: proc(app: ^App, w: ^Window, id: u32, scale: f32, origin: [2]f32) {
+	pane := web_find(app, id)
+	if pane == nil || pane.placement.window != w.id || !pane.placement.visible {return}
+	web_placement_shrink(&pane.placement, scale, origin)
 }
 
 // Places the pages kept with a workspace's last frame in its overview card, the frame shrunk by `scale`

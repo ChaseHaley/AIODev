@@ -323,6 +323,7 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if polled.flushed || polled.markdown_changed {
 		for w in app.windows {
 			for shown in w.panes {if shown.content == content {w.dirty = true}}
+			if hidden_panes_previewing(app, w, content) {w.dirty = true}
 		}
 	}
 	if polled.title_changed || polled.directory_changed || polled.buffer_changed {

@@ -947,6 +947,18 @@ terminal_pane_draw :: proc(
 	term_view.Frame,
 	render.Build_Status,
 ) {
+	style := terminal_style(app, w, pane)
+	box := pane_box(w.metrics, pane.rect, pane_insets(app, w, entry))
+	frame, result := build_pane(app, w, pane, entry, view, box.origin, style)
+	if result != .Ok {return frame, result}
+	if term_view.cursor_animating(view) && !w.frame.resuming {w.frame_moved = true}
+	if held, ok := frame.capture.(term.Capture_Held); ok {capture_hold_note(w, held.until)}
+	return frame, .Ok
+}
+
+// How a terminal pane draws its screen: the theme's terminal colours and the cursor as its focus has it.
+@(private)
+terminal_style :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> term_view.Style {
 	c := app.settings.colors
 	selection_foreground: Maybe(render.Color)
 	if fg, ok := c.selection_foreground.?; ok {selection_foreground = colour.rgba(fg)}
@@ -955,7 +967,7 @@ terminal_pane_draw :: proc(
 	if app.settings.active_theme.terminal_light {
 		minimum_contrast = f32(app.settings.terminal.minimum_contrast)
 	}
-	style := term_view.Style {
+	return {
 		family = app.family,
 		selection_background = colour.rgba(c.selection_background),
 		selection_foreground = selection_foreground,
@@ -971,12 +983,6 @@ terminal_pane_draw :: proc(
 		cursor_effects = cursor_effects(app),
 		hover = link_hover_range(w, pane.content),
 	}
-	box := pane_box(w.metrics, pane.rect, pane_insets(app, w, entry))
-	frame, result := build_pane(app, w, pane, entry, view, box.origin, style)
-	if result != .Ok {return frame, result}
-	if term_view.cursor_animating(view) && !w.frame.resuming {w.frame_moved = true}
-	if held, ok := frame.capture.(term.Capture_Held); ok {capture_hold_note(w, held.until)}
-	return frame, .Ok
 }
 
 @(private)
