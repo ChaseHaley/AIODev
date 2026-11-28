@@ -341,7 +341,16 @@ neovim_markdown_hook :: proc(ctx: ^Neovim_Md_Draw_Ctx) -> term_view.Neovim_Windo
 		data          = ctx,
 		draw_viewport = neovim_md_hook_draw,
 		cursor_cell   = neovim_md_hook_cursor,
+		hide_grid     = neovim_md_hook_hide_grid,
 	}
+}
+
+@(private = "file")
+neovim_md_hook_hide_grid :: proc(data: rawptr, grid: ^neovim.Grid_View) -> bool {
+	if grid.kind != .Float {return false}
+	ctx := (^Neovim_Md_Draw_Ctx)(data)
+	if !ctx.app.settings.neovim.rich_markdown {return false}
+	return neovim.markdown_float_hidden(&ctx.pane.client.markdown, grid.window)
 }
 
 @(private = "file")

@@ -2618,5 +2618,40 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 		if !split_active {time.sleep(10 * time.Millisecond)}
 	}
 	testing.expect(t, split_active, "non-markdown vsplit should not be marked as a markdown window")
+
+	// Simulate nvim-treesitter-context opening noautocmd=true context + gutter floats anchored to the
+	// Markdown window vs the non-Markdown code split.
+	ctx_cmd := fmt.tprintf(
+		":lua local function mk(target, key) local b=vim.api.nvim_create_buf(false,true); " +
+		"local w=vim.api.nvim_open_win(b,false,{{win=target,relative='win',row=0,col=0,width=10,height=1," +
+		"focusable=false,noautocmd=true}}); vim.w[w][key]=true; return w end; " +
+		"vim.g.md_ctx=mk(%d,'treesitter_context'); vim.g.md_lno=mk(%d,'treesitter_context_line_number'); " +
+		"vim.g.code_ctx=mk(vim.api.nvim_get_current_win(),'treesitter_context')<CR>",
+		md_win, md_win,
+	)
+	testing.expect_value(t, neovim.input(&c, ctx_cmd), neovim.Error.None)
+	hidden_two := false
+	began = time.tick_now()
+	for time.tick_since(began) < 3 * time.Second && !hidden_two {
+		_ = neovim.poll(&c)
+		hidden_two = len(c.markdown.hidden_floats) == 2
+		if !hidden_two {time.sleep(10 * time.Millisecond)}
+	}
+	testing.expectf(
+		t, hidden_two,
+		"expected 2 hidden treesitter-context floats for rich markdown (not the code split), got %d",
+		len(c.markdown.hidden_floats),
+	)
+
+	// Disabling rich Markdown on the Markdown window immediately stops hiding its context floats.
+	testing.expect_value(t, neovim.input(&c, fmt.tprintf(":lua vim.w[%d].aiodev_markdown=false; _G._aiodev_md_report()<CR>", md_win)), neovim.Error.None)
+	hidden_none := false
+	began = time.tick_now()
+	for time.tick_since(began) < 3 * time.Second && !hidden_none {
+		_ = neovim.poll(&c)
+		hidden_none = len(c.markdown.hidden_floats) == 0
+		if !hidden_none {time.sleep(10 * time.Millisecond)}
+	}
+	testing.expect(t, hidden_none, "treesitter-context floats should unhide when rich Markdown is disabled")
 	nvim_exits(t, &c)
 }

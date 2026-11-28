@@ -63,13 +63,14 @@ Markdown_Visual_Move :: struct {
 }
 
 Markdown_State :: struct {
-	buffers:      [dynamic]Markdown_Buffer,
-	windows:      [dynamic]Markdown_Window,
-	current_win:  i64,
-	mode:         Markdown_Mode,
-	hlsearch:     bool,
-	visual_moves: [dynamic]Markdown_Visual_Move,
-	generation:   u64,
+	buffers:       [dynamic]Markdown_Buffer,
+	windows:       [dynamic]Markdown_Window,
+	hidden_floats: [dynamic]i64,
+	current_win:   i64,
+	mode:          Markdown_Mode,
+	hlsearch:      bool,
+	visual_moves:  [dynamic]Markdown_Visual_Move,
+	generation:    u64,
 }
 
 @(private)
@@ -230,11 +231,33 @@ local function report_windows()
 	end
 	vim.rpcnotify(channel, 'aiodev_md_state', curwin, mode, hl, wins)
 end
+local last_hidden = ''
+local function sync_hidden_floats()
+	local hidden = {}
+	for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+		if vim.w[win].treesitter_context or vim.w[win].treesitter_context_line_number then
+			local cfg = vim.api.nvim_win_get_config(win)
+			if cfg and cfg.relative == 'win' and cfg.win and is_rich_win(cfg.win) then
+				hidden[#hidden + 1] = win
+			end
+		end
+	end
+	local key = table.concat(hidden, ',')
+	if key ~= last_hidden then
+		last_hidden = key
+		vim.rpcnotify(channel, 'aiodev_md_hidden_floats', hidden)
+	end
+end
 schedule_report = function()
 	if report_pending then return end
 	report_pending = true
-	vim.schedule(report_windows)
+	vim.schedule(function()
+		report_windows()
+		sync_hidden_floats()
+	end)
 end
+local deco_ns = vim.api.nvim_create_namespace('aiodev_markdown_floats')
+vim.api.nvim_set_decoration_provider(deco_ns, { on_start = function() pcall(sync_hidden_floats) end })
 _G._aiodev_md_report = schedule_report
 _G._aiodev_md_flush_all = function()
 	for buf, _ in pairs(attached) do flush_save(buf) end
@@ -290,6 +313,7 @@ markdown_state_destroy :: proc(c: ^Client) {
 		delete(win.matches)
 	}
 	delete(m.windows)
+	delete(m.hidden_floats)
 	delete(m.visual_moves)
 	m^ = {}
 }
@@ -312,6 +336,15 @@ markdown_buffer_find :: proc(m: ^Markdown_State, id: i64) -> ^Markdown_Buffer {
 markdown_window_find :: proc(m: ^Markdown_State, window: i64) -> ^Markdown_Window {
 	for &win in m.windows {if win.window == window {return &win}}
 	return nil
+}
+
+// Whether `window` is a cell-aligned overlay float (such as nvim-treesitter-context) anchored to a
+// rich-Markdown window that should be hidden while rich Markdown rendering is active.
+@(require_results)
+markdown_float_hidden :: proc(m: ^Markdown_State, window: i64) -> bool {
+	if window == 0 {return false}
+	for id in m.hidden_floats {if id == window {return true}}
+	return false
 }
 
 // Rebuilds the contiguous UTF-8 text and line_offsets table when needed and returns the text.
@@ -644,6 +677,24 @@ markdown_visual_move_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		count     = max(count, 1),
 	})
 	c.events.markdown_move = true
+}
+
+// Handles `aiodev_md_hidden_floats`: [[win, ...]].
+@(private)
+markdown_hidden_floats_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
+	params, ok := tuple_open(r)
+	if !ok || params.remaining != 1 {return}
+	defer _ = tuple_close(&params)
+	list, list_ok := tuple_next(&params)
+	if !list_ok || list.kind != .Array {return}
+	clear(&c.markdown.hidden_floats)
+	for _ in 0 ..< list.count {
+		val, err := msgpack_read(r)
+		if err != .None {return}
+		if val.kind == .Integer {_, _ = append(&c.markdown.hidden_floats, val.integer)}
+	}
+	c.markdown.generation += 1
+	c.events.markdown_changed = true
 }
 
 // --- Outgoing RPC helpers for Markdown windows ---

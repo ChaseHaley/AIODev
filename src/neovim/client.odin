@@ -570,6 +570,8 @@ notification_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		markdown_state_handle(c, r)
 	case "aiodev_md_visual_move":
 		markdown_visual_move_handle(c, r)
+	case "aiodev_md_hidden_floats":
+		markdown_hidden_floats_handle(c, r)
 	case "nvim_error_event":
 		params, params_error := msgpack_read(r)
 		if params_error != .None || params.kind != .Array || params.count != 2 {return}

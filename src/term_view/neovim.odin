@@ -101,6 +101,9 @@ Neovim_Window_Hook :: struct {
 		hidden: bool,
 		override: bool,
 	),
+	// Optional predicate to suppress cell-aligned overlay floats (e.g. treesitter-context) anchored
+	// to a custom-rendered window: suppressed floats cast no shadow, blur, or cells.
+	hide_grid:     proc(data: rawptr, grid: ^neovim.Grid_View) -> bool,
 }
 
 // Changing the cursor's shape or the grid's geometry puts the cursor where it is at once, as a
@@ -511,6 +514,7 @@ neovim_build :: proc(
 	for move in v.moves {windows_sliding ||= move.kind == .Window && move.t < 1}
 	run_end := 0
 	for &grid, index in s.grids {
+		hidden := hook.hide_grid != nil && hook.hide_grid(hook.data, &grid)
 		draw := Neovim_Grid_Draw {
 			origin  = neovim_grid_origin(v, &grid, origin, metrics),
 			opacity = neovim_grid_opacity(&grid, style),
@@ -520,19 +524,25 @@ neovim_build :: proc(
 			draw.floating = true
 			if index >= run_end {
 				run_end = neovim_float_run_end(s.grids[:], index)
-				if !neovim_float_backdrops(v, s, s.grids[index:run_end], list, origin, metrics, style, pane) {return}
+				if !neovim_float_backdrops(
+					v, s, s.grids[index:run_end], list, origin, metrics, style, pane, hook,
+				) {return}
 			}
+			if hidden {continue}
 			// A float draws above everything before it: its backgrounds go over the text below it.
 			if render.push_layer(list, pane.clip, pane.radius) != .None {return}
-		} else if grid.kind == .Window && windows_sliding {
-			// While windows slide over each other, each covers the ones before it, as in Neovide, so the
-			// text of one sliding out from under another does not show through it. A split's new window
-			// shows only inside its place, so it comes out of the split line.
-			draw.floating = true
-			if place, entering := neovim_entering_rect(v, &grid, origin, metrics); entering {
-				layer = {clip = neovim_intersect(pane.clip, place)}
+		} else {
+			if hidden {continue}
+			if grid.kind == .Window && windows_sliding {
+				// While windows slide over each other, each covers the ones before it, as in Neovide, so the
+				// text of one sliding out from under another does not show through it. A split's new window
+				// shows only inside its place, so it comes out of the split line.
+				draw.floating = true
+				if place, entering := neovim_entering_rect(v, &grid, origin, metrics); entering {
+					layer = {clip = neovim_intersect(pane.clip, place)}
+				}
+				if render.push_layer(list, layer.clip, layer.radius) != .None {return}
 			}
-			if render.push_layer(list, layer.clip, layer.radius) != .None {return}
 		}
 		// A moving cursor's smear goes over its own grid's backgrounds and under its text.
 		body: Maybe(Neovim_Cursor_Body)
@@ -599,9 +609,11 @@ neovim_float_backdrops :: proc(
 	metrics: Metrics,
 	style: Neovim_Style,
 	pane: render.Layer,
+	hook: Neovim_Window_Hook = {},
 ) -> bool {
 	if style.float_blur > 0 {
 		for &grid in run {
+			if hook.hide_grid != nil && hook.hide_grid(hook.data, &grid) {continue}
 			if !neovim_see_through(s, &grid, neovim_grid_opacity(&grid, style)) {continue}
 			area := neovim_intersect(pane.clip, neovim_grid_rect(v, &grid, origin, metrics))
 			if area.width <= 0 || area.height <= 0 {continue}
@@ -610,8 +622,13 @@ neovim_float_backdrops :: proc(
 	}
 	shadow := style.float_shadow
 	if shadow.color.a <= 0 || run[0].kind != .Float {return true}
-	if render.push_layer(list, pane.clip, pane.radius) != .None {return false}
+	pushed := false
 	for &grid in run {
+		if hook.hide_grid != nil && hook.hide_grid(hook.data, &grid) {continue}
+		if !pushed {
+			if render.push_layer(list, pane.clip, pane.radius) != .None {return false}
+			pushed = true
+		}
 		r := neovim_grid_rect(v, &grid, origin, metrics)
 		caster := render.Rect_Instance {
 			rect     = {r.x + shadow.offset.x, r.y + shadow.offset.y, r.width, r.height},

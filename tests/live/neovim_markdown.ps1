@@ -136,6 +136,14 @@ try {
     Send-Command 'close'
     Wait-For 'neovim.floats' '0'
 
+    # A nvim-treesitter-context float (noautocmd=true, relative='win') is suppressed over rich Markdown.
+    Send-Command "lua local b=vim.api.nvim_create_buf(false,true); vim.api.nvim_buf_set_lines(b,0,-1,false,{'102 # Hidden Context'}); local w=vim.api.nvim_open_win(b,false,{win=0,relative='win',row=0,col=0,width=40,height=1,focusable=false,noautocmd=true}); vim.w[w].treesitter_context=true; vim.g.tsc_win=w"
+    Wait-For 'neovim.floats' '1'
+    Start-Sleep -Milliseconds 150
+    Capture '05b-treesitter-context-hidden.png'
+    Send-Command 'lua pcall(vim.api.nvim_win_close, vim.g.tsc_win, true)'
+    Wait-For 'neovim.floats' '0'
+
     # Toggle rich Markdown off via :AioMarkdownDisable, then back on via palette command.
     Send-Command 'AioMarkdownDisable'
     Wait-For 'neovim.markdown_windows' '0'
