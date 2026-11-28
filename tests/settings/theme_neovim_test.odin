@@ -165,7 +165,7 @@ record_object :: proc(t: ^testing.T, source: string, generation: u64) -> json.Ob
 @(test)
 neovim_record_holds_the_theme_and_its_colors :: proc(t: ^testing.T) {
 	record := record_object(t, "theme.name = tokyonight-day\n", 7)
-	testing.expect_value(t, json_number(record["version"]), f64(1))
+	testing.expect_value(t, json_number(record["version"]), f64(2))
 	testing.expect_value(t, json_number(record["generation"]), f64(7))
 	testing.expect_value(t, json_text(record["theme"]), "tokyonight-day")
 	testing.expect_value(t, json_text(record["name"]), "Tokyo Night Day")
@@ -177,13 +177,24 @@ neovim_record_holds_the_theme_and_its_colors :: proc(t: ^testing.T) {
 	testing.expect_value(t, json_text(colors["background"]), "#e1e2e7")
 	testing.expect_value(t, json_text(colors["foreground"]), "#3760bf")
 	testing.expect_value(t, len(colors["palette"].(json.Array)), 16)
+	// Every colour that is not none, under its theme file key; translucent ones keep their alpha.
 	for key in ([?]string {
-		"cursor", "selection", "search_foreground", "search_background", "search_selected_background",
-		"surface", "muted", "faint", "accent", "success", "warning", "danger", "info",
+		"cursor", "cursor_text", "selection_background", "search_foreground", "search_background",
+		"search_selected_background", "surface", "muted", "faint", "accent", "success", "warning",
+		"danger", "info", "window", "tab_bar", "text", "markdown_paragraph_text", "markdown_link_text",
 	}) {
 		text, is_text := colors[key].(json.String)
 		testing.expectf(t, is_text && len(text) == 7 && text[0] == '#', "colors.%s is %v", key, colors[key])
 	}
+	testing.expect_value(t, json_text(colors["pane_border"]), "#3760bf17")
+	for key in ([?]string{"selection", "border", "diff_added", "code_background"}) {
+		text, is_text := colors[key].(json.String)
+		testing.expectf(t, is_text && len(text) == 9 && text[0] == '#', "colors.%s is %v", key, colors[key])
+	}
+	_, has_heading_background := colors["markdown_heading_background"]
+	testing.expect(t, !has_heading_background, "a colour that is none is left out")
+	_, has_palette_key := colors["palette.0"]
+	testing.expect(t, !has_palette_key, "the palette goes out as one array only")
 	dark := record_object(t, "theme.name = tokyonight-storm\n", 1)
 	testing.expect_value(t, json_flag(dark["light"]), false)
 }

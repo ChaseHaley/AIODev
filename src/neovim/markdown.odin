@@ -808,6 +808,7 @@ markdown_floats_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 markdown_set_global :: proc(c: ^Client, enabled: bool) -> Error {
 	prepare(c)
 	context.allocator = c.allocator
+	c.rich_markdown = enabled
 	code :: `vim.g.aiodev_rich_markdown = ...
 if _G._aiodev_md_report then _G._aiodev_md_report() end`
 	notification_begin(c, "nvim_exec_lua", 2)

@@ -3,9 +3,10 @@ param([string] $Name = 'neovim-panes')
 # Neovim panes (WORK-542): AIODev starts `nvim --embed` and draws its grids. Opens a file through aio, types
 # and saves it, clicks and scrolls with the mouse, opens a float that takes no input and clicks through it,
 # captures a see-through float with its shadow and blur, reports a Progress message in Activity, follows a
-# resize, closes with :q, reopens the closed pane, restores it after a restart, and edits a file Agent
-# changes shows a diff of. Needs nvim and git on PATH. Neovim runs with XDG folders inside this journey's
-# work folder, so the owner's Neovim config, plugins and state are neither read nor written.
+# resize, restarts with :restart, closes with :q, reopens the closed pane, restores it after a restart, and
+# edits a file Agent changes shows a diff of. Needs nvim and git on PATH. Neovim runs with XDG folders
+# inside this journey's work folder, so the owner's Neovim config, plugins and state are neither read nor
+# written.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ctl = Join-Path $repo 'build/aioctl.exe'
@@ -190,6 +191,18 @@ try {
     & $ctl --name $Name resize 200x50 | Out-Null
     for ($i = 0; $i -lt 40 -and (Read-State)['neovim.columns'] -eq $columns; $i++) { Start-Sleep -Milliseconds 100 }
     Check ((Read-State)['neovim.columns'] -ne $columns) "columns stayed $columns after a resize"
+
+    # :restart (WORK-687) ends this Neovim and starts another, which the pane attaches to; the message
+    # runs on the new server, and the session it restores opens the file again. +qall! drops the edits.
+    Send-Command "restart +qall! echo 'restarted'"
+    Wait-Until {
+        $state = Read-State
+        $state.Keys | Where-Object { $_ -like 'neovim.row.*' -and $state[$_] -eq 'restarted' }
+    } 'the restarted Neovim never drew its message'
+    $state = Read-State
+    Check ($state['neovim.exited'] -eq 'false') 'the pane reports Neovim exited after :restart'
+    Check ($state['neovim.row.0'] -eq 'typed <x> first line') "row 0 after :restart: $($state['neovim.row.0'])"
+    Check ($state['neovim.file'] -eq $file) "file after :restart: $($state['neovim.file'])"
 
     # :q closes the pane, and Reopen closed pane starts Neovim on the file again.
     Send-Command 'q!'

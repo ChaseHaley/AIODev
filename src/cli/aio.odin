@@ -86,14 +86,16 @@ Lua     aio exec runs a Lua script with the aio API against AIODev, or one actio
         Both use the init.lua the running AIODev loads; --data-dir names an instance's data folder
         only when AIODev is not running.
 Theme   Inside a pane, AIODEV_THEME_FILE points to the live theme JSON. Read it on each prompt
-        render for resolved #RRGGBB colors (colors.accent, colors.foreground, colors.background,
-        colors.palette[0..15], and more). The file is updated when the theme changes. No aio call
+        render for resolved colors under their theme file keys (colors.accent, colors.foreground,
+        colors.background, colors.palette[0..15], and more): #RRGGBB, or #RRGGBBAA for translucent
+        ones such as colors.border. The file is updated when the theme changes. No aio call
         or Command line control setting is needed. In PowerShell 7:
         (Get-Content -LiteralPath $env:AIODEV_THEME_FILE -Raw | ConvertFrom-Json).colors.accent
-Neovim  To make Neovim in a pane follow the theme,
+Neovim  To make Neovim in a pane follow the theme, select the aiodev colorscheme;
         add this to init.lua (one line; the plugin is the nvim folder beside aio.exe):
         if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim");
-        require("aiodev_theme").setup() end
+        require("aiodev_theme").setup() vim.cmd.colorscheme("aiodev") end
+        Another :colorscheme stops the following until :colorscheme aiodev runs again.
 Hooks   aio agent-session runs from a Claude Code or Codex SessionStart hook, or an agy
         PreInvocation hook, and records the session the hook names, so the pane can resume it;
         the "Install agent session hooks" command sets it up.

@@ -31,7 +31,7 @@ local function record(id, light, colorscheme, background)
     neovim = { plugin = "owner/" .. colorscheme, colorscheme = colorscheme, background = background }
   end
   return vim.json.encode({
-    version = 1,
+    version = 2,
     generation = 1,
     theme = id,
     name = id,
@@ -41,7 +41,14 @@ local function record(id, light, colorscheme, background)
       foreground = light and "#202020" or "#d0d0d0",
       background = light and "#f0f0f0" or "#101010",
       cursor = "#ff8800",
-      selection = "#334455",
+      cursor_text = "#000000",
+      selection_background = "#334455",
+      selection = "#0088ff40",
+      window = light and "#e8e8e8" or "#0a0a0a",
+      tab_bar = light and "#e8e8e8" or "#0a0a0a",
+      pane_border = light and "#20202080" or "#d0d0d080",
+      diff_added = "#00ff0026",
+      markdown_h1_text = "#123456",
       search_foreground = "#000000",
       search_background = "#ffee00",
       search_selected_background = "#ff8800",
@@ -83,9 +90,9 @@ local function normal_background()
   return normal.bg and string.format("#%06x", normal.bg) or "none"
 end
 
--- Colorschemes that stand in for installed community plugins, as the real ones behave: they clear the
--- highlights and set 'background' and g:colors_name.
-for name, background in pairs({ ["tokyonight-day"] = "light", ["tokyonight-storm"] = "dark" }) do
+-- Colorschemes that stand in for installed community plugins and the user's own, as the real ones
+-- behave: they clear the highlights and set 'background' and g:colors_name.
+for name, background in pairs({ ["tokyonight-day"] = "light", ["tokyonight-storm"] = "dark", ["users-own"] = "dark" }) do
   vim.fn.mkdir(root .. "/community/colors", "p")
   write_file(
     root .. "/community/colors/" .. name .. ".lua",
@@ -126,14 +133,23 @@ end)()
 vim.api.nvim_create_autocmd("VimEnter", {
   once = true,
   callback = vim.schedule_wrap(guarded(function()
-    check("installed colorscheme applied at start", vim.g.colors_name == "tokyonight-storm", vim.g.colors_name)
-    check("background follows the record at start", vim.o.background == "dark", vim.o.background)
-
+    check("setup alone selects no colorscheme", vim.g.colors_name == nil, vim.g.colors_name)
     publish(record("day", true, "tokyonight-day"))
-    check("live: installed colorscheme follows a rewrite", wait_for(function()
+    vim.wait(400)
+    check("a theme change leaves an unselected colorscheme alone", vim.g.colors_name == nil and vim.o.background == "dark",
+      tostring(vim.g.colors_name) .. " " .. vim.o.background)
+
+    vim.cmd.colorscheme("aiodev")
+    check(":colorscheme aiodev hands over to the theme's installed colorscheme", wait_for(function()
       return vim.g.colors_name == "tokyonight-day"
     end), vim.g.colors_name)
-    check("live: background follows", vim.o.background == "light", vim.o.background)
+    check("background follows the record", vim.o.background == "light", vim.o.background)
+
+    publish(record("storm", false, "tokyonight-storm"))
+    check("live: installed colorscheme follows a rewrite", wait_for(function()
+      return vim.g.colors_name == "tokyonight-storm"
+    end), vim.g.colors_name)
+    check("live: background follows", vim.o.background == "dark", vim.o.background)
 
     publish(record("mocha", false, "catppuccin-mocha"))
     check("missing colorscheme falls back to the generated one", wait_for(function()
@@ -143,6 +159,17 @@ vim.api.nvim_create_autocmd("VimEnter", {
     check("generated: Normal uses the palette background", normal_background() == "#101010", normal_background())
     check("generated: terminal colors set", vim.g.terminal_color_1 == "#10ef80", vim.g.terminal_color_1)
     check("generated: keyword uses the magenta slot", vim.api.nvim_get_hl(0, { name = "Statement" }).fg == 0x50af80)
+    local function fg(name)
+      return vim.api.nvim_get_hl(0, { name = name, link = false }).fg
+    end
+    check("generated: a translucent theme colour lies over the background", fg("WinSeparator") == 0x707070, fg("WinSeparator"))
+    check("generated: Tree-sitter fields use the bright cyan slot", fg("@variable.member") == 0xe01f80, fg("@variable.member"))
+    check("generated: headings use the theme's Markdown colour", fg("@markup.heading.1.markdown") == 0x123456)
+    check("generated: git signs use the theme's added-lines hue", fg("GitSignsAdd") == 0x00ff00, fg("GitSignsAdd"))
+    check("generated: completion kinds follow their capture",
+      vim.api.nvim_get_hl(0, { name = "CmpItemKindFunction" }).link == "@function")
+    local lualine = dofile(plugin .. "/lua/lualine/themes/aiodev.lua")
+    check("generated: lualine theme takes the accent for Normal", lualine.normal.a.bg == "#0088ff", lualine.normal.a.bg)
 
     publish(record("paper", true))
     check("a theme without a colorscheme is generated", wait_for(function()
@@ -162,13 +189,30 @@ vim.api.nvim_create_autocmd("VimEnter", {
       return vim.g.colors_name == "tokyonight-storm" and vim.o.background == "dark"
     end), vim.g.colors_name)
 
-    vim.cmd.colorscheme("tokyonight-day")
+    vim.o.background = "light"
+    publish(record("day-again", true, "tokyonight-day"))
+    check("the community scheme's own reload keeps aiodev selected", wait_for(function()
+      return vim.g.colors_name == "tokyonight-day"
+    end), vim.g.colors_name)
+
+    vim.cmd.colorscheme("users-own")
+    publish(record("storm-ignored", false, "tokyonight-storm"))
+    vim.wait(400)
+    check("after switching away a theme change keeps the user's colorscheme", vim.g.colors_name == "users-own",
+      vim.g.colors_name)
+    publish(record("mocha-ignored", false, "catppuccin-mocha"))
+    vim.wait(400)
     vim.api.nvim_exec_autocmds("FocusGained", {})
     vim.wait(200)
-    check("focus without a change keeps the user's colorscheme", vim.g.colors_name == "tokyonight-day", vim.g.colors_name)
+    check("focus keeps the user's colorscheme", vim.g.colors_name == "users-own", vim.g.colors_name)
 
     vim.cmd.colorscheme("aiodev")
-    check(":colorscheme aiodev regenerates from the last record", normal_background() == "#101010", normal_background())
+    check(":colorscheme aiodev again shows the last record", vim.g.colors_name == "aiodev"
+      and normal_background() == "#101010", normal_background())
+    publish(record("day-followed", true, "tokyonight-day"))
+    check("reselected: theme changes are followed again", wait_for(function()
+      return vim.g.colors_name == "tokyonight-day"
+    end), vim.g.colors_name)
 
     io.stdout:write(failures == 0 and "ALL PASS\n" or string.format("%d FAILED\n", failures))
     io.stdout:flush()
