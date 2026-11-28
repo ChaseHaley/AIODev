@@ -21,132 +21,23 @@ end
 
 local function decode(text)
   local ok, record = pcall(vim.json.decode, text)
-  if ok and type(record) == "table" and record.version == 1 and type(record.colors) == "table" then
+  if ok and type(record) == "table" and record.version == 2 and type(record.colors) == "table" then
     return record
   end
 end
 
-local function rgb(hex)
-  return tonumber(hex:sub(2, 3), 16), tonumber(hex:sub(4, 5), 16), tonumber(hex:sub(6, 7), 16)
+-- The named colours the generated colorscheme draws with, from the last record; nil before one.
+-- lualine's `aiodev` theme reads them.
+function M.colors()
+  return state.record and require("aiodev_theme.colors").from_record(state.record.colors)
 end
 
--- `from` moved `amount` (0 to 1) of the way to `to`, both "#rrggbb".
-local function mix(from, to, amount)
-  local fr, fg, fb = rgb(from)
-  local tr, tg, tb = rgb(to)
-  local function channel(a, b)
-    return math.floor(a + (b - a) * amount + 0.5)
-  end
-  return string.format("#%02x%02x%02x", channel(fr, tr), channel(fg, tg), channel(fb, tb))
-end
-
-local function highlights(c)
-  local p = c.palette
-  local fg, bg = c.foreground, c.background
-  local red, green, yellow, blue, magenta, cyan = p[2], p[3], p[4], p[5], p[6], p[7]
-  local orange = p[12]
-  local line = mix(bg, fg, 0.06)
-  local border = mix(bg, fg, 0.2)
-  local function tint(color, amount)
-    return mix(bg, color, amount)
-  end
-  return {
-    Normal = { fg = fg, bg = bg },
-    NormalNC = { fg = fg, bg = bg },
-    NormalFloat = { fg = fg, bg = c.surface },
-    FloatBorder = { fg = c.muted, bg = c.surface },
-    FloatTitle = { fg = c.accent, bg = c.surface, bold = true },
-    Cursor = { fg = bg, bg = c.cursor },
-    CursorLine = { bg = line },
-    CursorColumn = { bg = line },
-    ColorColumn = { bg = line },
-    CursorLineNr = { fg = c.accent, bold = true },
-    LineNr = { fg = c.faint },
-    SignColumn = { fg = c.faint, bg = bg },
-    FoldColumn = { fg = c.faint, bg = bg },
-    Folded = { fg = c.muted, bg = line },
-    Visual = { bg = c.selection },
-    Search = { fg = c.search_foreground, bg = c.search_background },
-    CurSearch = { fg = c.search_foreground, bg = c.search_selected_background },
-    IncSearch = { fg = c.search_foreground, bg = c.search_selected_background },
-    MatchParen = { bg = c.selection, bold = true },
-    Pmenu = { fg = fg, bg = c.surface },
-    PmenuSel = { bg = c.selection },
-    PmenuSbar = { bg = c.surface },
-    PmenuThumb = { bg = c.muted },
-    StatusLine = { fg = fg, bg = c.surface },
-    StatusLineNC = { fg = c.muted, bg = c.surface },
-    WinSeparator = { fg = border },
-    WinBar = { fg = fg, bg = bg },
-    WinBarNC = { fg = c.muted, bg = bg },
-    TabLine = { fg = c.muted, bg = c.surface },
-    TabLineSel = { fg = fg, bg = bg },
-    TabLineFill = { bg = c.surface },
-    NonText = { fg = c.faint },
-    EndOfBuffer = { fg = c.faint },
-    Whitespace = { fg = border },
-    SpecialKey = { fg = c.faint },
-    Conceal = { fg = c.muted },
-    Directory = { fg = blue },
-    Title = { fg = blue, bold = true },
-    Question = { fg = green },
-    MoreMsg = { fg = green },
-    ModeMsg = { fg = fg, bold = true },
-    ErrorMsg = { fg = red },
-    WarningMsg = { fg = yellow },
-    Comment = { fg = c.muted, italic = true },
-    Constant = { fg = orange },
-    String = { fg = green },
-    Character = { fg = red },
-    Number = { fg = orange },
-    Boolean = { fg = orange },
-    Float = { fg = orange },
-    Identifier = { fg = red },
-    Function = { fg = blue },
-    Statement = { fg = magenta },
-    Operator = { fg = cyan },
-    PreProc = { fg = yellow },
-    Include = { fg = blue },
-    Define = { fg = magenta },
-    Macro = { fg = red },
-    Type = { fg = yellow },
-    Special = { fg = cyan },
-    Delimiter = { fg = fg },
-    Debug = { fg = red },
-    Underlined = { fg = blue, underline = true },
-    Ignore = { fg = c.faint },
-    Error = { fg = red },
-    Todo = { fg = bg, bg = yellow, bold = true },
-    DiffAdd = { bg = tint(green, 0.2) },
-    DiffChange = { bg = tint(blue, 0.2) },
-    DiffDelete = { bg = tint(red, 0.2) },
-    DiffText = { bg = tint(blue, 0.35) },
-    Added = { fg = green },
-    Changed = { fg = blue },
-    Removed = { fg = red },
-    DiagnosticError = { fg = c.danger },
-    DiagnosticWarn = { fg = c.warning },
-    DiagnosticInfo = { fg = c.info },
-    DiagnosticHint = { fg = cyan },
-    DiagnosticOk = { fg = c.success },
-    DiagnosticUnderlineError = { undercurl = true, sp = c.danger },
-    DiagnosticUnderlineWarn = { undercurl = true, sp = c.warning },
-    DiagnosticUnderlineInfo = { undercurl = true, sp = c.info },
-    DiagnosticUnderlineHint = { undercurl = true, sp = cyan },
-    SpellBad = { undercurl = true, sp = red },
-    SpellCap = { undercurl = true, sp = yellow },
-    SpellLocal = { undercurl = true, sp = cyan },
-    SpellRare = { undercurl = true, sp = magenta },
-    LspReferenceText = { bg = c.selection },
-    LspReferenceRead = { bg = c.selection },
-    LspReferenceWrite = { bg = c.selection },
-  }
-end
-
--- The colorscheme generated from the theme's palette, applied by `:colorscheme aiodev`.
+-- The colorscheme generated from the theme, applied by `:colorscheme aiodev`: Neovim's interface in
+-- the colours of AIODev's own (tab bar, pane borders, popups, selection, Markdown), code in the
+-- terminal palette's hues, and the groups of popular plugins.
 function M.generate()
-  local record = state.record
-  if not record then
+  local c = M.colors()
+  if not c then
     return
   end
   vim.cmd("highlight clear")
@@ -154,9 +45,10 @@ function M.generate()
     vim.cmd("syntax reset")
   end
   vim.g.colors_name = "aiodev"
-  for group, spec in pairs(highlights(record.colors)) do
+  for group, spec in pairs(require("aiodev_theme.groups")(c)) do
     vim.api.nvim_set_hl(0, group, spec)
   end
+  local record = state.record
   for i, color in ipairs(record.colors.palette) do
     vim.g["terminal_color_" .. (i - 1)] = color
   end

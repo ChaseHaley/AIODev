@@ -83,6 +83,15 @@ generated from the theme's palette (`:colorscheme aiodev`). It installs nothing.
 `AIODEV_CLI` is unset and nothing happens. Neovim configs that do not use the plugin and follow
 `background` also switch live, because AIODev reports light or dark to programs that ask for it.
 
+The generated colorscheme covers Neovim's interface, Vim syntax, Tree-sitter captures, LSP semantic
+tokens, diagnostics and the groups of popular plugins (gitsigns, Telescope, fzf-lua, nvim-tree,
+neo-tree, which-key, nvim-cmp, blink.cmp, lazy.nvim, mason, noice, nvim-notify, snacks, trouble,
+flash, indent-blankline, mini.nvim, bufferline, render-markdown, nvim-dap and more), and lualine's
+`auto` theme picks up a matching `aiodev` theme. Its colours come from the AIODev theme: the status
+line and tab line take the tab bar's colours, window separators the pane border, menus the popup and
+selection colours, diffs the Agent changes colours, Markdown the theme's Markdown colours, and code
+the terminal palette, so editing a colour in Settings recolours the same element in Neovim.
+
 A theme file names its colorscheme in an optional `neovim` object, and AIODev's themes name these
 plugins. With lazy.nvim, `lazy = true` is enough: it loads the plugin when the colorscheme is applied.
 

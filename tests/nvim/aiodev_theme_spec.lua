@@ -31,7 +31,7 @@ local function record(id, light, colorscheme, background)
     neovim = { plugin = "owner/" .. colorscheme, colorscheme = colorscheme, background = background }
   end
   return vim.json.encode({
-    version = 1,
+    version = 2,
     generation = 1,
     theme = id,
     name = id,
@@ -41,7 +41,14 @@ local function record(id, light, colorscheme, background)
       foreground = light and "#202020" or "#d0d0d0",
       background = light and "#f0f0f0" or "#101010",
       cursor = "#ff8800",
-      selection = "#334455",
+      cursor_text = "#000000",
+      selection_background = "#334455",
+      selection = "#0088ff40",
+      window = light and "#e8e8e8" or "#0a0a0a",
+      tab_bar = light and "#e8e8e8" or "#0a0a0a",
+      pane_border = light and "#20202080" or "#d0d0d080",
+      diff_added = "#00ff0026",
+      markdown_h1_text = "#123456",
       search_foreground = "#000000",
       search_background = "#ffee00",
       search_selected_background = "#ff8800",
@@ -143,6 +150,17 @@ vim.api.nvim_create_autocmd("VimEnter", {
     check("generated: Normal uses the palette background", normal_background() == "#101010", normal_background())
     check("generated: terminal colors set", vim.g.terminal_color_1 == "#10ef80", vim.g.terminal_color_1)
     check("generated: keyword uses the magenta slot", vim.api.nvim_get_hl(0, { name = "Statement" }).fg == 0x50af80)
+    local function fg(name)
+      return vim.api.nvim_get_hl(0, { name = name, link = false }).fg
+    end
+    check("generated: a translucent theme colour lies over the background", fg("WinSeparator") == 0x707070, fg("WinSeparator"))
+    check("generated: Tree-sitter fields use the bright cyan slot", fg("@variable.member") == 0xe01f80, fg("@variable.member"))
+    check("generated: headings use the theme's Markdown colour", fg("@markup.heading.1.markdown") == 0x123456)
+    check("generated: git signs use the theme's added-lines hue", fg("GitSignsAdd") == 0x00ff00, fg("GitSignsAdd"))
+    check("generated: completion kinds follow their capture",
+      vim.api.nvim_get_hl(0, { name = "CmpItemKindFunction" }).link == "@function")
+    local lualine = dofile(plugin .. "/lua/lualine/themes/aiodev.lua")
+    check("generated: lualine theme takes the accent for Normal", lualine.normal.a.bg == "#0088ff", lualine.normal.a.bg)
 
     publish(record("paper", true))
     check("a theme without a colorscheme is generated", wait_for(function()

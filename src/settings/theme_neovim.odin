@@ -1,5 +1,6 @@
 package settings
 
+import "cosmos:colour"
 import theme_api "cosmos:theme"
 import "core:fmt"
 import "core:io"
@@ -11,7 +12,8 @@ import "core:time"
 // The record the Neovim plugin follows lives at <data directory>\nvim\current.json.
 NEOVIM_RECORD_DIRECTORY :: "nvim"
 NEOVIM_RECORD_FILE :: "current.json"
-NEOVIM_RECORD_VERSION :: 1
+// Version 2 holds every theme colour under its theme file key, translucent ones as `#rrggbbaa`.
+NEOVIM_RECORD_VERSION :: 2
 // Gives panes the record's path; it is absent outside AIODev, where the plugin does nothing.
 NEOVIM_RECORD_VARIABLE :: "AIODEV_THEME_FILE"
 
@@ -19,27 +21,6 @@ NEOVIM_RECORD_VARIABLE :: "AIODEV_THEME_FILE"
 RECORD_REPLACE_ATTEMPTS :: 5
 @(private)
 RECORD_REPLACE_WAIT :: 20 * time.Millisecond
-
-@(private)
-RECORD_COLORS :: [?]struct {
-	key:   string,
-	token: theme_api.Token,
-} {
-	{"foreground", .Foreground},
-	{"background", .Background},
-	{"selection", .Selection_Background},
-	{"search_foreground", .Search_Foreground},
-	{"search_background", .Search_Background},
-	{"search_selected_background", .Search_Selected_Background},
-	{"surface", .Surface},
-	{"muted", .Muted},
-	{"faint", .Faint},
-	{"accent", .Accent},
-	{"success", .Success},
-	{"warning", .Warning},
-	{"danger", .Danger},
-	{"info", .Info},
-}
 
 @(private)
 hex_text :: proc(c: Color) -> string {return fmt.tprintf("#%02x%02x%02x", c.r, c.g, c.b)}
@@ -57,8 +38,12 @@ theme_neovim :: proc(s: ^Settings, id: string) -> theme_api.Neovim {
 }
 
 // The record the Neovim plugin reads: the active theme's id and name, whether the shell background is
-// light, the Neovim colorscheme it names if any, and the colours a generated colorscheme needs, all
-// opaque `#rrggbb`. `generation` counts the records one app run has written.
+// light, the Neovim colorscheme it names if any, and every colour of the theme under its theme file key
+// (`text`, `pane_border`, `markdown_h1_text`, ...), so a generated colorscheme can give each Neovim
+// element the colour its AIODev counterpart has. Opaque colours are `#rrggbb` and translucent ones
+// `#rrggbbaa`, for the plugin to lay over the colour behind them. A colour that is none (alpha 0) is
+// left out, and the cursor colours are the ones they end at. `generation` counts the records one app
+// run has written.
 @(require_results)
 neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.allocator) -> (string, bool) {
 	theme := s.active_theme
@@ -80,13 +65,22 @@ neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.a
 	}
 	if !theme_api.neovim_write(&builder, theme_neovim(s, s.theme.name)) {return "", false}
 	if write_parts(&builder, "  \"colors\": {\n") != nil {return "", false}
-	cursor := hex_text(theme_api.cursor(theme))
-	if !theme_api.write_json_string(&builder, "    ", "cursor", cursor, ",\n") {return "", false}
-	for entry in RECORD_COLORS {
-		color := hex_text(theme.colors[entry.token].rgb)
-		if !theme_api.write_json_string(&builder, "    ", entry.key, color, ",\n") {
-			return "", false
+	buffer: [colour.HEX_ALPHA_LENGTH]u8
+	for info, token in theme_api.TOKENS {
+		// The palette comes last in the enum and goes out as one array.
+		if token >= .Palette_0 {break}
+		value := theme.colors[token]
+		#partial switch token {
+		case .Cursor:
+			rgb := theme_api.cursor(theme)
+			value = {rgb.r, rgb.g, rgb.b, 255}
+		case .Cursor_Text:
+			rgb := theme_api.cursor_text(theme)
+			value = {rgb.r, rgb.g, rgb.b, 255}
 		}
+		if value.a == 0 {continue}
+		text := colour.format_translucent(value, buffer[:])
+		if !theme_api.write_json_string(&builder, "    ", info.key, text, ",\n") {return "", false}
 	}
 	if write_parts(&builder, "    \"palette\": [") != nil {return "", false}
 	for i in 0 ..< 16 {
