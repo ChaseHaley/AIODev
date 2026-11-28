@@ -40,3 +40,7 @@ other sessions edit and commit here concurrently (vault: Reference/Engineering/C
 Commit completed, validated source work automatically using Conventional Commits.
 All project Markdown belongs in the vault; AGENTS.md and CLAUDE.md are the narrow
 exception for agent startup routing. Do not duplicate plans or backlogs here.
+
+Merge validated work into local main without asking (vault: Reference/Engineering/Commits.md).
+Only changes whose look or feel is a matter of taste wait for the owner. Bug fixes, tests and
+anything objectively right or wrong are yours to prove headlessly and merge; never ask for them.
