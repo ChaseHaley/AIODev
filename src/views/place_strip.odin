@@ -211,7 +211,8 @@ place_strip_draw :: proc(
 		if index == d.lifted {lifted = i; continue}
 		slot := s.slots[i]
 		slot.x += d.faces[i].offset * s.pitch
-		if result := place_tab_draw(list, text, theme, slot, d.faces[i], index == d.shown, scale, pointer);
+		shown := index == d.shown
+		if result := place_tab_draw(list, text, theme, slot, s.strip, d.faces[i], shown, scale, pointer);
 		   result != .Ok {return result}
 	}
 	if d.ghost >= 0 && s.count > 0 {
@@ -239,9 +240,8 @@ place_strip_draw :: proc(
 	if i, moving := lifted.?; moving {
 		slot := s.slots[i]
 		slot.x = d.lifted_x
-		if result := place_tab_draw(list, text, theme, slot, d.faces[i], true, scale, pointer); result != .Ok {
-			return result
-		}
+		if result := place_tab_draw(list, text, theme, slot, s.strip, d.faces[i], true, scale, pointer);
+		   result != .Ok {return result}
 		if d.lifted == d.shown {place_tab_underline_draw(list, theme, slot, scale)}
 	}
 	return .Ok
@@ -256,12 +256,21 @@ place_tab_underline_draw :: proc(list: ^render.Draw_List, theme: Theme, slot: re
 	ui.draw_rect(list, {rect = bar, color = theme.accent, radius = ui.pill_radius(bar)})
 }
 
-// A tab's shape: rounded top corners, square bottom ones, so the selected tab runs into the plate.
+// A tab's shape: rounded top corners, square bottom ones, so the selected tab runs into the plate. It is one
+// rounded rect reaching past the tab's bottom, clipped to the tab, as two overlapping rects would darken a
+// translucent hover where they overlap. The strip's clip, `strip`, applies again after it.
 @(private = "file")
-place_tab_shape_draw :: proc(list: ^render.Draw_List, slot: render.Rect, color: render.Color, scale: f32) {
+place_tab_shape_draw :: proc(
+	list: ^render.Draw_List,
+	slot, strip: render.Rect,
+	color: render.Color,
+	scale: f32,
+) {
 	radius := min(PLACE_TAB_RADIUS * scale, slot.width / 2, slot.height / 2)
-	ui.draw_rect(list, {rect = slot, color = color, radius = radius})
-	ui.draw_rect(list, {rect = {slot.x, slot.y + radius, slot.width, slot.height - radius}, color = color})
+	if render.push_layer(list, strip_intersect(slot, strip)) != .None {return}
+	shape := render.Rect{slot.x, slot.y, slot.width, slot.height + radius}
+	ui.draw_rect(list, {rect = shape, color = color, radius = radius})
+	_ = render.push_layer(list, strip)
 }
 
 // One tab in `slot`: the selected one in the plate's colour, another on its hover alone; then its icon,
@@ -271,7 +280,7 @@ place_tab_draw :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,
 	theme: Theme,
-	slot: render.Rect,
+	slot, strip: render.Rect,
 	face: Place_Tab_Face,
 	selected: bool,
 	scale: f32,
@@ -281,11 +290,11 @@ place_tab_draw :: proc(
 	fill := theme.window
 	if selected {
 		fill = theme.plate
-		place_tab_shape_draw(list, slot, fill, scale)
+		place_tab_shape_draw(list, slot, strip, fill, scale)
 	} else if face.hover > 0 {
 		hover := theme.hover
 		hover.a *= face.hover
-		place_tab_shape_draw(list, slot, hover, scale)
+		place_tab_shape_draw(list, slot, strip, hover, scale)
 	}
 	ink := selected ? theme.text : theme.muted
 	x := slot.x + PLACE_TAB_PAD_LEFT * scale
