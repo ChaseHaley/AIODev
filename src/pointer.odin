@@ -29,12 +29,7 @@ chrome_pointer :: proc(app: ^App, w: ^Window, x, y: f32) -> platform.Cursor_Shap
 	}
 	if render.rect_contains(status_pill_rect(app, w), x, y) {return .Hand}
 	hit := tab_chrome_hit(app, w, x, y, .Left)
-	if hit.close {return .Hand}
-	switch target in hit.target {
-	case Tab_Chrome_New, Tab_Chrome_Profiles, Tab_Chrome_Group:
-		return .Hand
-	case Tab_Chrome_Tab:
-		if w.workspace != nil && tab_index_by_id(w.workspace, target.id) != w.workspace.selected {return .Hand}
-	}
-	return .Arrow
+	tab, on_tab := hit.target.(Tab_Chrome_Tab)
+	selected := w.workspace == nil || tab_index_by_id(w.workspace, tab.id) == w.workspace.selected
+	return tab_strip_pointer(on_tab, selected, hit.close || (hit.target != nil && !on_tab))
 }

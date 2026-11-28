@@ -56,8 +56,16 @@ tab_menu_group :: proc(w: ^Window) -> ^Tab_Group {
 	return tab_group_find(w.workspace, menu.group)
 }
 
+// The place tab the open menu acts on, by its key, or nil for an app tab's or a group's menu.
+tab_menu_place :: proc(w: ^Window) -> Maybe(layout.Content) {
+	menu, shown := w.overlay.(Overlay_Tab_Menu)
+	if !shown {return nil}
+	return menu.place
+}
+
 // How many tabs the menu's actions cover: the marked group when the target is in it, else the target alone.
 tab_menu_scope :: proc(w: ^Window) -> int {
+	if key, place := tab_menu_place(w).?; place {return len(place_tab_scope(w, key))}
 	target := tab_menu_target(w)
 	if target < 0 || !w.workspace.tabs[target].marked {return 1}
 	count := 0
@@ -94,6 +102,22 @@ tab_menu_open :: proc(app: ^App, w: ^Window, index: int, x, y: f32) {
 	if !several && !tab_menu_add_rows(app, w, head[:]) {return}
 	if !tab_menu_add_rows(app, w, groups[:grouped ? 3 : 2]) {return}
 	if !several && !tab_menu_add_rows(app, w, single[:]) {return}
+	if !tab_menu_add_rows(app, w, every[:]) {return}
+	tab_menu_show(w)
+}
+
+// Opens the menu of the place tab with key `key` at a point, as a right click on it does: the app tab menu's
+// rows that mean something for a tab of a place, which close it, or every marked tab with it, and the tabs
+// beside it.
+place_tab_menu_open :: proc(app: ^App, w: ^Window, key: layout.Content, x, y: f32) {
+	if !gesture_cancel(app, w) {return}
+	overlay_open(app, w, Overlay_Tab_Menu{place = key})
+	menu := &w.tab_menu
+	ui.menu_clear(&menu.menu)
+	ui.menu_anchor(&menu.menu, x, y)
+	single := [?]Maybe(Action){.Close_Right_Tabs}
+	every := [?]Maybe(Action){.Close_Other_Tabs, .Close_Tab}
+	if tab_menu_scope(w) == 1 && !tab_menu_add_rows(app, w, single[:]) {return}
 	if !tab_menu_add_rows(app, w, every[:]) {return}
 	tab_menu_show(w)
 }
@@ -190,6 +214,7 @@ tab_menu_sync :: proc(w: ^Window) {
 // Whether row `index` runs now; tab rows need their target, which can close while the menu shows.
 tab_menu_enabled :: proc(w: ^Window, index: int) -> bool {
 	if index < 0 || index >= len(w.tab_menu.items) || w.tab_menu.items[index].separator {return false}
+	if key, place := tab_menu_place(w).?; place {return place_tab_menu_enabled(w, key, index)}
 	target := tab_menu_target(w)
 	#partial switch Action(w.tab_menu.items[index].payload) {
 	case .Rename_Tab, .Move_Tab_Workspace, .Move_Tab_New_Workspace, .Close_Tab, .Add_Tab_To_Group,
@@ -206,6 +231,41 @@ tab_menu_enabled :: proc(w: ^Window, index: int) -> bool {
 	case .Close_Other_Tabs: return target >= 0 && tab_menu_scope(w) < len(w.workspace.tabs)
 	}
 	return true
+}
+
+// Whether row `index` of a place tab's menu, for the tab with key `key`, runs now.
+@(private = "file")
+place_tab_menu_enabled :: proc(w: ^Window, key: layout.Content, index: int) -> bool {
+	tabs := place_tabs_around(w, key)
+	target := -1
+	for tab, i in tabs {if tab == place_tab_of(window_tree(w), key) {target = i}}
+	#partial switch Action(w.tab_menu.items[index].payload) {
+	case .Close_Tab: return target >= 0
+	case .Close_Right_Tabs: return target >= 0 && target + 1 < len(tabs)
+	case .Close_Other_Tabs: return target >= 0 && tab_menu_scope(w) < len(tabs)
+	}
+	return false
+}
+
+// Runs a place tab's menu row: closes the tab or every marked tab with it, the tabs after it, or every tab of
+// its place the row does not cover.
+@(private = "file")
+place_tab_menu_choose :: proc(app: ^App, w: ^Window, key: layout.Content, action: Action) {
+	tabs := place_tabs_around(w, key)
+	scope := place_tab_scope(w, key)
+	closing := make([dynamic]layout.Node_Id, 0, len(tabs), context.temp_allocator)
+	after := false
+	for tab in tabs {
+		covered := false
+		for chosen in scope {covered ||= chosen == tab}
+		#partial switch action {
+		case .Close_Tab: if covered {append(&closing, tab)}
+		case .Close_Other_Tabs: if !covered {append(&closing, tab)}
+		case .Close_Right_Tabs: if after {append(&closing, tab)}
+		}
+		after ||= tab == place_tab_of(window_tree(w), key)
+	}
+	place_tabs_close(app, w, closing[:])
 }
 
 @(private = "file")
@@ -227,7 +287,12 @@ tab_menu_choose :: proc(app: ^App, w: ^Window) {
 	}
 	action := Action(w.tab_menu.items[index].payload)
 	target := tab_menu_target(w)
+	place := tab_menu_place(w)
 	overlay_close(app, w)
+	if key, on_place := place.?; on_place {
+		place_tab_menu_choose(app, w, key, action)
+		return
+	}
 	invocation := commands.invocation(commands.Command_Id(action), focus = true)
 	_ = command_execute(app, Window_Context{window = w, tab = target, origin = .Menu}, invocation)
 }

@@ -77,12 +77,7 @@ tab_interaction_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event
 	case Tab_Chrome_Profiles:
 		if e.button == .Left {profile_menu_open_new_tab(app, w, hit.menu_anchor[0], hit.menu_anchor[1])}
 	case Tab_Chrome_New:
-		if e.button == .Left {
-			tab_new(app, w)
-			rail_overlay_dismiss(app, w)
-		} else if e.button == .Right {
-			profile_menu_open_new_tab(app, w, hit.menu_anchor[0], hit.menu_anchor[1])
-		}
+		_ = tab_strip_press(app, Window_Tab_Strip{w}, {index = -1, new = true}, e, hit.menu_anchor)
 	case Tab_Chrome_Group:
 		#partial switch e.button {
 		case .Left:
@@ -100,26 +95,8 @@ tab_interaction_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event
 			rail_overlay_dismiss(app, w)
 		}
 	case Tab_Chrome_Tab:
-		index := tab_index_by_id(w.workspace, target.id)
-		if index < 0 {return}
-		if e.button == .Left && hit.close {
-			ui.armed_press(&w.tab_close_armed, target.id)
-			return
-		}
-		#partial switch e.button {
-		case .Right:
-			tab_menu_open(app, w, index, x, y)
-			rail_overlay_dismiss(app, w)
-		case .Middle:
-			tab_interaction_close(app, w, index)
-		case .Left:
-			tab_pointer_select(app, w, index, .Control in e.modifiers, .Shift in e.modifiers)
-			// Overlay selection dismisses its rows; only a stable surface can start reordering.
-			if w.tabs_horizontal || rail_docked(w) {
-				tab_press(app, w, index, x, y, e.modifiers & {.Control, .Shift} != {})
-			}
-		case:
-		}
+		strip_hit := Tab_Strip_Hit{index = tab_index_by_id(w.workspace, target.id), close = hit.close}
+		_ = tab_strip_press(app, Window_Tab_Strip{w}, strip_hit, e, hit.menu_anchor)
 	}
 }
 
@@ -135,12 +112,11 @@ tab_interaction_close :: proc(app: ^App, w: ^Window, index: int) {
 tab_interaction_release :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	if !ui.armed_down(w.tab_close_armed) {return false}
 	hit := tab_chrome_hit(app, w, x, y, .Left)
-	// Tab ids start at 1, so 0 is no Close button under the release.
-	released: u32
-	if tab, on_tab := hit.target.(Tab_Chrome_Tab); on_tab && hit.close {released = tab.id}
-	fired, ok := ui.armed_release(&w.tab_close_armed, released)
-	tab_interaction_close(app, w, ok ? tab_index_by_id(w.workspace, fired) : -1)
-	return true
+	released := -1
+	if tab, on_tab := hit.target.(Tab_Chrome_Tab); on_tab && hit.close {
+		released = tab_index_by_id(w.workspace, tab.id)
+	}
+	return tab_strip_close_release(app, Window_Tab_Strip{w}, released)
 }
 
 // Tab strip and rail pointer surface
@@ -166,12 +142,13 @@ tabs_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_
 tabs_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 	hit := tab_chrome_hit(app, w, x, y, .Left)
 	switch target in hit.target {
-	case Tab_Chrome_Tab: if hit.close {return "Close tab"}
+	case Tab_Chrome_Tab:
+		return tab_strip_tooltip({index = tab_index_by_id(w.workspace, target.id), close = hit.close})
 	case Tab_Chrome_Group:
 		group := tab_group_find(w.workspace, target.id)
 		if group != nil {return group.folded ? "Unfold group" : "Fold group"}
 	case Tab_Chrome_Profiles: return "Choose new tab content"
-	case Tab_Chrome_New: if w.tabs_horizontal {return "New tab"}
+	case Tab_Chrome_New: if w.tabs_horizontal {return tab_strip_tooltip({index = -1, new = true})}
 	case nil:
 	}
 	return ""

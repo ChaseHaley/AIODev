@@ -169,25 +169,6 @@ workspace_tab_choose :: proc(workspace: ^Workspace, index: int) {
 	tab_select_one(workspace, index)
 }
 
-tab_pointer_select :: proc(app: ^App, w: ^Window, index: int, toggle, range: bool) {
-	tabs := w.workspace.tabs
-	if index < 0 || index >= len(tabs) {return}
-	if toggle || range || !tabs[index].marked {
-		marked, err := make([]bool, len(tabs), context.temp_allocator)
-		if err != nil {notify(app, .Error, "Could not select tabs."); return}
-		anchor := w.workspace.selected
-		for tab, i in tabs {
-			marked[i] = tab.marked
-			if tab.id == w.workspace.selection_anchor {anchor = i}
-		}
-		ui.tab_selection_update(marked, index, anchor, toggle = toggle, range = range)
-		for tab, i in tabs {tab.marked = marked[i]}
-	}
-	if !range {w.workspace.selection_anchor = tabs[index].id}
-	tab_select(app, w, index, .Preserve_Marks)
-	mark_all_dirty(app)
-}
-
 tab_new :: proc(app: ^App, w: ^Window) {
 	if !pane_minimum_single(app, w) {return}
 	if _, created := tab_create(app, w.workspace); !created {
@@ -420,7 +401,7 @@ workspace_close_tab :: proc(app: ^App, workspace: ^Workspace, original_index: in
 	for i := len(app.windows) - 1; i >= 0; i -= 1 {
 		w := app.windows[i]
 		if w.workspace != workspace {continue}
-		tab_presentation_remove(&w.presentation, index)
+		tab_strip_remove(&w.tab_strip, index)
 		if len(workspace.tabs) > 0 {
 			window_relayout(app, w)
 			rail_reveal_active(w)

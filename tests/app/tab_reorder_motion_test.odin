@@ -26,7 +26,7 @@ tab_reorder_motion_follows_pointer_and_displaces_rows_in_both_orientations :: pr
 			append(&workspace.tabs, &tab)
 		}
 		tabs[0].marked = true
-		if !testing.expect(t, app.tab_presentation_resize(&w.presentation, len(tabs))) {return}
+		if !testing.expect(t, app.tab_strip_resize(&w.tab_strip, len(tabs))) {return}
 		first := horizontal ? app.window_tab_rect(&state, &w, 0) : app.rail_row_rect_for_tab(&w, 0)
 		x, y := first.x + first.width / 2, first.y + first.height / 2
 		app.tab_press(&state, &w, 0, x, y, false)
@@ -81,7 +81,7 @@ tab_reorder_scrolling_groups_and_cancellation_keep_pointer_and_identity :: proc(
 	}
 	tabs[1].marked, tabs[3].marked = true, true
 	workspace.selected = 1
-	if !testing.expect(t, app.tab_presentation_resize(&w.presentation, len(tabs))) {return}
+	if !testing.expect(t, app.tab_strip_resize(&w.tab_strip, len(tabs))) {return}
 	first := app.rail_row_rect_for_tab(&w, 1)
 	x, y := first.x + first.width / 2, first.y + 0.25 * first.height
 	app.tab_press(&state, &w, 1, x, y, false)

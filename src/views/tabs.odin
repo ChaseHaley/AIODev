@@ -8,11 +8,22 @@ import "cosmos:ui"
 // chip and the caption controls all sit in the same 40 DIP row.
 TAB_HEIGHT :: ui.TITLE_BAR_HEIGHT
 
+// A strip of tabs: the title bar's, or a place's above its plate (D-112). Both lay out, draw and move their
+// tabs alike; `style` holds the one way a place's strip differs.
 Tab_Bar :: struct {
-	x, width, height, tab_width, button_width: f32,
+	x, y, width, height, tab_width, button_width: f32,
 	// Where the tabs end, which is where the new-tab button starts.
-	end:                                       f32,
-	count:                                     int,
+	end:                                          f32,
+	count:                                        int,
+	style:                                        Tab_Strip_Style,
+}
+
+// How a strip sits and paints, zero for the title bar's. A place's strip stands its tiles on its bottom
+// edge, clears each tab's room to `room`, the colour around the place, and fills its selected tab with
+// `plate` down into the plate below it, so the tab and its plate read as one shape.
+Tab_Strip_Style :: struct {
+	standing:    bool,
+	room, plate: render.Color,
 }
 
 // A strip tab is never wider than this; it shares the strip's room below it.
@@ -39,6 +50,13 @@ tab_bar_layout :: proc(
 	return bar
 }
 
+// Where a tab dropped at `x` goes among `bar`'s tabs resting in their slots: before the first whose middle
+// lies past it.
+tab_bar_index_at :: proc(bar: Tab_Bar, x: f32) -> int {
+	if bar.tab_width <= 0 {return 0}
+	return clamp(int(math.floor((x - bar.x) / bar.tab_width + 0.5)), 0, bar.count)
+}
+
 tab_drop_region :: proc(bar: Tab_Bar, width, scale: f32) -> render.Rect {
 	return {bar.end, 0, max(0, width - ui.CAPTION_WIDTH * scale - bar.end), bar.height}
 }
@@ -50,7 +68,7 @@ tab_drop_hit :: proc(bar: Tab_Bar, width, scale, x, y: f32) -> bool {
 
 // The new-tab button, just after the last tab.
 tab_new_rect :: proc(bar: Tab_Bar) -> render.Rect {
-	return {bar.end, 0, bar.button_width, bar.height}
+	return {bar.end, bar.y, bar.button_width, bar.height}
 }
 
 // The picture at the start of a tab: a content kind's icon, else the session's program badge.
@@ -424,15 +442,27 @@ tab_progress_draw :: proc(
 	status_progress_draw(list, theme, bar, status, scale)
 }
 
-// The selected tab's underline under the tab drawn at `x`, raised by the tab's hover `lift`.
+// The selected tab's underline under the tab drawn at `x`, raised by the tab's hover `lift`: 4 DIPs above
+// its tile's bottom edge.
 tab_underline_rect :: proc(bar: Tab_Bar, x, lift, scale: f32) -> render.Rect {
-	return {x + 10 * scale, 30 * scale - lift, max(0, bar.tab_width - 20 * scale), 2 * scale}
+	y := 30 * scale - lift
+	if bar.style.standing {y = bar.y + bar.height - 4 * scale - lift}
+	return {x + 10 * scale, y, max(0, bar.tab_width - 20 * scale), 2 * scale}
 }
 
-// The toolbar-height tile every strip control (tabs, new tab, profiles) draws on, raised by its hover.
+// The toolbar-height tile every strip control (tabs, new tab, profiles) draws on, raised by its hover:
+// centred on the bar, or standing on its bottom edge.
 tab_tile_rect :: proc(bar: Tab_Bar, x, width, lift, scale: f32) -> render.Rect {
 	tile_height := ui.HEIGHT_TOOLBAR * scale
-	return {x + 2 * scale, (bar.height - tile_height) / 2 - lift, max(0, width - 4 * scale), tile_height}
+	y := (bar.height - tile_height) / 2
+	if bar.style.standing {y = bar.y + bar.height - tile_height}
+	return {x + 2 * scale, y - lift, max(0, width - 4 * scale), tile_height}
+}
+
+// The colour each tab's room clears to: the title bar's, or the colour around a place.
+@(private = "file")
+tab_room_color :: proc(theme: Theme, bar: Tab_Bar) -> render.Color {
+	return bar.style.standing ? bar.style.room : theme.tab_bar
 }
 
 // Draws a tab at `x`, its place in the strip as it moves.
@@ -449,9 +479,9 @@ tab_draw :: proc(
 	width := bar.tab_width
 	// The tab's room meets its neighbours' on a whole pixel, so a group's tray runs on through them evenly.
 	left := math.round(x)
-	room := render.Rect{left, 0, math.round(x + width) - left, bar.height}
+	room := render.Rect{left, bar.y, math.round(x + width) - left, bar.height}
 	if render.push_layer(list, room) != .None {return .Ok}
-	ui.draw_rect(list, {rect = room, color = theme.tab_bar})
+	ui.draw_rect(list, {rect = room, color = tab_room_color(theme, bar)})
 	if t.tray.a > 0 {
 		y, height := tab_tray_band(bar.height, scale)
 		slice := render.Rect{room.x, y, room.width, height}
@@ -465,7 +495,13 @@ tab_draw :: proc(
 	if lift > 0 {
 		if result := ui.hover_shadow_draw(list, theme, tile, radius, hover, scale); result != .None {return .Ok}
 	}
-	if t.selected {
+	switch {
+	case t.selected && bar.style.standing:
+		// The selected tab of a place runs down past its room into the plate, as one shape with it.
+		bottom := bar.y + bar.height + radius
+		ui.draw_rect(list, {rect = {tile.x, tile.y, tile.width, bottom - tile.y}, color = bar.style.plate,
+			radius = radius})
+	case t.selected:
 		ui.draw_rect(list, {rect = tile, color = theme.tab_active, radius = radius})
 		ui.draw_rect(list, {rect = tile, color = theme.border, radius = radius, stroke = scale})
 	}
@@ -475,9 +511,11 @@ tab_draw :: proc(
 	}
 	fill := theme.hover
 	fill.a *= hover
-	// A marked tab already carries the selection tint; an opaque paper fill would paint over
-	// it, while a translucent dark fill can pass over without hiding it.
-	skip_fill := ui.hover_fill_opaque(theme) && t.marked && !t.selected
+	// A marked tab already carries the selection tint, and a place's selected tab the plate's colour; an
+	// opaque paper fill would paint over them, while a translucent dark fill can pass over without hiding
+	// them.
+	tinted := (t.marked && !t.selected) || (t.selected && bar.style.standing)
+	skip_fill := ui.hover_fill_opaque(theme) && tinted
 	if !skip_fill {
 		ui.draw_rect(list, {rect = tile, color = fill, radius = radius})
 	}
@@ -538,7 +576,7 @@ tab_new_draw :: proc(
 ) -> render.Build_Status {
 	r := tab_new_rect(bar)
 	if render.push_layer(list, r) != .None {return .Ok}
-	ui.draw_rect(list, {rect = r, color = theme.tab_bar})
+	ui.draw_rect(list, {rect = r, color = tab_room_color(theme, bar)})
 	lift := ui.hover_lift_at(theme, hover, scale)
 	tile := tab_tile_rect(bar, r.x, r.width, lift, scale)
 	radius := ui.RADIUS_CONTROL * scale
@@ -560,9 +598,11 @@ tab_new_draw :: proc(
 	return .Ok
 }
 
-// The close button of the tab drawn at `x`; none on a tab too narrow to show it.
+// The close button of the tab drawn at `x`, centred on its tile; none on a tab too narrow to show it.
 tab_close_rect :: proc(bar: Tab_Bar, x, scale: f32) -> render.Rect {
 	if bar.count == 0 || bar.tab_width < 56 * scale {return {}}
 	button := ui.HEIGHT_COMPACT * scale
-	return {x + bar.tab_width - 4 * scale - button, (bar.height - button) / 2, button, button}
+	y := (bar.height - button) / 2
+	if bar.style.standing {y = bar.y + bar.height - (ui.HEIGHT_TOOLBAR * scale + button) / 2}
+	return {x + bar.tab_width - 4 * scale - button, y, button, button}
 }

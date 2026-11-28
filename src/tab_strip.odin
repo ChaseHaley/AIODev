@@ -54,7 +54,6 @@ tab_position :: proc(w: ^Window, index: int) -> f32 {
 // with their places, and a place times a width would bow off a straight path, starting some tabs too far
 // right; each tab instead goes straight from where it drew to where it rests, at the fold's pace.
 tab_strip_x :: proc(w: ^Window, bar: views.Tab_Bar, index: int) -> f32 {
-	offset := index >= 0 && index < len(w.tab_offsets) ? w.tab_offsets[index].value : 0
 	width := w.strip_width
 	if w.folding != 0 && width.value > 0 && ui.motion_active(width) && width.target != width.from &&
 	   index >= 0 && index < len(w.tab_positions) && index < len(w.tab_offsets) {
@@ -69,7 +68,7 @@ tab_strip_x :: proc(w: ^Window, bar: views.Tab_Bar, index: int) -> f32 {
 		pace := (width.value - width.from) / (width.target - width.from)
 		return bar.x + from + (to - from) * pace
 	}
-	return bar.x + tab_position(w, index) * bar.tab_width + offset * w.scale
+	return tab_strip_motion_x(&w.tab_strip, bar, index, w.scale)
 }
 
 window_tab_rect :: proc(app: ^App, w: ^Window, index: int) -> render.Rect {
@@ -161,7 +160,7 @@ window_title_controls_end :: proc(app: ^App, w: ^Window) -> f32 {
 tab_control :: proc(w: ^Window, target: Tab_Chrome_Target) -> ui.Control_Motion {
 	switch t in target {
 	case Tab_Chrome_Tab:
-		if entry := tab_control_find(&w.presentation, t.id); entry != nil {return entry.control}
+		return tab_strip_control(&w.tab_strip, t.id)
 	case Tab_Chrome_New: return w.new_tab_control
 	case Tab_Chrome_Profiles: return w.profiles_control
 	case Tab_Chrome_Group:
@@ -260,26 +259,11 @@ window_tab_strip_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 		}
 	}
 	if render.push_layer(&w.list, {0, 0, f32(w.width), bar.height}) == .None {
-		x := bar.x + w.tab_underline.value * bar.tab_width + w.tab_underline_offset.value * w.scale
-		moving := dragging
-		for motion in w.tab_positions {moving ||= ui.motion_active(motion)}
-		if moving {x = tab_strip_x(w, bar, w.workspace.selected)}
-		// The selected tab rises with its hover, so its underline rises with it.
-		lift := ui.hover_lift_at(
-			app.theme,
-			tab_motion(w, w.workspace.selected).hover.value,
-			w.scale,
-		)
-		underline := views.tab_underline_rect(bar, x, lift, w.scale)
-		if render.push_rect(
-			   &w.list,
-			   {
-				   rect = underline,
-				   color = app.theme.tab_indicator,
-				   radius = ui.pill_radius(underline),
-			   },
-		   ) !=
-		   .None {return .Ok}
+		at: Maybe(f32)
+		if dragging || tab_strip_moving(&w.tab_strip) {at = tab_strip_x(w, bar, w.workspace.selected)}
+		hover := tab_motion(w, w.workspace.selected).hover.value
+		drawn := tab_strip_underline_draw(&w.list, app.theme, bar, &w.tab_strip, at, hover, w.scale)
+		if drawn != .None {return .Ok}
 	}
 	drop, placed := pane_drag_destination(w).(Pane_Drop)
 	if (placed && drop.place == .New_Tab) || w.tab_incoming.count > 0 || pulled {return .Ok}

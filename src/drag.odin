@@ -48,11 +48,13 @@ Pane_Span :: enum u8 {
 	Place,
 }
 
-// How a press holds its pane: a press on a strip's tab holds that tab `offset` pixels from its left edge;
-// one on a strip's empty part carries the whole place.
+// How a press holds its pane: a press on a strip's tab holds that tab `offset` pixels from its left edge,
+// with the other marked tabs of its place as one `block`; one on a strip's empty part carries the whole
+// place.
 Pane_Hold :: struct {
 	offset: f32,
 	span:   Pane_Span,
+	block:  bool,
 }
 
 // A press on a marked tab, which carries every marked tab.

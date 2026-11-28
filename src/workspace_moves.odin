@@ -284,7 +284,7 @@ workspace_tabs_transfer_reserve :: proc(app: ^App, transfer: Workspace_Tab_Trans
 	if reserve(&destination.tabs, count) != nil {return false}
 	if reserve(&destination.groups, len(destination.groups) + len(source.groups)) != nil {return false}
 	for w in app.windows {
-		if w.workspace == destination && !tab_presentation_reserve(&w.presentation, count) {return false}
+		if w.workspace == destination && !tab_strip_reserve(&w.tab_strip, count) {return false}
 	}
 	return true
 }
@@ -305,7 +305,7 @@ workspace_tabs_transfer :: proc(app: ^App, transfer: Workspace_Tab_Transfer) {
 		tab := source.tabs[index]
 		ordered_remove(&source.tabs, index)
 		source.selected = tab_selected_after_remove(source.selected, index, len(source.tabs))
-		for w in app.windows {if w.workspace == source {tab_presentation_remove(&w.presentation, index)}}
+		for w in app.windows {if w.workspace == source {tab_strip_remove(&w.tab_strip, index)}}
 		destination.next_tab_id += 1
 		tab.id = destination.next_tab_id
 		closed_retarget(app, source.id, id, destination.id, tab.id)
@@ -315,7 +315,7 @@ workspace_tabs_transfer :: proc(app: ^App, transfer: Workspace_Tab_Transfer) {
 		if selected < 0 || id == transfer.selected {selected = at + i}
 	}
 	for w in app.windows {
-		if w.workspace == destination {tab_presentation_insert(&w.presentation, at, len(transfer.tabs))}
+		if w.workspace == destination {tab_strip_insert(&w.tab_strip, at, len(transfer.tabs))}
 	}
 	destination.selected = selected
 	destination.selection_anchor = destination.tabs[selected].id
@@ -325,7 +325,7 @@ workspace_tabs_transfer :: proc(app: ^App, transfer: Workspace_Tab_Transfer) {
 	index, _ := slice.linear_search(destination.tabs[:], transfer.replacing)
 	ordered_remove(&destination.tabs, index)
 	destination.selected = tab_selected_after_remove(destination.selected, index, len(destination.tabs))
-	for w in app.windows {if w.workspace == destination {tab_presentation_remove(&w.presentation, index)}}
+	for w in app.windows {if w.workspace == destination {tab_strip_remove(&w.tab_strip, index)}}
 	tab_record_free(transfer.replacing)
 }
 

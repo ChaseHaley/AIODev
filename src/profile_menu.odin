@@ -10,13 +10,12 @@ import "core:log"
 import "cosmos:platform"
 import "cosmos:ui"
 
-// Where a choice from the shared content list goes, or for a header's tab row, the list of its tabs.
+// Where a choice from the shared content list goes.
 Profile_Menu_Mode :: union #no_nil {
 	Profile_Menu_New_Tab,
 	Profile_Menu_Swap_Pane,
 	Profile_Menu_Split,
 	Profile_Menu_Add_Tab,
-	Profile_Menu_Pane_Tabs,
 }
 
 Profile_Menu_New_Tab :: struct {}
@@ -36,27 +35,20 @@ Profile_Menu_Add_Tab :: struct {
 	pane: layout.Content,
 }
 
-// Every tab of the place showing `pane`, which a header lists when they do not all fit; a row shows its tab.
-Profile_Menu_Pane_Tabs :: struct {
-	pane: layout.Content,
-}
-
 Profile_Menu_Action :: enum {
 	None,
 	Profile,
 	Markdown,
 	Web,
 	Neovim,
-	Pane_Tab,
 }
 
 // What a row does. A profile row keeps its own copy of the profile's id: a settings reload frees the
-// profiles while the menu can still show. A tab row names the pane it shows.
+// profiles while the menu can still show.
 Profile_Menu_Entry :: struct {
 	action:    Profile_Menu_Action,
 	id:        [settings.PROFILE_ID_MAX_LENGTH]u8,
 	id_length: int,
-	pane:      layout.Content,
 }
 
 // The same content list serves New tab, the pane badge and the split buttons. Whether it shows,
@@ -69,8 +61,6 @@ Profile_Menu :: struct {
 	// The shortcut labels the rows show, as bound when the menu opened: the profiles' slots, then
 	// PROFILE_MENU_NEOVIM_SLOT.
 	shortcuts:  [PROFILE_ACTION_COUNT + 1][commands.SHORTCUT_TEXT_CAP]u8,
-	// The titles and directories a tab list shows, copied as it opens, since a pane can retitle while it shows.
-	tab_text:   [dynamic]u8,
 }
 
 // Every visible profile, three content choices and their separator.
@@ -95,7 +85,6 @@ profile_menu_shown :: proc(w: ^Window) -> bool {
 
 profile_menu_destroy :: proc(menu: ^Profile_Menu) {
 	ui.menu_destroy(&menu.menu)
-	delete(menu.tab_text)
 }
 
 // The label of the first shortcut that runs `action` now, kept in the menu's slot `slot`.
@@ -122,9 +111,8 @@ profile_menu_push :: proc(
 	item: ui.Menu_Item,
 	action: Profile_Menu_Action,
 	profile_id := "",
-	pane: layout.Content = {},
 ) {
-	entry := Profile_Menu_Entry{action = action, pane = pane}
+	entry := Profile_Menu_Entry{action = action}
 	entry.id_length = copy(entry.id[:], profile_id)
 	// Settings validate ids to fit; a longer one would launch the wrong profile.
 	if entry.id_length < len(profile_id) {
@@ -209,60 +197,6 @@ profile_menu_open_pane :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	profile_menu_open(app, w, Profile_Menu_Swap_Pane{pane.content}, x, y)
 }
 
-// Opens the list of every tab of `pane`'s place below x, y: each tab's badge, title and directory, those of
-// the pane it focuses, the shown tab checked.
-profile_menu_open_tabs :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, x, y: f32) {
-	tree := window_tree(w)
-	if tree == nil {return}
-	overlay_open(app, w, Overlay_Profile_Menu{Profile_Menu_Pane_Tabs{pane.content}})
-	menu := &w.profile_menu
-	ui.menu_clear(&menu.menu)
-	menu.entries, menu.count = {}, 0
-	tabs: [ui.MENU_MAX_ITEMS]layout.Node_Id
-	count := min(layout.stack_tabs(tree, pane.node, tabs[:]), len(tabs))
-	shown := layout.stack_shown_tab(tree, pane.node)
-	Row :: struct {
-		content:          layout.Content,
-		title, directory: string,
-		badge:            Content_Badge,
-	}
-	rows: [ui.MENU_MAX_ITEMS]Row
-	length := 0
-	for tab, i in tabs[:count] {
-		row := &rows[i]
-		row.content, _ = layout.pane_content(tree, layout.tab_pane(tree, tab))
-		entry := workspace_session_for_content(app, row.content)
-		row.title = content_pane_title(app, entry, row.content)
-		row.directory = entry != nil ? entry.header.directory : content_directory(app, row.content)
-		row.badge, _ = content_badge(app, entry, row.content, ui.ICON_BUTTON * w.scale)
-		length += len(row.title) + len(row.directory)
-	}
-	clear(&menu.tab_text)
-	// Reserved whole first, so the rows' slices stay where they were copied.
-	if reserve(&menu.tab_text, length) != nil {
-		overlay_close(app, w)
-		return
-	}
-	for row, i in rows[:count] {
-		start := len(menu.tab_text)
-		append(&menu.tab_text, row.title)
-		middle := len(menu.tab_text)
-		append(&menu.tab_text, row.directory)
-		item := ui.Menu_Item {
-			label      = string(menu.tab_text[start:middle]),
-			detail     = string(menu.tab_text[middle:]),
-			icon       = row.badge.glyph,
-			icon_atlas = row.badge.atlas,
-			glyph      = row.badge.icon,
-			checked    = tabs[i] == shown,
-			enabled    = true,
-		}
-		profile_menu_push(menu, item, .Pane_Tab, pane = row.content)
-	}
-	ui.menu_anchor(&menu.menu, x, y)
-	ui.menu_select_edge(&menu.menu, false)
-}
-
 profile_menu_choose :: proc(app: ^App, w: ^Window) {
 	shown, ok := w.overlay.(Overlay_Profile_Menu)
 	if !ok {return}
@@ -285,10 +219,6 @@ profile_menu_choose :: proc(app: ^App, w: ^Window) {
 		pane_content_menu_choose(app, w, shown.mode, .Web, "")
 	case .Neovim:
 		pane_content_menu_choose(app, w, shown.mode, .Neovim, neovim_focused_directory(app, w))
-	case .Pane_Tab:
-		if node := pane_content_menu_node(w, entry.pane); node != layout.INVALID_NODE {
-			_ = place_tab_show(app, w, layout.stack_tab(window_tree(w), node))
-		}
 	}
 }
 

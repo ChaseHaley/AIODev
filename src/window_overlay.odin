@@ -96,11 +96,13 @@ Overlay_Group_Name :: struct {
 	error:  bool,
 }
 
-// The right-clicked tab, or the right-clicked chip's group and that group's first tab. The menu acts on the
-// tab, or on its marked group, or on the group, without activating anything.
+// The right-clicked tab, or the right-clicked chip's group and that group's first tab, or the right-clicked
+// tab of a place by its key (place_tab_key). The menu acts on the tab, or on its marked group, or on the
+// group, without activating anything.
 Overlay_Tab_Menu :: struct {
 	tab:   u32,
 	group: u32,
+	place: Maybe(layout.Content),
 }
 
 // A dock edge's menu, which offers to keep the edge's current size. Its rows are w.divider_menu.

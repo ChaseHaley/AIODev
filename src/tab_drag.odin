@@ -38,7 +38,7 @@ tab_move :: proc(app: ^App, w: ^Window, from, to: int) {
 	tab := tabs[from]
 	ordered_remove(tabs, from)
 	inject_at(tabs, to, tab)
-	tab_presentation_move(&w.presentation, from, to)
+	tab_strip_move(&w.tab_strip, from, to)
 	w.workspace.selected = tab_selected_after_move(w.workspace.selected, from, to)
 	rail_reveal_active(w)
 	mark_all_dirty(app)
@@ -154,10 +154,7 @@ tab_drag_follow_pointer :: proc(w: ^Window, first: f32) {
 	rank := 0
 	for tab, i in w.workspace.tabs {
 		if !tab.marked {continue}
-		if i < len(w.tab_positions) {
-			ui.motion_target(&w.tab_positions[i], first + f32(rank), 0, .Linear, false)
-		}
-		if i < len(w.tab_offsets) {ui.motion_target(&w.tab_offsets[i], 0, 0, .Linear, false)}
+		tab_strip_follow(&w.tab_strip, i, first + f32(rank))
 		rank += 1
 	}
 }
@@ -303,7 +300,7 @@ tab_drag_release :: proc(app: ^App, w: ^Window) {
 	switch &state in d {
 	case Drag_Pressed:
 		grab := state.grab.(Tab_Grab)
-		if !grab.modified {workspace_tab_choose(w.workspace, w.workspace.selected)}
+		tab_strip_click_end(Window_Tab_Strip{w}, grab.modified)
 		if group := tab_group_find(w.workspace, grab.chip); group != nil {
 			_ = tab_group_fold(app, w, grab.chip, !group.folded)
 		}

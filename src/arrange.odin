@@ -14,7 +14,8 @@ import "cosmos:host"
 GHOST_DURATION :: 120 * time.Millisecond
 
 // A pane drag is the app's only one, so a press here cancels a pane drag held in any other window. `offset`
-// is where a strip's tab holds its tab; `span` carries the pane's tab or whole place with it.
+// is where a strip's tab holds its tab; `span` carries the pane's tab or whole place with it, and `block`
+// the other marked tabs of its place.
 pane_drag_press :: proc(
 	app: ^App,
 	w: ^Window,
@@ -22,18 +23,19 @@ pane_drag_press :: proc(
 	x, y: f32,
 	offset: f32 = 0,
 	span := Pane_Span.Pane,
+	block := false,
 ) {
 	for i := len(app.windows) - 1; i >= 0; i -= 1 {
 		if i < len(app.windows) && app.windows[i] != w {pane_drag_cancel(app, app.windows[i])}
 	}
-	drag_press(w, x, y, Pane_Grab{selected_tab(w.workspace), node}, Pane_Hold{offset, span})
+	drag_press(w, x, y, Pane_Grab{selected_tab(w.workspace), node}, Pane_Hold{offset, span, block})
 }
 
 // Whether a pane drag carries its pane alone, which can tear off or go to another workspace; a carried tab
-// or place keeps its panes together.
+// or place keeps its panes together, and marked tabs stay together.
 @(private)
 pane_carry_alone :: proc(carry: ^Pane_Carry) -> bool {
-	return pane_span_root(&carry.source.tree, carry.node, carry.span) == carry.node
+	return !carry.block && pane_span_root(&carry.source.tree, carry.node, carry.span) == carry.node
 }
 
 // The active pane drag in w, or nil.
@@ -78,6 +80,7 @@ pane_drag_cancel :: proc(app: ^App, w: ^Window) {
 		return
 	}
 	drag_let_go(app, w, a)
+	place_strip_drag_back(app, w)
 	pane_drag_restore(app, w, &a.carry.(Pane_Carry))
 }
 
@@ -115,6 +118,9 @@ pane_drop_preview :: proc(
 	Drop_Fit,
 ) {
 	switch drop.place {
+	case .Reorder:
+		// A tab moved along its own strip is already where it goes (place_strip_drag_along).
+		return {}, .Fits
 	case .New_Tab:
 		content, is_pane := layout.pane_content(&grab.source.tree, grab.node)
 		if !is_pane {return {}, .Refused}
@@ -129,7 +135,7 @@ pane_drop_preview :: proc(
 		if pane_span_root(&grab.source.tree, grab.node, span) != grab.node {return {}, .Refused}
 		for pane in w.panes {if pane.node == drop.target {return pane.rect, .Fits}}
 		return {}, .Refused
-	case .Beside, .Edge, .Region, .Join, .Reorder:
+	case .Beside, .Edge, .Region, .Join:
 	}
 	op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop^, span)
 	if !resolved {return {}, pane_drop_refusal(source_window, grab.source, w, drop^)}
@@ -161,7 +167,8 @@ pane_new_tab_ghost :: proc(app: ^App, w: ^Window) -> layout.Rect {
 	}
 }
 
-// Whether the outline shows: a destination the pane fits, or a tear-off with its window prepared.
+// Whether the outline shows: a destination the pane fits, or a tear-off with its window prepared. Tabs moved
+// along their strip show themselves where they go.
 @(private)
 pane_drag_ghost_shown :: proc(a: ^Drag_Active) -> bool {
 	switch d in a.carry.(Pane_Carry).destination {
@@ -169,7 +176,7 @@ pane_drag_ghost_shown :: proc(a: ^Drag_Active) -> bool {
 		_, ready := a.preview.(Preview_Ready)
 		return ready
 	case Pane_Drop:
-		return d.fit == .Fits
+		return d.fit == .Fits && d.place != .Reorder
 	case Drop_Workspace_Dropdown:
 	}
 	return false
@@ -249,6 +256,7 @@ pane_drag_outside :: proc(
 	point: Drag_Point,
 ) {
 	next: Pane_Destination
+	place_strip_drag_back(app, w)
 	if swap {
 	} else if pane_carry_alone(carry) && pane_window_source_can_lose(app, carry.source, carry.node) {
 		next = Drop_Tear_Off{}
@@ -287,8 +295,13 @@ pane_drag_target_move :: proc(
 	pane_drag_hover(app, source_window, carry, w, tabs.destination, tabs.on_tab, swap,
 		host.clock_now(&app.clock))
 	next := pane_drop_place(app, w, x, y, tabs, carry.source, carry.node, swap, span = carry.span)
+	// Tabs moved along their own strip move live, as app tabs do; anywhere else they are back in their order.
+	if drop, placed := &next.(Pane_Drop); placed && drop.place == .Reorder {
+		drop.index = place_strip_drag_along(app, w, carry, x)
+	} else {
+		place_strip_drag_back(app, source_window)
+	}
 	if pane_destination_same(carry.destination, next) && !changed_window {
-		// A tab moved along its strip follows the pointer.
 		if drop, placed := next.(Pane_Drop); placed && drop.place == .Reorder {w.dirty = true}
 		return true
 	}
@@ -378,7 +391,7 @@ pane_drop_place :: proc(
 	strip: Maybe(Place_Strip_Point)
 	header: Maybe(layout.Pane_Rect)
 	if source != nil && !swap && !tabs.over_rail && tabs.on_tab < 0 {
-		if point, on_strip := place_strip_at(w, x, y); on_strip {
+		if point, on_strip := place_strip_at(app, w, x, y); on_strip {
 			strip = point
 		} else if pane, _, over := pane_header_hit(w, x, y); over {
 			header = pane
@@ -439,8 +452,9 @@ pane_drop_place :: proc(
 }
 
 // A drop on the strip of `point`'s place: a tab of the place at the pointer's index. From the place itself,
-// a carried tab, `moved` (INVALID_NODE from elsewhere), moves along the strip, a pane of a tab of several
-// becomes a tab of its own, and the whole place lands nowhere.
+// a carried tab, `moved` (INVALID_NODE from elsewhere), moves along the strip, where it finds its index as it
+// goes (place_strip_drag_along), a pane of a tab of several becomes a tab of its own, and the whole place
+// lands nowhere.
 @(private = "file")
 pane_strip_drop :: proc(
 	tree: ^layout.Layout,
@@ -453,12 +467,11 @@ pane_strip_drop :: proc(
 	int,
 ) {
 	if node == layout.INVALID_NODE || layout.stack_root(tree, node) != point.root {
-		return .Join, point.root, views.place_strip_index_at(point.strip, x)
+		return .Join, point.root, views.tab_bar_index_at(point.bar, x)
 	}
 	if moved == point.root {return .Beside, layout.INVALID_NODE, 0}
-	tab := layout.stack_tab(tree, node)
-	if moved != tab {return .Join, point.root, views.place_strip_index_at(point.strip, x)}
-	return .Reorder, point.root, views.place_strip_index_at(point.strip, x, layout.stack_index(tree, tab))
+	if moved != layout.stack_tab(tree, node) {return .Join, point.root, views.tab_bar_index_at(point.bar, x)}
+	return .Reorder, point.root, 0
 }
 
 // Sends the outline's place to `rect`: it eases there and fades in, as every drop kind does, so crossing
@@ -512,6 +525,15 @@ pane_drag_release :: proc(app: ^App, w: ^Window) -> bool {
 	if !active {return false}
 	carry := &a.carry.(Pane_Carry)
 	drag_thumbnail_destroy(&a.thumbnail)
+	// Tabs dropped along their own strip already moved there; dropped anywhere else they go from where they
+	// were.
+	if along, placed := carry.destination.(Pane_Drop); placed && along.place == .Reorder {
+		drag_let_go(app, w, a)
+		place_strip_drag_done(w)
+		layout_state_touch(app)
+		return true
+	}
+	place_strip_drag_back(app, w)
 	drop: Pane_Drop
 	switch destination in carry.destination {
 	case Drop_Workspace_Dropdown:
@@ -545,9 +567,9 @@ pane_drag_release :: proc(app: ^App, w: ^Window) -> bool {
 		return true
 	}
 	carried, _ := layout.pane_content(&carry.source.tree, carry.node)
+	block, before := place_strip_block(w, carried)
 	if pane_drop_commit(app, w, carry.grab, destination_window, drop, carry.span) {
-		// The tab moved along its strip settles into its new slot from where it was let go (D-069).
-		if drop.place == .Reorder {place_strip_settle(app, w, carried, a.pointer.x - carry.offset)}
+		place_strip_carry_block(app, w, carry.source, destination_window, carried, block, before)
 		return true
 	}
 	pane_drag_restore(app, w, carry)

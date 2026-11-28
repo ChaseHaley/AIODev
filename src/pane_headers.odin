@@ -435,12 +435,11 @@ pane_header_cancel :: proc(w: ^Window) {
 	}
 }
 
-// A relayout moves every header and strip, so each drops its hover and press and its buttons restart at
-// rest.
+// A relayout moves every header, so each drops its hover and press and its buttons restart at rest. The
+// places' strips follow their tabs by key instead (place_strips_sync).
 pane_header_relayout_reset :: proc(w: ^Window) {
 	pane_header_cancel(w)
 	for &view in w.pane_views {view.header_controls = {}}
-	place_strips_relayout_reset(w)
 }
 
 // Advances every header button's hover and press, and slides each placed header's program status to
@@ -529,6 +528,7 @@ pane_header_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) 
 		pane_drag_move(app, w, f32(e.x), f32(e.y), .Shift in e.modifiers)
 		pane_header_cancel(w)
 		_ = pane_drag_release(app, w)
+		place_strip_release(app, w, e, dragged = true)
 		return
 	}
 	if e.button == .Left {
@@ -572,7 +572,7 @@ pane_header_pointer :: proc(w: ^Window, x, y: f32, enabled: bool) -> (bool, Pane
 @(private)
 header_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	_, _, hit := pane_header_hit(w, x, y)
-	return hit || place_strip_claims(w, x, y)
+	return hit || place_strip_claims(app, w, x, y)
 }
 
 @(private)
@@ -580,7 +580,7 @@ header_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mous
 	x, y := f32(e.x), f32(e.y)
 	header_pane_update(w, owner, x, y)
 	over, target := pane_header_pointer(w, x, y, owner == .Pane_Header && !selection_active(w))
-	on_control := place_strip_pointer(w, x, y, owner == .Pane_Header && !selection_active(w))
+	on_control := place_strip_pointer(app, w, x, y, owner == .Pane_Header && !selection_active(w))
 	if owner != .Pane_Header {return}
 	pointer_set(app, w, ((over && target != nil) || on_control) && !gesture_swallowing(w) ? .Hand : .Arrow)
 }
@@ -594,7 +594,7 @@ header_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 
 @(private)
 header_tooltip_card :: proc(app: ^App, w: ^Window, x, y: f32) -> Tooltip_Card {
-	if card, on_strip := place_strip_tooltip_card(app, w, x, y); on_strip {return card}
+	if place_strip_claims(app, w, x, y) {return {}}
 	pane, target, hit := pane_header_hit(w, x, y)
 	button, is_button := target.(Pane_Header_Button)
 	if !hit || !is_button {return {}}
@@ -650,6 +650,12 @@ pane_drag_held :: proc(
 	if drag_active(w) == nil && pointer_modal(under) {return .Free}
 	if .Left not_in e.buttons {pane_drag_cancel(app, w); return .Ended}
 	if !pane_drag_move(app, w, f32(e.x), f32(e.y), .Shift in e.modifiers) {return .Free}
-	pointer_set(app, w, .Resize_All)
+	// Tabs moved along their strip keep the arrow, as app tabs do.
+	along := false
+	if _, carry := pane_drag_state(w); carry != nil {
+		drop, placed := carry.destination.(Pane_Drop)
+		along = placed && drop.place == .Reorder
+	}
+	pointer_set(app, w, along ? .Arrow : .Resize_All)
 	return .Taken
 }

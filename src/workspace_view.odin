@@ -50,7 +50,7 @@ workspace_view_prepare :: proc(
 	prepared := false
 	defer if !prepared {workspace_view_destroy(resources)}
 	tree := workspace_view_tree(resources)
-	if !tab_presentation_resize(&resources.presentation, len(workspace.tabs)) ||
+	if !tab_strip_resize(&resources.tab_strip, len(workspace.tabs)) ||
 	   reserve(&resources.panes, len(tree.nodes)) != nil ||
 	   reserve(&resources.dividers, len(tree.nodes)) != nil ||
 	   reserve(&resources.pane_views, len(tree.nodes)) != nil {return false}

@@ -73,8 +73,8 @@ pending_close_open_tab :: proc(app: ^App, w: ^Window, index: int, restore: ^[dyn
 	confirmation_ask(app, w, pc, reopening = reopening)
 }
 
-// Opens the question about closing the tab of a place that holds `panes`, which it copies.
-pending_close_open_place_tab :: proc(app: ^App, w: ^Window, panes: []layout.Content) {
+// Opens the question about closing `tabs` tabs of a place that hold `panes`, which it copies.
+pending_close_open_place_tab :: proc(app: ^App, w: ^Window, panes: []layout.Content, tabs: int) {
 	held, err := make([dynamic]layout.Content, 0, len(panes))
 	if err != nil {
 		notify(app, .Error, "Could not prepare closing the tab.")
@@ -85,7 +85,7 @@ pending_close_open_place_tab :: proc(app: ^App, w: ^Window, panes: []layout.Cont
 		delete(held)
 		return
 	}
-	pc := Pending_Close{target = Close_Place_Tab{panes = held}, tabs = 1, panes = len(panes)}
+	pc := Pending_Close{target = Close_Place_Tab{panes = held}, tabs = tabs, panes = len(panes)}
 	confirmation_ask(app, w, pc)
 }
 

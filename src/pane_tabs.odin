@@ -18,21 +18,50 @@ place_tab_show :: proc(app: ^App, w: ^Window, tab: layout.Node_Id) -> bool {
 	return true
 }
 
-// Closes every pane of tab `tab` of a place in w, asking first exactly when closing an app tab of those
-// panes would: ongoing work or unsaved Neovim changes, or several panes while the split tab close asks.
-place_tab_close :: proc(app: ^App, w: ^Window, tab: layout.Node_Id) {
+// Closes every pane of tabs `tabs` of a place in w, asking once for them all exactly when closing those app
+// tabs would: ongoing work or unsaved Neovim changes, or a tab of several panes while the split tab close
+// asks.
+place_tabs_close :: proc(app: ^App, w: ^Window, tabs: []layout.Node_Id) {
 	tree := window_tree(w)
-	if tree == nil || int(tab) >= len(tree.nodes) {return}
+	if tree == nil {return}
 	panes := make([dynamic]layout.Content, context.temp_allocator)
-	layout.contents(tree, tab, &panes)
+	split := false
+	for tab in tabs {
+		if int(tab) >= len(tree.nodes) {continue}
+		before := len(panes)
+		layout.contents(tree, tab, &panes)
+		split ||= len(panes) - before > 1
+	}
 	if len(panes) == 0 {return}
 	work, unsaved := place_tab_guarded(app, panes[:])
 	confirm := .Close_Split_Tab in app.settings.interface.confirm
-	if !work && !unsaved && (len(panes) < 2 || !confirm) {
+	if !work && !unsaved && (!split || !confirm) {
 		place_tab_close_now(app, w, panes[:])
 		return
 	}
-	pending_close_open_place_tab(app, w, panes[:])
+	pending_close_open_place_tab(app, w, panes[:], len(tabs))
+}
+
+// Puts the tabs of a place in w in the order of `keys`, each the key of one of its tabs (place_tab_key),
+// keeping the tab it shows and every tab's arrangement and focus: a drag along the place's strip moves them
+// live. False when nothing moved.
+place_tabs_arrange :: proc(app: ^App, w: ^Window, keys: []layout.Content) -> bool {
+	tree := window_tree(w)
+	if tree == nil || len(keys) == 0 {return false}
+	shown := layout.stack_shown_tab(tree, layout.find_content(tree, keys[0]))
+	moved := false
+	for key, to in keys {
+		tab := place_tab_of(tree, key)
+		if tab == layout.INVALID_NODE || layout.stack_index(tree, tab) == to {continue}
+		// Tab roots keep their nodes as they move, so the shown tab is still `shown` after.
+		if !layout.tab_move(tree, tab, layout.stack_successor(tree, tab), to) {break}
+		moved = true
+	}
+	if !moved {return false}
+	if shown != layout.INVALID_NODE {_ = layout.stack_show(tree, shown)}
+	window_relayout(app, w)
+	pane_tab_store(app, w)
+	return true
 }
 
 // Whether any of `panes` reports ongoing work, or is a Neovim with unsaved changes.

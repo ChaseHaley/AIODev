@@ -252,7 +252,7 @@ closing_a_tab_of_two_panes_closes_both :: proc(t: ^testing.T) {
 
 	// Two panes ask as a split app tab does, while that question is on.
 	s.settings.interface.confirm += {.Close_Split_Tab}
-	app.place_tab_close(s, w, layout.stack_tab(tree, tree.focus))
+	app.place_tabs_close(s, w, []layout.Node_Id{layout.stack_tab(tree, tree.focus)})
 	if !testing.expect(t, ui.confirmation_asking(&w.confirmation, app.Pending_Close) != nil) {return}
 	testing.expect_value(t, layout.pane_count(tree), 5)
 	app.confirmation_finish(s, w, true)
@@ -269,7 +269,7 @@ closing_a_tab_of_two_panes_closes_both :: proc(t: ^testing.T) {
 	testing.expect_value(t, tabs_order(s, tree, c), "a,b+d*,c")
 
 	// One idle pane closes without a question.
-	app.place_tab_close(s, w, layout.stack_tab(tree, tabs_find(s, tree, "a")))
+	app.place_tabs_close(s, w, []layout.Node_Id{layout.stack_tab(tree, tabs_find(s, tree, "a"))})
 	testing.expect(t, ui.confirmation_asking(&w.confirmation, app.Pending_Close) == nil)
 	testing.expect_value(t, tabs_order(s, tree, c), "b+d*,c")
 }

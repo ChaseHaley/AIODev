@@ -364,6 +364,7 @@ window_close :: proc(app: ^App, w: ^Window) {
 window_free :: proc(w: ^Window) {
 	commands.key_state_destroy(&w.bindings)
 	workspace_view_destroy(&w.resources)
+	place_strips_destroy(w)
 	drag_destroy(w)
 	ui.find_destroy(&w.find)
 	overlay_surfaces_destroy(w)

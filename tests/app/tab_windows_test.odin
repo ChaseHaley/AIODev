@@ -206,8 +206,8 @@ tabs_dragged_to_another_window_join_its_workspace :: proc(t: ^testing.T) {
 	rail_show(destination)
 	app.window_relayout(&state, destination)
 	row := app.rail_row_rect_for_tab(destination, 0)
-	app.tab_pointer_select(&state, source, 0, false, false)
-	app.tab_pointer_select(&state, source, 1, true, false)
+	_, _ = app.tab_strip_select(&state, app.Window_Tab_Strip{source}, 0, false, false)
+	_, _ = app.tab_strip_select(&state, app.Window_Tab_Strip{source}, 1, true, false)
 	content_second := second.tree.nodes[second.tree.focus].(layout.Pane).content
 	content_third := third.tree.nodes[third.tree.focus].(layout.Pane).content
 	source_id, workspace_id := source.id, workspace.id
@@ -385,8 +385,8 @@ last_tab_dropped_on_an_unshown_workspace_keeps_its_window :: proc(t: ^testing.T)
 	if !testing.expect(t, unshown != nil) {return}
 	if _, created := app.tab_create(&state, unshown); !testing.expect(t, created) {return}
 	// A group too, so the emptied tabs have nothing to show while they leave.
-	app.tab_pointer_select(&state, w, 0, false, false)
-	app.tab_pointer_select(&state, w, 1, true, false)
+	_, _ = app.tab_strip_select(&state, app.Window_Tab_Strip{w}, 0, false, false)
+	_, _ = app.tab_strip_select(&state, app.Window_Tab_Strip{w}, 1, true, false)
 	workspace_id, sessions := workspace.id, len(state.sessions)
 	if !testing.expect(t, tab_drag_to_row(&state, w, w, 0, 0)) {return}
 	app.tab_drag_release(&state, w)
@@ -606,8 +606,8 @@ tab_tear_off_moves_marked_tabs_with_all_their_panes :: proc(t: ^testing.T) {
 	// A marked group leaves together, in order, keeping which of them is selected.
 	if _, created := app.tab_create(&state, workspace); !testing.expect(t, created) {return}
 	fourth := workspace.tabs[2]
-	app.tab_pointer_select(&state, source, 0, false, false)
-	app.tab_pointer_select(&state, source, 2, true, false)
+	_, _ = app.tab_strip_select(&state, app.Window_Tab_Strip{source}, 0, false, false)
+	_, _ = app.tab_strip_select(&state, app.Window_Tab_Strip{source}, 2, true, false)
 	content_second := second.tree.nodes[second.tree.focus].(layout.Pane).content
 	content_fourth := fourth.tree.nodes[fourth.tree.focus].(layout.Pane).content
 	testing.expect(t, tab_drag_off_window(&state, source, 2))

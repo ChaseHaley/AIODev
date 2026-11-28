@@ -106,27 +106,13 @@ tab_pane_behind :: proc(app: ^App, tab: ^Tab, index: int) -> (best: Workspace_Pa
 	return
 }
 
-// A tab's hover and press motion in the strip, by the tab's id, so it stays with the tab wherever the tab
-// moves.
-Tab_Control :: struct {
-	id:      u32,
-	control: ui.Control_Motion,
-}
-
-// Tab presentation. Positions and offsets are indexed by tab position and stay aligned with the workspace tab
-// list; hover and press motion is keyed by tab id. The strip's new-tab button and profile chevron keep their
-// own controls.
+// Tab presentation: the title bar's strip motion (tab_strip_motion.odin), keyed by tab id, with positions and
+// offsets aligned with the workspace tab list, which also serve the rail; the profile chevron's control;
+// labels; and the fold.
 Tab_Presentation :: struct {
-	// The motion of each tab hovered or pressed, or easing back to rest after it, in no particular order. A
-	// tab at rest has no entry.
-	tab_controls:     [dynamic]Tab_Control,
-	// Each tab's place in slots: strip tab widths, or rail rows.
-	tab_positions:    [dynamic]ui.Motion,
-	// Each tab's strip offset in DIPs, for the group chips before it.
-	tab_offsets:      [dynamic]ui.Motion,
+	using tab_strip:  Tab_Strip_Motion(u32),
 	// What each tab's label shows and how it turns, by the tab's id, in no particular order; see Tab_Label.
 	tab_labels:       [dynamic]Tab_Label,
-	new_tab_control:  ui.Control_Motion,
 	profiles_control: ui.Control_Motion,
 	// The orientation the motions last aimed for, none before the first. Slots mean different things in the
 	// strip and the rail.
@@ -144,14 +130,10 @@ Tab_Presentation :: struct {
 	rail_footer:      ui.Motion,
 }
 
-// The window's tab chrome beside the per-tab arrays, which Window embeds: the selection underline's
-// motion, the strip control or rail row under the pointer, and a Close press held on a tab, by tab id.
+// The window's tab chrome beside the presentation, which Window embeds: the strip control or rail row under
+// the pointer.
 Tab_Chrome_State :: struct {
-	tab_underline:        ui.Motion,
-	// The underline's strip offset in DIPs, as tab_offsets.
-	tab_underline_offset: ui.Motion,
-	tab_hover:            Tab_Chrome_Target,
-	tab_close_armed:      ui.Armed(u32),
+	tab_hover: Tab_Chrome_Target,
 }
 
 // The window shows its workspace afresh: the underline rests on the selected tab, and no hover or
@@ -171,16 +153,12 @@ tab_chrome_forget_hover :: proc(w: ^Window) {
 }
 
 tab_presentation_init :: proc(presentation: ^Tab_Presentation) {
-	presentation.tab_controls = make([dynamic]Tab_Control)
-	presentation.tab_positions = make([dynamic]ui.Motion)
-	presentation.tab_offsets = make([dynamic]ui.Motion)
+	tab_strip_motion_init(&presentation.tab_strip)
 	presentation.tab_labels = make([dynamic]Tab_Label)
 }
 
 tab_presentation_destroy :: proc(presentation: ^Tab_Presentation) {
-	delete(presentation.tab_controls)
-	delete(presentation.tab_positions)
-	delete(presentation.tab_offsets)
+	tab_strip_motion_destroy(&presentation.tab_strip)
 	delete(presentation.tab_labels)
 	presentation^ = {}
 }
@@ -188,26 +166,9 @@ tab_presentation_destroy :: proc(presentation: ^Tab_Presentation) {
 // Selection keeps the geometry and control storage until relayout reconciles it with a new
 // workspace, so this resets the entries without releasing them.
 tab_presentation_clear :: proc(presentation: ^Tab_Presentation) {
-	clear(&presentation.tab_controls)
-	clear(&presentation.tab_positions)
-	clear(&presentation.tab_offsets)
+	tab_strip_motion_clear(&presentation.tab_strip)
 	clear(&presentation.tab_labels)
-	presentation.new_tab_control, presentation.profiles_control = {}, {}
-}
-
-// Grows or shrinks the position arrays to the tab count. Only entries beyond the previous length start at
-// their own index, so reordering and resizing keep an animating position on its tab.
-@(require_results)
-tab_presentation_resize :: proc(presentation: ^Tab_Presentation, tab_count: int) -> bool {
-	appended := len(presentation.tab_positions)
-	if resize(&presentation.tab_positions, tab_count) != nil {return false}
-	if resize(&presentation.tab_offsets, tab_count) != nil {return false}
-	for &position, i in presentation.tab_positions {
-		if i < appended {continue}
-		position.value, position.target = f32(i), f32(i)
-		presentation.tab_offsets[i] = {}
-	}
-	return true
+	presentation.profiles_control = {}
 }
 
 // Advances the window's tab motion: tabs easing into their slots, the ghost of tabs arriving from
@@ -225,17 +186,13 @@ tab_presentation_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) ->
 	// D-069: dragged tabs follow the pointer (tab_drag_follow_pointer); the others, and every tab once
 	// dropped, settle into their slots, opening the gap another window's drag asks for.
 	following := tab_drag_active(w)
-	for &position, i in w.tab_positions {
+	for i in 0 ..< len(w.tab_positions) {
 		if i >= len(layout.places) || i >= len(w.tab_offsets) {continue}
-		offset := &w.tab_offsets[i]
-		if !following || !w.workspace.tabs[i].marked {
-			gap := i >= w.tab_incoming.slot ? w.tab_incoming.count : 0
-			place := layout.places[i]
-			ui.motion_target(&position, place.slot + f32(gap), ui.REORDER_DURATION, .Decelerate, animate)
-			ui.motion_target(offset, place.offset, ui.REORDER_DURATION, .Decelerate, animate)
-		}
-		changed = ui.motion_update(&position, frame) || changed
-		changed = ui.motion_update(offset, frame) || changed
+		gap := i >= w.tab_incoming.slot ? w.tab_incoming.count : 0
+		place := layout.places[i]
+		slot, held := place.slot + f32(gap), following && w.workspace.tabs[i].marked
+		moved := tab_strip_position_animate(&w.tab_strip, i, slot, place.offset, held, animate, frame)
+		changed = moved || changed
 	}
 	if group := tab_group_find(w.workspace, w.folding); group != nil {
 		ui.motion_target(&w.fold, group.folded ? 0 : 1, ui.REORDER_DURATION, .Decelerate, animate)
@@ -247,10 +204,12 @@ tab_presentation_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) ->
 	changed = ui.motion_update(&w.tab_incoming.ghost, frame) || changed
 	if selected := w.workspace.selected; selected >= 0 && selected < len(layout.places) {
 		place := layout.places[selected]
-		ui.motion_target(&w.tab_underline, place.slot, ui.REORDER_DURATION, .Decelerate, animate)
-		ui.motion_target(&w.tab_underline_offset, place.offset, ui.REORDER_DURATION, .Decelerate, animate)
+		tab_strip_underline_aim(&w.tab_strip, place.slot, place.offset, animate)
 	}
-	changed = tab_controls_update(app, w, frame) || changed
+	hovered: Maybe(u32)
+	if tab, on_tab := w.tab_hover.(Tab_Chrome_Tab); on_tab && w.tabs_horizontal {hovered = tab.id}
+	pressed := gesture_tab_pressed(w) != nil
+	changed = tab_strip_controls_update(&w.tab_strip, hovered, pressed, app.animations, frame) || changed
 	changed = tab_strip_control_update(app, w, &w.new_tab_control, Tab_Chrome_New{}, frame) || changed
 	changed = tab_strip_control_update(app, w, &w.profiles_control, Tab_Chrome_Profiles{}, frame) || changed
 	changed = ui.motion_update(&w.tab_underline_offset, frame) || changed
@@ -259,15 +218,10 @@ tab_presentation_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) ->
 }
 
 tab_presentation_animating :: proc(w: ^Window) -> bool {
-	if ui.motion_active(w.tab_underline) || ui.motion_active(w.tab_incoming.ghost) {return true}
+	if ui.motion_active(w.tab_incoming.ghost) {return true}
 	if ui.motion_active(w.fold) || ui.motion_active(w.strip_width) || ui.motion_active(w.strip_end) {return true}
-	if ui.motion_active(w.rail_footer) {return true}
-	if ui.motion_active(w.tab_underline_offset) {return true}
-	for entry in w.tab_controls {if ui.control_active(entry.control) {return true}}
-	if ui.control_active(w.new_tab_control) || ui.control_active(w.profiles_control) {return true}
-	for position in w.tab_positions {if ui.motion_active(position) {return true}}
-	for offset in w.tab_offsets {if ui.motion_active(offset) {return true}}
-	return tab_labels_turning(w)
+	if ui.motion_active(w.rail_footer) || ui.control_active(w.profiles_control) {return true}
+	return tab_strip_motion_animating(&w.tab_strip) || tab_labels_turning(w)
 }
 
 // Holds the strip's tab width and end, or the rail's footer, where they show now, so a fold starting eases
@@ -303,31 +257,6 @@ tab_fold_room_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time, anima
 	return ui.motion_update(&w.rail_footer, frame)
 }
 
-// The motion tab `id` draws its hover and press with, or nil while it rests.
-tab_control_find :: proc(presentation: ^Tab_Presentation, id: u32) -> ^Tab_Control {
-	for &entry in presentation.tab_controls {if entry.id == id {return &entry}}
-	return nil
-}
-
-// Eases each tab's hover and press by the tab's id. The hovered tab gains an entry, and an entry goes once
-// its motion rests at zero, so a tab that closed or left the workspace takes its entry with it.
-@(private = "file")
-tab_controls_update :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
-	hovered, on_tab := w.tab_hover.(Tab_Chrome_Tab)
-	if on_tab && w.tabs_horizontal && tab_control_find(&w.presentation, hovered.id) == nil {
-		if _, err := append(&w.tab_controls, Tab_Control{id = hovered.id}); err != nil {
-			log.error("adding a tab's hover motion failed")
-		}
-	}
-	changed := false
-	#reverse for &entry, i in w.tab_controls {
-		changed = tab_strip_control_update(app, w, &entry.control, Tab_Chrome_Tab{entry.id}, frame) || changed
-		c := entry.control
-		if !ui.control_active(c) && c.hover.value == 0 && c.press.value == 0 {unordered_remove(&w.tab_controls, i)}
-	}
-	return changed
-}
-
 // A strip control hovers while the pointer is over it, and draws a held strip press while it hovers.
 @(private = "file")
 tab_strip_control_update :: proc(
@@ -350,7 +279,7 @@ tab_presentation_fit :: proc(app: ^App, w: ^Window) {
 	tab_count := w.workspace != nil ? len(w.workspace.tabs) : 0
 	appended := len(w.tab_positions)
 	if tab_count != appended && w.tabs_horizontal {tab_chrome_forget_hover(w)}
-	if !tab_presentation_resize(&w.presentation, tab_count) {
+	if !tab_strip_resize(&w.tab_strip, tab_count) {
 		log.error("resizing tab presentation values failed")
 		return
 	}
@@ -362,41 +291,3 @@ tab_presentation_fit :: proc(app: ^App, w: ^Window) {
 	}
 }
 
-@(require_results)
-tab_presentation_reserve :: proc(presentation: ^Tab_Presentation, tab_count: int) -> bool {
-	return reserve(&presentation.tab_positions, tab_count) == nil &&
-		reserve(&presentation.tab_offsets, tab_count) == nil
-}
-
-// Tabs arriving at `at` start settled in the gap opened for them, while the tabs after it keep their motion.
-// Capacity was reserved. A window yet to lay out has nothing to shift; its next relayout sizes the arrays.
-tab_presentation_insert :: proc(presentation: ^Tab_Presentation, at, count: int) {
-	if at > len(presentation.tab_positions) {return}
-	for i in 0 ..< count {
-		place := f32(at + i)
-		inject_at(&presentation.tab_positions, at + i, ui.Motion{value = place, target = place})
-		offset := at + i > 0 ? presentation.tab_offsets[at + i - 1] : ui.Motion{}
-		inject_at(&presentation.tab_offsets, at + i, ui.Motion{value = offset.value, target = offset.target})
-	}
-}
-
-// Moves the position values with the tab, keeping every motion field they already have. Hover and press
-// motion follow the tab by id and need no move.
-tab_presentation_move :: proc(presentation: ^Tab_Presentation, from, to: int) {
-	if from == to || from < 0 || to < 0 {return}
-	if from >= len(presentation.tab_positions) || to >= len(presentation.tab_positions) {return}
-	if from >= len(presentation.tab_offsets) || to >= len(presentation.tab_offsets) {return}
-	position := presentation.tab_positions[from]
-	offset := presentation.tab_offsets[from]
-	ordered_remove(&presentation.tab_positions, from)
-	ordered_remove(&presentation.tab_offsets, from)
-	inject_at(&presentation.tab_positions, to, position)
-	inject_at(&presentation.tab_offsets, to, offset)
-}
-
-// Removes the position values for a closed tab. Its hover motion, keyed by id, eases out on its own.
-tab_presentation_remove :: proc(presentation: ^Tab_Presentation, index: int) {
-	if index < 0 {return}
-	if index < len(presentation.tab_positions) {ordered_remove(&presentation.tab_positions, index)}
-	if index < len(presentation.tab_offsets) {ordered_remove(&presentation.tab_offsets, index)}
-}
