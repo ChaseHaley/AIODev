@@ -206,6 +206,7 @@ settings_apply_running :: proc(app: ^App) {
 	link_programs_load(app)
 	program_icons_reload(app)
 	control_cli_sync(app)
+	remote_sync(app)
 	turns_apply_settings(app)
 	changes_settings_applied(app)
 }

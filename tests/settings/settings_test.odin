@@ -664,3 +664,32 @@ markdown_editor_and_neovim_rich_markdown_settings_default_and_validate :: proc(t
 	testing.expect_value(t, len(bad_issues), 1)
 	testing.expect_value(t, bad.markdown.editor, settings.Markdown_Editor.Neovim)
 }
+
+@(test)
+remote_access_settings_default_and_validate :: proc(t: ^testing.T) {
+	defaults, err := settings.defaults()
+	testing.expect_value(t, err, nil)
+	defer settings.destroy(&defaults)
+	testing.expect(t, !defaults.remote.enabled)
+	testing.expect_value(t, defaults.remote.port, 7777)
+	testing.expect(t, !defaults.remote.push_when_focused)
+	testing.expect_value(t, settings.group_title("remote.enabled"), "Remote access")
+
+	s, issues, parse_err := settings.parse(
+		"remote.enabled = true\nremote.port = 8443\nremote.push_when_focused = true\n",
+	)
+	defer settings.destroy(&s)
+	defer settings.diagnostics_destroy(&issues)
+	testing.expect_value(t, parse_err, nil)
+	testing.expect_value(t, len(issues), 0)
+	testing.expect(t, s.remote.enabled)
+	testing.expect_value(t, s.remote.port, 8443)
+	testing.expect(t, s.remote.push_when_focused)
+
+	bad, bad_issues, bad_err := settings.parse("remote.port = 80\n")
+	defer settings.destroy(&bad)
+	defer settings.diagnostics_destroy(&bad_issues)
+	testing.expect_value(t, bad_err, nil)
+	testing.expect_value(t, len(bad_issues), 1)
+	testing.expect_value(t, bad.remote.port, 7777)
+}

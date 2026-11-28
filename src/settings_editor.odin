@@ -230,6 +230,7 @@ SETTINGS_GROUP_AREAS := [?]struct {
 	{"Link programs", .Advanced},
 	{"Processes", .Advanced},
 	{"Command line", .Advanced},
+	{"Remote access", .Advanced},
 	{"Input", .Shortcuts},
 	{THEME_MANAGE_GROUP, .Colors},
 }

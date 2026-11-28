@@ -174,6 +174,9 @@ Action :: enum u32 {
 	App_Version,
 	Install_Agent_Hooks,
 	Install_Turn_Hooks,
+	Remote_Copy_Tailscale,
+	Remote_Copy_Token,
+	Remote_Rotate_Token,
 	Update,
 	Restart,
 	Pane_Send_Keys,
@@ -723,6 +726,15 @@ ACTIONS :: [Action]Command_Descriptor {
 	},
 	.Install_Agent_Hooks = {"app.install_agent_hooks", "Install agent session hooks", nil, .Local, {}},
 	.Install_Turn_Hooks = {"app.install_turn_hooks", "Install agent turn hooks", nil, .Local, {}},
+	.Remote_Copy_Tailscale = {
+		"remote.copy_tailscale_command", "Copy Tailscale Serve command for Remote access", nil, .Local, {},
+	},
+	.Remote_Copy_Token = {
+		"remote.copy_pairing_token", "Copy Remote access pairing token", nil, .Local, {},
+	},
+	.Remote_Rotate_Token = {
+		"remote.rotate_pairing_token", "Rotate Remote access pairing token", nil, .Local, {},
+	},
 	.Update = {"app.update", "Update AIODev", nil, .Local, {}},
 	.Restart = {"app.restart", "Restart AIODev", nil, .Local, {control = .Unnamed}},
 	.Pane_Send_Keys = {
@@ -1634,6 +1646,12 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	case .Install_Turn_Hooks:
 		agent_turn_hooks_install(app)
 		changes_hooks_refresh(app)
+	case .Remote_Copy_Tailscale:
+		remote_copy_tailscale_command(app)
+	case .Remote_Copy_Token:
+		remote_copy_pairing_token(app)
+	case .Remote_Rotate_Token:
+		remote_rotate_pairing_token(app)
 	case .Update:
 		app_update_start(app)
 	case .Command_Palette:

@@ -176,6 +176,9 @@ aio = {}
 ---@overload fun(name: "profile.open_7", fields?: aio.fields.profile.open_7): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_8", fields?: aio.fields.profile.open_8): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_9", fields?: aio.fields.profile.open_9): aio.Reply?, string?, integer?
+---@overload fun(name: "remote.copy_pairing_token", fields?: aio.fields.remote.copy_pairing_token): aio.Reply?, string?, integer?
+---@overload fun(name: "remote.copy_tailscale_command", fields?: aio.fields.remote.copy_tailscale_command): aio.Reply?, string?, integer?
+---@overload fun(name: "remote.rotate_pairing_token", fields?: aio.fields.remote.rotate_pairing_token): aio.Reply?, string?, integer?
 ---@overload fun(name: "settings.change_shortcut", fields?: aio.fields.settings.change_shortcut): aio.Reply?, string?, integer?
 ---@overload fun(name: "settings.check_lua", fields?: aio.fields.settings.check_lua): aio.Reply?, string?, integer?
 ---@overload fun(name: "settings.customize_colors", fields?: aio.fields.settings.customize_colors): aio.Reply?, string?, integer?
@@ -2847,6 +2850,42 @@ function aio.profile.open_8(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.profile.open_9(fields) end
+
+---The remote.* commands.
+aio.remote = {}
+
+---The fields of remote.copy_pairing_token.
+---@class aio.fields.remote.copy_pairing_token
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Copy Remote access pairing token
+---@param fields? aio.fields.remote.copy_pairing_token
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.remote.copy_pairing_token(fields) end
+
+---The fields of remote.copy_tailscale_command.
+---@class aio.fields.remote.copy_tailscale_command
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Copy Tailscale Serve command for Remote access
+---@param fields? aio.fields.remote.copy_tailscale_command
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.remote.copy_tailscale_command(fields) end
+
+---The fields of remote.rotate_pairing_token.
+---@class aio.fields.remote.rotate_pairing_token
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Rotate Remote access pairing token
+---@param fields? aio.fields.remote.rotate_pairing_token
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.remote.rotate_pairing_token(fields) end
 
 ---The fields of settings.change_shortcut.
 ---@class aio.fields.settings.change_shortcut

@@ -661,6 +661,12 @@ Window_Settings :: struct {
 Control_Settings :: struct {
 	enabled: bool,
 }
+// The loopback mobile web companion runs only while `enabled` is on (D-113).
+Remote_Settings :: struct {
+	enabled:           bool,
+	port:              int,
+	push_when_focused: bool,
+}
 Scrollback_Settings :: struct {
 	lines: int,
 }
@@ -744,6 +750,7 @@ Settings :: struct {
 	turns:           Turns_Settings,
 	neovim:          Neovim_Settings,
 	control:         Control_Settings,
+	remote:          Remote_Settings,
 	profiles:        Profiles,
 	openers:         Openers,
 	saved_commands:  Saved_Commands,
@@ -896,6 +903,8 @@ group_title :: proc(key: string) -> string {
 		return "Colors"
 	case "control":
 		return "Command line"
+	case "remote":
+		return "Remote access"
 	}
 	return "Other"
 }
@@ -2117,6 +2126,37 @@ SCHEMA :: [?]Schema_Entry {
 		description = "Accept commands from the aio command line, which scripts and coding agents use to open " +
 			"tabs and panes, send them text and read their screens. Only programs running as you " +
 			"on this computer can connect.",
+	},
+	{
+		key = "remote.enabled",
+		title = "Remote access",
+		kind = .Bool,
+		offset = offset_of(Settings, remote) + offset_of(Remote_Settings, enabled),
+		default_value = "false",
+		keywords = "tailscale mobile phone pwa web",
+		description = "Serve the mobile web companion on 127.0.0.1 so you can monitor Activity and send " +
+			"prompts from a phone over Tailscale Serve. Requires a one-time pairing token.",
+	},
+	{
+		key = "remote.port",
+		title = "Remote access port",
+		kind = .Int,
+		offset = offset_of(Settings, remote) + offset_of(Remote_Settings, port),
+		default_value = "7777",
+		valid = {1024, 65535},
+		keywords = "tailscale mobile phone pwa web",
+		description = "Loopback TCP port (127.0.0.1) for the mobile web companion. Run " +
+			"\"tailscale serve --bg http://127.0.0.1:<port>\" once to expose it on your tailnet.",
+	},
+	{
+		key = "remote.push_when_focused",
+		title = "Push notifications while focused",
+		kind = .Bool,
+		offset = offset_of(Settings, remote) + offset_of(Remote_Settings, push_when_focused),
+		default_value = "false",
+		keywords = "tailscale mobile phone pwa push alerts",
+		description = "Send Web Push alerts to paired phones even while an AIODev window already has focus " +
+			"on this computer.",
 	},
 }
 Diagnostic_Kind :: enum {

@@ -120,6 +120,7 @@ App :: struct {
 	// Hands web and file targets to the system; see target_open.odin.
 	opener:                Target_Opener,
 	using cli_state:       Cli_State,
+	using remote_state:    Remote_App,
 	// How the most recently closed sessions ended; see session.odin.
 	closed_sessions:       Closed_Sessions,
 	// What happened this tick, for scripts and `aio events`; see app_events.odin.
@@ -249,6 +250,7 @@ app_init :: proc(app: ^App) -> bool {
 	agent_records_prune(app)
 	when AIO_CONTROL {verify_start(app)}
 	control_cli_sync(app)
+	remote_sync(app)
 	return true
 }
 
@@ -256,6 +258,7 @@ app_init :: proc(app: ^App) -> bool {
 app_destroy :: proc(app: ^App) {
 	when AIO_CONTROL {verify_destroy(app)}
 	control_cli_destroy(app)
+	remote_destroy(app)
 	// Lua handlers may still hold windows and panes by id, but never past this point.
 	lua_host_destroy(app)
 	for len(app.windows) > 0 {
@@ -413,6 +416,8 @@ App_Timer :: enum u8 {
 	Update,
 	// init.lua's timers, process polls and the step after any Lua code ran.
 	Lua,
+	// Built-in loopback web companion live screen refresh while a phone watches a pane.
+	Remote,
 }
 
 // Before the windows draw, a timer's change shows in this tick's frame; after, verify counts the
@@ -428,7 +433,8 @@ app_timer_phase :: proc(timer: App_Timer) -> Timer_Phase {
 	switch timer {
 	case .Processes, .Notices, .Drag_Hover, .Turns, .Lua, .Neovim:
 		return .Before_Draw
-	case .Verify, .Layout_Save, .Palette_Usage_Save, .File_Dialogs, .Markdown, .Changes, .Web, .Update:
+	case .Verify, .Layout_Save, .Palette_Usage_Save, .File_Dialogs, .Markdown, .Changes, .Web, .Update,
+		.Remote:
 		return .After_Draw
 	}
 	return .Before_Draw
@@ -477,6 +483,8 @@ app_timers_advance :: proc(app: ^App, phase: Timer_Phase) {
 			turns_tick(app)
 		case .Lua:
 			lua_host_tick(app)
+		case .Remote:
+			remote_tick(app)
 		}
 	}
 }
@@ -515,6 +523,8 @@ app_timer_deadline :: proc(app: ^App, timer: App_Timer) -> (next: time.Tick, pen
 		// A finished updater wakes the loop itself.
 	case .Lua:
 		return lua_host_deadline(app)
+	case .Remote:
+		return remote_deadline(app)
 	}
 	return
 }

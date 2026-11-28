@@ -87,6 +87,7 @@ Event :: struct {
 Consumer :: enum u8 {
 	Lua,
 	Cli,
+	Remote,
 }
 
 // Events pushed during one tick. `wanted` is the union of every consumer's interest, so a push of a

@@ -207,6 +207,9 @@
     "rail_resize": {
       "lane": "headless"
     },
+    "remote_pwa": {
+      "lane": "headless"
+    },
     "reopen_closed": {
       "lane": "headless"
     },

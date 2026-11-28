@@ -282,7 +282,8 @@ status_notify_wanted :: proc(app: ^App, record: term.Program_Status) -> bool {
 @(private)
 status_notify_changes :: proc(app: ^App, entry: ^Session_Entry, previous: []term.Program_Status) {
 	if !app.settings.status.enabled {return}
-	if !app.settings.status.notify_focused && status_watched(app, entry) {return}
+	desktop_muted := !app.settings.status.notify_focused && status_watched(app, entry)
+	if desktop_muted && (app.remote_push == nil || !app.settings.remote.push_when_focused) {return}
 	now := host.clock_now(&app.clock)
 	if entry.status_notified != {} && time.tick_diff(entry.status_notified, now) < STATUS_NOTICE_INTERVAL {
 		return
@@ -298,7 +299,8 @@ status_notify_changes :: proc(app: ^App, entry: ^Session_Entry, previous: []term
 		}
 		if !changed {continue}
 		entry.status_notified = now
-		status_notice(app, entry, record)
+		if !desktop_muted {status_notice(app, entry, record)}
+		remote_push_status(app, entry, record)
 		return
 	}
 }
