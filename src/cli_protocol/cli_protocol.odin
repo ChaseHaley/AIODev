@@ -259,7 +259,8 @@ View_Tab_Report :: struct {
 	group:        u32,
 	selected:     bool,
 	focused_pane: u32,
-	// split, zoom_place, zoom, fill or fullscreen.
+	// split, zoom (the focused pane's place, the pane itself outside a place with tabs), zoom_pane,
+	// fill or fullscreen.
 	view:         string,
 	nodes:        []View_Node_Report,
 	// The tiled tree; 0 when every terminal pane floats or the tab shows none.

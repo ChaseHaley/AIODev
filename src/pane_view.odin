@@ -24,9 +24,20 @@ pane_view_shows :: proc(w: ^Window) -> layout.Pane_Zoom {
 	return layout.pane_view_shows(pane_view_current(w))
 }
 
-// Whether the tiling shows its focused pane alone, or nothing beside a filling floating pane.
+// What the window's view shows of the tiling: its root, the focused pane's place or the focused pane;
+// INVALID_NODE without a tree.
+pane_view_unit :: proc(w: ^Window) -> layout.Node_Id {
+	tree := window_tree(w)
+	if tree == nil {return layout.INVALID_NODE}
+	return layout.zoomed_root(tree, pane_view_shows(w))
+}
+
+// Whether the tiling shows one pane alone: the focused pane, filling or zoomed, or a place of one zoomed;
+// or nothing beside a filling floating pane.
 pane_view_solo :: proc(w: ^Window) -> bool {
-	return pane_view_shows(w) == .Pane
+	if pane_view_shows(w) == .None {return false}
+	_, is_pane := layout.pane_content(window_tree(w), pane_view_unit(w))
+	return is_pane
 }
 
 pane_fill_active :: proc(w: ^Window) -> bool {
@@ -45,13 +56,17 @@ window_title_height_in :: proc(w: ^Window, fill: layout.Pane_Fill) -> f32 {
 
 // The owner chose a view for the focused pane. The window follows at once, unless the operating system
 // refused, and the pane eases there above everything else, growing over the window or shrinking back off
-// it.
+// it; a tiled pane in a place with tabs takes the place's strip and its other panes with it.
 pane_view_toggle :: proc(app: ^App, w: ^Window, event: layout.Pane_View_Event) {
 	tree := window_tree(w)
 	node := tree.focus
 	if !pane_view_apply(app, w, node, event) {return}
 	content, _ := layout.pane_content(tree, node)
-	pane_motion_arm(w, .View, content)
+	place: u64
+	if !layout.is_floating(tree, node) && layout.stack_count(tree, node) > 1 {
+		place = pane_motion_place_key(tree, layout.stack_root(tree, node))
+	}
+	pane_motion_arm(w, .View, content, place)
 	window_relayout(app, w)
 }
 

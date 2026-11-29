@@ -3,7 +3,7 @@ package views
 import "cosmos:render"
 import "cosmos:ui"
 
-// One tiled pane of a tab whose view shows a single pane, for the glyph and map that show the others.
+// One tiled pane of a tab whose view shows part of it, for the glyph and map that show the rest.
 Hidden_Pane :: struct {
 	// Where the pane sits in the tab, as fractions of the tiled area.
 	rect:   render.Rect,
@@ -13,8 +13,16 @@ Hidden_Pane :: struct {
 	icon:   ui.Icon,
 	glyph:  string,
 	atlas:  render.Rect,
-	// The pane the view shows.
+	// A pane the view shows.
 	shown:  bool,
+}
+
+// A place with tabs among the tiled panes: its strip, as fractions of the tiled area, how many tabs it has,
+// the one it shows, and whether the view shows the place.
+Hidden_Place :: struct {
+	strip:       render.Rect,
+	tabs, shown: int,
+	current:     bool,
 }
 
 // The header glyph: the layout in miniature, in a compact box that takes the hover.
@@ -27,6 +35,11 @@ HIDDEN_PANES_MAP_WIDTH :: f32(340)
 HIDDEN_PANES_CELL_GAP :: f32(2)
 @(private = "file")
 HIDDEN_PANES_DOT :: f32(6)
+// The widest a tab's tick over a place grows, and the tallest it stands on the map.
+@(private = "file")
+HIDDEN_PANES_TICK :: f32(24)
+@(private = "file")
+HIDDEN_PANES_TICK_HEIGHT :: f32(5)
 
 // Where a cell of `size` lands inside `area`, `gap` short of its neighbours.
 @(private = "file")
@@ -39,13 +52,15 @@ hidden_panes_place :: proc(area: render.Rect, r: render.Rect, gap: f32) -> rende
 	}
 }
 
-// The glyph inside `box`: the shown pane filled in the accent, a pane with a status outlined in its colour,
-// the rest outlined faintly. `open` draws the box pressed while the map shows.
+// The glyph inside `box`: the shown panes filled in the accent, a pane with a status outlined in its
+// colour, the rest outlined faintly, and over each place with tabs a tick per tab, its shown tab's filled.
+// `open` draws the box pressed while the map shows.
 hidden_panes_glyph_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
 	box: render.Rect,
 	panes: []Hidden_Pane,
+	places: []Hidden_Place,
 	open: bool,
 	scale: f32,
 ) {
@@ -61,6 +76,54 @@ hidden_panes_glyph_draw :: proc(
 		}
 		edge := pane.status.glyph != .None ? status_color(theme, pane.status.glyph) : theme.faint
 		ui.draw_rect(list, {rect = r, color = edge, radius = radius, stroke = scale})
+	}
+	for place in places {
+		strip := hidden_panes_place(area, place.strip, 0)
+		strip.y, strip.height = strip.y + strip.height / 2 - scale / 2, scale
+		hidden_panes_ticks_draw(list, theme, strip, place, scale, scale)
+	}
+}
+
+// A tick per tab of `place` along `strip`, left to right, `gap` apart and at most HIDDEN_PANES_TICK wide:
+// the shown tab's filled, in the accent while the view shows the place, the others outlined faintly.
+@(private = "file")
+hidden_panes_ticks_draw :: proc(
+	list: ^render.Draw_List,
+	theme: Theme,
+	strip: render.Rect,
+	place: Hidden_Place,
+	gap, scale: f32,
+) {
+	if place.tabs < 1 || strip.width <= 0 || strip.height <= 0 {return}
+	n := f32(place.tabs)
+	width := min((strip.width - (n - 1) * gap) / n, HIDDEN_PANES_TICK * scale)
+	if width < scale {return}
+	radius := min(1.5 * scale, width / 2, strip.height / 2)
+	for i in 0 ..< place.tabs {
+		r := render.Rect{strip.x + f32(i) * (width + gap), strip.y, width, strip.height}
+		if i == place.shown {
+			ui.draw_rect(list, {rect = r, color = place.current ? theme.accent : theme.muted, radius = radius})
+		} else {
+			ui.draw_rect(list, {rect = r, color = theme.faint, radius = radius, stroke = min(scale, strip.height)})
+		}
+	}
+}
+
+// Over each place with tabs in the map, a tick per tab across its strip, its shown tab's filled.
+hidden_panes_map_places :: proc(
+	list: ^render.Draw_List,
+	theme: Theme,
+	surface: render.Rect,
+	places: []Hidden_Place,
+	scale: f32,
+) {
+	inner := hidden_panes_map_inner(surface, scale)
+	pad := HIDDEN_PANES_CELL_GAP * scale
+	for place in places {
+		strip := hidden_panes_place(inner, place.strip, 0)
+		height := clamp(strip.height - 2 * pad, scale, HIDDEN_PANES_TICK_HEIGHT * scale)
+		strip = {strip.x + pad, strip.y + (strip.height - height) / 2, strip.width - 2 * pad, height}
+		hidden_panes_ticks_draw(list, theme, strip, place, pad, scale)
 	}
 }
 
@@ -81,14 +144,16 @@ hidden_panes_map_rect :: proc(box: render.Rect, area: [2]f32, width, height, sca
 	return {x, y, size.x, size.y}
 }
 
+// The map's area inside its padding, which the tiled area's fractions fill.
+@(private = "file")
+hidden_panes_map_inner :: proc(surface: render.Rect, scale: f32) -> render.Rect {
+	pad := ui.SPACE_2 * scale
+	return {surface.x + pad, surface.y + pad, max(0, surface.width - 2 * pad), max(0, surface.height - 2 * pad)}
+}
+
 // The map's cell for each of `panes`, in order.
 hidden_panes_map_cells :: proc(surface: render.Rect, panes: []Hidden_Pane, scale: f32, out: []render.Rect) {
-	inner := render.Rect {
-		surface.x + ui.SPACE_2 * scale,
-		surface.y + ui.SPACE_2 * scale,
-		max(0, surface.width - 2 * ui.SPACE_2 * scale),
-		max(0, surface.height - 2 * ui.SPACE_2 * scale),
-	}
+	inner := hidden_panes_map_inner(surface, scale)
 	for pane, i in panes {
 		if i >= len(out) {break}
 		out[i] = hidden_panes_place(inner, pane.rect, HIDDEN_PANES_CELL_GAP * scale)

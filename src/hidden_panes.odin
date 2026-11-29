@@ -12,12 +12,13 @@ import "core:time"
 import "cosmos:ui"
 import "cosmos:host"
 
-// While Zoom, Fill window or Fullscreen shows one tiled pane of a tab that has others, that pane's header
-// carries a glyph of the tab's tiled layout. Hovering the glyph shows a map of every tiled pane, each card
-// labelled with the pane's badge, title and status dot over a live, shrunk preview of its content, whatever
-// its kind; the shown pane's card is ringed in the accent, and clicking another shows it in the same view
-// (D-087, D-089, WORK-686). The glyph only answers "here are your other panes": it looks the same in every
-// view and does not leave it. The map stays while the pointer heads from the glyph to it (ui.Hover_Reveal).
+// While Zoom, Fill window or Fullscreen shows part of a tab's tiled panes, one pane or one place with tabs,
+// the focused pane's header carries a glyph of the tab's tiled layout. Hovering the glyph shows a map of
+// every tiled pane, each card labelled with the pane's badge, title and status dot over a live, shrunk
+// preview of its content, whatever its kind, and over each place with tabs a tick per tab; the shown panes'
+// cards are ringed in the accent, and clicking another shows it in the same view (D-087, D-089, WORK-686,
+// WORK-696). The glyph only answers "here are your other panes": it looks the same in every view and does
+// not leave it. The map stays while the pointer heads from the glyph to it (ui.Hover_Reveal).
 
 // The map's reveal from the glyph, the map cell under the pointer, and while the map shows, a render state
 // for each terminal it previews and the schedule of the shown web page's snapshots.
@@ -50,52 +51,73 @@ Hidden_Pane_Preview :: struct {
 	used:    bool,
 }
 
-// The glyph and map of the pane a window's view shows alone, built in temporary memory. `placed` puts the
-// shown pane where it is and every other tiled pane where the split view would, for its preview.
+// The glyph and map of the panes a window's view shows, built in temporary memory. `placed` puts the shown
+// panes where they are and every other tiled pane where the split view would, for its preview; `places`
+// are the tab's places with tabs.
 @(private = "file")
 Hidden_Panes :: struct {
 	glyph, surface: render.Rect,
 	panes:          []views.Hidden_Pane,
+	places:         []views.Hidden_Place,
 	placed:         []layout.Pane_Rect,
 	cells:          []render.Rect,
 }
 
-// A tiled pane its window's view shows alone, in a tab with other tiled panes.
+// The focused tiled pane of a view that shows only part of its tab's tiled panes.
 hidden_panes_glyph_shown :: proc(w: ^Window, pane: layout.Pane_Rect) -> bool {
-	if pane.floating || !pane_view_solo(w) {return false}
+	if pane.floating || pane_view_shows(w) == .None {return false}
 	tree := window_tree(w)
-	return tree != nil && pane.node == layout.focus_tiled(tree) && layout.shown_pane_count(tree) > 1
+	if tree == nil || pane.node != layout.focus_tiled(tree) {return false}
+	return layout.shown_pane_count(tree) > len(window_tiled_rects(w))
 }
 
-// Every tiled pane of the tab: the shown one where it is, the others placed as the split view would place
-// them, one with a grid at that grid's size (hidden_pane_grid_size); false while no pane carries the glyph.
+// Every tiled pane of the tab: the shown ones where they are, the others placed as the split view would
+// place them, one with a grid at that grid's size (hidden_pane_grid_size); false while no pane carries the
+// glyph.
 @(private = "file")
 hidden_panes_of :: proc(app: ^App, w: ^Window) -> (h: Hidden_Panes, ok: bool) {
-	for pane in window_tiled_rects(w) {
+	tiled := window_tiled_rects(w)
+	for pane in tiled {
 		if !hidden_panes_glyph_shown(w, pane) {continue}
 		h.glyph = pane_header_layout(w, pane).widget
 		area := window_content_area(app, w)
 		if h.glyph.width <= 0 || area.width <= 0 || area.height <= 0 {return}
+		tree := window_tree(w)
 		rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-		layout.compute(window_tree(w), area, window_gap(app, w), &rects, window_stack_frame(app, w))
+		stacks := make([dynamic]layout.Stack_Rect, context.temp_allocator)
+		layout.compute(tree, area, window_gap(app, w), &rects, window_stack_frame(app, w), &stacks)
+		fraction :: proc(r, area: layout.Rect) -> render.Rect {
+			return {(r.x - area.x) / area.width, (r.y - area.y) / area.height, r.width / area.width,
+				r.height / area.height}
+		}
 		h.placed = rects[:]
 		h.panes = make([]views.Hidden_Pane, len(rects), context.temp_allocator)
 		for &placed, i in rects {
 			r := placed.rect
 			entry := workspace_session_for_content(app, placed.content)
 			grid, kept := hidden_pane_grid_size(app, w, placed.content, entry)
-			if placed.node == pane.node {
-				placed.rect = pane.rect
+			live, shown := hidden_panes_live(tiled, placed.node).?
+			if shown {
+				placed.rect = live
 			} else if kept {
 				placed.rect.width, placed.rect.height = grid.x, grid.y
 			}
 			status, _ := pane_status_line(app, content_status(app, placed.content, entry))
 			h.panes[i] = {
-				rect   = {(r.x - area.x) / area.width, (r.y - area.y) / area.height,
-					r.width / area.width, r.height / area.height},
+				rect   = fraction(r, area),
 				title  = content_pane_title(app, entry, placed.content),
 				status = status,
-				shown  = placed.node == pane.node,
+				shown  = shown,
+			}
+		}
+		unit := pane_view_unit(w)
+		h.places = make([]views.Hidden_Place, len(stacks), context.temp_allocator)
+		for stack, i in stacks {
+			h.places[i] = {
+				strip   = fraction(stack.strip, area),
+				tabs    = layout.stack_count(tree, stack.root),
+				shown   = layout.stack_index(tree, layout.stack_shown_tab(tree, stack.root)),
+				current = stack.root == unit,
 			}
 		}
 		h.surface = views.hidden_panes_map_rect(
@@ -106,6 +128,15 @@ hidden_panes_of :: proc(app: ^App, w: ^Window) -> (h: Hidden_Panes, ok: bool) {
 		return h, true
 	}
 	return
+}
+
+// Where the view shows tiled pane `node` now, among `tiled`; nil when it does not show it.
+@(private = "file")
+hidden_panes_live :: proc(tiled: []layout.Pane_Rect, node: layout.Node_Id) -> Maybe(layout.Rect) {
+	for pane in tiled {
+		if pane.node == node {return pane.rect}
+	}
+	return nil
 }
 
 // A hidden terminal or Neovim keeps the grid it had when it last showed, which the view shows again if it
@@ -149,7 +180,9 @@ hidden_pane_grid_size :: proc(
 hidden_panes_glyph_draw :: proc(app: ^App, w: ^Window, box: render.Rect) {
 	h, ok := hidden_panes_of(app, w)
 	if !ok {return}
-	views.hidden_panes_glyph_draw(&w.list, app.theme, box, h.panes, w.hidden_panes.reveal.open, w.scale)
+	views.hidden_panes_glyph_draw(
+		&w.list, app.theme, box, h.panes, h.places, w.hidden_panes.reveal.open, w.scale,
+	)
 }
 
 // Draws the map above the panes while it shows: the cards, each pane's live preview in its card, then each
@@ -168,6 +201,7 @@ hidden_panes_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if !views.hidden_panes_map_open(&w.list, app.theme, h.surface, h.cells, width, height, w.scale) {
 		return .Ok
 	}
+	views.hidden_panes_map_places(&w.list, app.theme, h.surface, h.places, w.scale)
 	for &preview in w.hidden_panes.previews {preview.used = false}
 	w.hidden_panes.snapshot.page = 0
 	// A preview shows the pane as it is, not as the pointer over the map would hover it.

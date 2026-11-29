@@ -177,14 +177,15 @@ pane_header_view :: proc(w: ^Window, pane: layout.Pane_Rect) -> layout.Pane_View
 	return tree == nil ? .Split : layout.pane_view_at(tree, pane.node)
 }
 
-// The view the pane's Zoom button leads to, and the view it leaves: the press focuses the pane, and Zoom
-// acts on its container.
+// The view the pane's Zoom button leads to, the view it leaves, and whether the pane's place has tabs that
+// step shows: the press focuses the pane, and Zoom acts on its container.
 @(private = "file")
-pane_header_zoom :: proc(w: ^Window, pane: layout.Pane_Rect) -> (to, from: layout.Pane_View) {
+pane_header_zoom :: proc(w: ^Window, pane: layout.Pane_Rect) -> (to, from: layout.Pane_View, tabs: bool) {
 	tree := window_tree(w)
-	if tree == nil {return .Split, .Split}
+	if tree == nil {return .Split, .Split, false}
 	to, _ = layout.pane_view_next(tree, pane.node, .Toggle_Zoom)
-	return to, layout.pane_view_at(tree, pane.node)
+	tabs = layout.pane_view_zoom_event(tree, pane.node) == .Toggle_Zoom
+	return to, layout.pane_view_at(tree, pane.node), tabs
 }
 
 // The icon a header button shows, which can follow the view of the pane's container.
@@ -206,7 +207,7 @@ pane_header_icon :: proc(w: ^Window, pane: layout.Pane_Rect, button: Pane_Header
 	case .Add_Tab:
 		return .Add
 	case .Zoom:
-		to, _ := pane_header_zoom(w, pane)
+		to, _, _ := pane_header_zoom(w, pane)
 		return to == .Split ? .Collapse : .Expand
 	case .Fill_Window:
 		fill, _ := layout.pane_view_parts(pane_header_view(w, pane))
@@ -273,14 +274,14 @@ pane_header_tooltip :: proc(w: ^Window, pane: layout.Pane_Rect, target: Pane_Hea
 	case .Add_Tab:
 		return "Add tab"
 	case .Zoom:
-		to, from := pane_header_zoom(w, pane)
+		to, from, tabs := pane_header_zoom(w, pane)
 		#partial switch to {
 		case .Split:
 			return "Unzoom"
-		case .Zoom_Place:
-			return "Zoom tab area"
 		case .Zoom:
-			if from == .Zoom_Place {return "Zoom pane"}
+			if tabs {return "Zoom tab area"}
+		case .Zoom_Pane:
+			if from == .Zoom {return "Zoom pane"}
 		}
 		return "Zoom"
 	case .Fill_Window:

@@ -1021,11 +1021,13 @@ web_place :: proc(w: ^Window, pane: ^Web_Pane, placement: Web_Placement, floatin
 	if floating {w.web.group_web = true}
 }
 
-// The area beyond its own frame a page drawn now shows only inside of: the area panes slide in while
-// they slide, and for a tiled pane drawn beneath the chrome, the content area, so a page never covers
-// the Activity panel, the tab rail or the title bar.
+// The area beyond its own frame the page of the pane keyed `key` (pane_motion_key) shows only inside of
+// when drawn now: its place's plate while the place slides to another tab, the area panes slide in while
+// they slide, and for a tiled pane drawn beneath the chrome, the content area, so a page never covers the
+// Activity panel, the tab rail or the title bar.
 @(private = "file")
-web_place_bound :: proc(app: ^App, w: ^Window, floating: bool) -> Maybe(render.Rect) {
+web_place_bound :: proc(app: ^App, w: ^Window, floating: bool, key: u64) -> Maybe(render.Rect) {
+	if clip, sliding := pane_motion_place_clip(w, key).?; sliding {return clip}
 	if stage, sliding := w.pane_motion.slide.?; sliding && pane_motion_animating(w) {return stage}
 	if floating || pane_motion_over_chrome(w) {return nil}
 	area := window_content_area_in(app, w, w.pane_fill)
@@ -1047,7 +1049,7 @@ web_ghost_place :: proc(app: ^App, w: ^Window, id: u32, drawn, shown: layout.Rec
 	offset := [2]f32{math.round(shown.x - drawn.x), math.round(shown.y - drawn.y)}
 	moved := render.Rect{body.x + offset.x, body.y + offset.y, body.width, body.height}
 	bound := render.Rect{shown.x, shown.y, shown.width, shown.height}
-	if area, ok := web_place_bound(app, w, floating).?; ok {
+	if area, ok := web_place_bound(app, w, floating, pane_motion_key({.Web, id})).?; ok {
 		left, top := max(bound.x, area.x), max(bound.y, area.y)
 		right := min(bound.x + bound.width, area.x + area.width)
 		bottom := min(bound.y + bound.height, area.y + area.height)
@@ -1245,7 +1247,7 @@ web_pane_placement :: proc(
 	f := pane_frame(w, shown_rect)
 	vis_body := web_body_rect(app, w, pane, f.shown)
 	size := pane_motion_animating(w) ? web_body_rect(app, w, pane, shown_rect.rect) : vis_body
-	bound := web_place_bound(app, w, shown_rect.floating)
+	bound := web_place_bound(app, w, shown_rect.floating, pane_motion_key(shown_rect.content))
 	return web_placement_at(app, w, pane, vis_body, {size.width, size.height}, bound)
 }
 

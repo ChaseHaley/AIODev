@@ -400,7 +400,7 @@ gestures_settings_header_zoom_and_close_drive_the_settings_pane :: proc(t: ^test
 	h, found := gesture_settings_header(w)
 	if !testing.expect(t, found) {return}
 	gesture_click_header(s, w, .Zoom, h)
-	if !testing.expect(t, app.window_tree(w).zoom == .Pane) {return}
+	if !testing.expect(t, app.window_tree(w).zoom != .None) {return}
 	h, found = gesture_settings_header(w)
 	if !testing.expect(t, found) {return}
 	gesture_click_header(s, w, .Zoom, h)

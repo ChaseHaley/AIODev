@@ -69,9 +69,9 @@ view_tab_report :: proc(tab: ^Tab, index: int, selected: bool, w: ^Window) -> cl
 		switch tree.zoom {
 		case .None:
 		case .Place:
-			report.view = "zoom_place"
-		case .Pane:
 			report.view = "zoom"
+		case .Pane:
+			report.view = "zoom_pane"
 		}
 	case .Content:
 		report.view = "fill"

@@ -27,6 +27,10 @@ Pane_Motion :: struct {
 	// The tiled pane drawn above the others while the motion runs, as a zoomed pane shrinking back over the
 	// panes it uncovers, and the one the next armed placement raises.
 	raised, raise_next: Maybe(u64),
+	// The place with tabs, by its motion key, drawn with its strip and panes above the other tiled panes
+	// while the motion runs, as a zoomed place shrinking back, and the one the next armed placement raises;
+	// zero for none.
+	raised_place, raise_place_next: u64,
 	// The pane a single-pane view showed alone that the armed close takes away, with the place it held in
 	// the split view; see pane_motion_close_arm.
 	closing: Maybe(ui.Layout_Hint),
@@ -46,6 +50,9 @@ Pane_Motion :: struct {
 	// The area panes slide within while a single-pane view shows another pane; what they draw is kept
 	// inside it. Nil for any other motion.
 	slide:  Maybe(render.Rect),
+	// The panes a place showing another tab slides out and in, each kept inside its place's plate; see
+	// pane_place_slide_begin.
+	place_slides: [dynamic]Pane_Place_Slide,
 	// How far the window's client area moved on the screen, as it went full screen or back, since the last
 	// placement, which starts its motion from where everything was on the screen.
 	shift:  [2]f32,
@@ -67,13 +74,33 @@ Pane_Chrome_Arm :: struct {
 	live:            u64,
 }
 
-// What a placement showed: its workspace and tab, by ids that outlive a closed tab, the index the tab had
-// then, and in a single-pane view, the tiled pane it showed, by its motion key.
+// What a placement showed: its workspace and tab, by ids that outlive a closed tab, and the index the tab
+// had then; in a zoomed view, what it showed of the tiling, a pane or a place with tabs, by its motion key
+// (zero for the whole tiling); and each place with tabs, with the tab it showed.
 Pane_Stage :: struct {
 	workspace, tab: u32,
 	tab_index:      int,
-	solo:           bool,
-	pane:           u64,
+	unit:           u64,
+	places:         [PANE_STAGE_PLACES]Pane_Stage_Place,
+	place_count:    int,
+}
+
+// A place with tabs a placement showed: its motion key, its shown tab's key (place_tab_key) as a motion
+// key, and that tab's index among the place's tabs.
+Pane_Stage_Place :: struct {
+	key, tab: u64,
+	index:    int,
+}
+
+// How many places with tabs a stage remembers; a tab shown in any further place takes its place at once.
+PANE_STAGE_PLACES :: 16
+
+// A pane sliding as its place shows another tab, by its motion key, and the inside of its place's plate,
+// which keeps what it draws.
+@(private)
+Pane_Place_Slide :: struct {
+	key:  u64,
+	clip: render.Rect,
 }
 
 @(private = "file")
@@ -96,11 +123,12 @@ Pane_Ghost :: struct {
 	atlas:     u64,
 }
 
-// Motion keys: a pane's content (below these bits), a float's frame by its Float.id, and a chrome region:
-// the docked tab rail, the Activity panel, the title bar, and the Activity panel leaving the side it
-// moved from.
+// Motion keys: a pane's content (below these bits), a float's frame by its Float.id, a chrome region (the
+// docked tab rail, the Activity panel, the title bar, and the Activity panel leaving the side it moved
+// from), and a place with tabs, its strip and plate together (pane_motion_place_key).
 PANE_MOTION_FRAME :: u64(1) << 62
 PANE_MOTION_CHROME :: u64(2) << 62
+PANE_MOTION_PLACE :: u64(1) << 61
 PANE_MOTION_RAIL :: PANE_MOTION_CHROME | 1
 PANE_MOTION_PANEL :: PANE_MOTION_CHROME | 2
 PANE_MOTION_TITLE :: PANE_MOTION_CHROME | 3
@@ -122,11 +150,18 @@ Pane_Motion_Shown :: struct {
 }
 
 // The next relayout of w's visible tab eases its panes to their new places with `motion`'s settings;
-// `raised` draws above the other tiled panes while they move.
-pane_motion_arm :: proc(w: ^Window, motion: settings.Motion_Context, raised: Maybe(layout.Content) = nil) {
+// `raised` draws above the other tiled panes while they move, and the place with tabs keyed `place` with
+// it, beneath it.
+pane_motion_arm :: proc(
+	w: ^Window,
+	motion: settings.Motion_Context,
+	raised: Maybe(layout.Content) = nil,
+	place: u64 = 0,
+) {
 	w.pane_motion.armed = window_tree(w)
 	w.pane_motion.cause = motion
 	w.pane_motion.raise_next = nil
+	w.pane_motion.raise_place_next = place
 	w.pane_motion.chrome = {}
 	if content, ok := raised.?; ok {w.pane_motion.raise_next = pane_motion_key(content)}
 }
@@ -170,6 +205,28 @@ pane_motion_raising :: proc(w: ^Window) -> bool {
 	return ok && pane_motion_animating(w)
 }
 
+// The place with tabs drawn above the other tiled panes this frame, by its root in w's tree, or
+// INVALID_NODE; see Pane_Motion.raised_place.
+pane_motion_raised_place :: proc(w: ^Window) -> layout.Node_Id {
+	key := w.pane_motion.raised_place
+	if key == 0 || !pane_motion_animating(w) {return layout.INVALID_NODE}
+	tree := window_tree(w)
+	for stack in w.stacks {
+		if !stack.floating && pane_motion_place_key(tree, stack.root) == key {return stack.root}
+	}
+	return layout.INVALID_NODE
+}
+
+// The inside of the plate the pane keyed `key` slides within while its place shows another tab; nil while
+// it does not.
+pane_motion_place_clip :: proc(w: ^Window, key: u64) -> Maybe(render.Rect) {
+	if len(w.pane_motion.place_slides) == 0 || !pane_motion_animating(w) {return nil}
+	for slide in w.pane_motion.place_slides {
+		if slide.key == key {return slide.clip}
+	}
+	return nil
+}
+
 // Whether a web pane leaves on its own while the panes move, taking its page with it.
 pane_motion_leaves_web :: proc(w: ^Window) -> bool {
 	if !pane_motion_animating(w) {return false}
@@ -182,7 +239,7 @@ pane_motion_leaves_web :: proc(w: ^Window) -> bool {
 // The web pane a motion key names; false for any other key.
 @(private = "file")
 pane_motion_web_id :: proc(key: u64) -> (id: u32, ok: bool) {
-	if key & (PANE_MOTION_FRAME | PANE_MOTION_CHROME) != 0 {return 0, false}
+	if key & (PANE_MOTION_FRAME | PANE_MOTION_CHROME | PANE_MOTION_PLACE) != 0 {return 0, false}
 	return u32(key), layout.Content_Kind(key >> 32) == .Web
 }
 
@@ -192,6 +249,7 @@ pane_motion_destroy :: proc(w: ^Window) {
 	delete(w.pane_motion.bars)
 	delete(w.pane_motion.drawn)
 	delete(w.pane_motion.ghosts)
+	delete(w.pane_motion.place_slides)
 }
 
 pane_motion_animating :: proc(w: ^Window) -> bool {
@@ -295,15 +353,16 @@ pane_motion_capsules :: proc(w: ^Window) -> []ui.Layout_Hint {
 	return capsules[:]
 }
 
-// After a relayout placed w.panes: a single-pane view showing another pane, tab or workspace slides to it,
-// an armed change of the same tab starts the motion from `shown`, any other change of that tab carries a
-// running motion to the new rectangles, and another tab stops it.
+// After a relayout placed w.panes: a zoomed view showing another pane or place, or another tab or
+// workspace, slides to it, an armed change of the same tab starts the motion from `shown`, a place showing
+// another tab slides its tabs, any other change of that tab carries a running motion to the new rectangles,
+// and another tab stops it.
 pane_motion_placed :: proc(app: ^App, w: ^Window, shown: Pane_Motion_Shown) {
 	m := &w.pane_motion
 	tree := window_tree(w)
 	armed := m.armed != nil && m.armed == tree && m.tree == tree
-	raise, closing, chrome := m.raise_next, m.closing, m.chrome
-	m.armed, m.raise_next, m.closing, m.chrome = nil, nil, nil, {}
+	raise, raise_place, closing, chrome := m.raise_next, m.raise_place_next, m.closing, m.chrome
+	m.armed, m.raise_next, m.raise_place_next, m.closing, m.chrome = nil, nil, 0, nil, {}
 	before := m.stage
 	m.stage = pane_stage(w)
 	// The temporary places are this placement's own, so they move with the screen in place.
@@ -320,6 +379,7 @@ pane_motion_placed :: proc(app: ^App, w: ^Window, shown: Pane_Motion_Shown) {
 		pane_ghosts_clear(m)
 		return
 	}
+	if !armed && pane_place_slide_begin(app, w, places, before, m.stage) {return}
 	defer pane_bars_refresh(app, w)
 	targets := pane_motion_targets(app, w)
 	if !armed {
@@ -327,7 +387,7 @@ pane_motion_placed :: proc(app: ^App, w: ^Window, shown: Pane_Motion_Shown) {
 		return
 	}
 	pane_ghosts_clear(m)
-	m.raised, m.slide, m.live = raise, nil, chrome.live
+	m.raised, m.raised_place, m.slide, m.live = raise, raise_place, nil, chrome.live
 	if chrome.panel_leaves {pane_motion_rekey(m, places, PANE_MOTION_PANEL, PANE_MOTION_PANEL_GONE)}
 	// A view grows the focused pane over everything else, or shrinks it back off it, so nothing else moves:
 	// what it covers stays drawn where it was until covered, and what it uncovers is already in place. Closing
@@ -412,16 +472,27 @@ pane_stage :: proc(w: ^Window) -> Pane_Stage {
 	tab := selected_tab(w.workspace)
 	if tab == nil {return {}}
 	stage := Pane_Stage{workspace = w.workspace.id, tab = tab.id, tab_index = w.workspace.selected}
-	if tiled := window_tiled_rects(w); pane_view_solo(w) && len(tiled) > 0 {
-		stage.solo, stage.pane = true, pane_motion_key(tiled[0].content)
+	tree := window_tree(w)
+	if pane_view_shows(w) != .None {stage.unit = pane_motion_node_key(tree, pane_view_unit(w))}
+	for stack in w.stacks {
+		if stage.place_count == PANE_STAGE_PLACES {break}
+		shown := layout.stack_shown_tab(tree, stack.root)
+		if shown == layout.INVALID_NODE {continue}
+		stage.places[stage.place_count] = {
+			key   = pane_motion_place_key(tree, stack.root),
+			tab   = pane_motion_key(place_tab_key(tree, shown)),
+			index = layout.stack_index(tree, shown),
+		}
+		stage.place_count += 1
 	}
 	return stage
 }
 
 // The side what the window now shows comes in from, when it shows another tab of its workspace, or when a
-// single-pane view shows another pane. Another tab comes from further along the tabs: the right of the
-// strip, or below in the rail. Another pane of the same tab comes from the side it lies on in the split
-// view. Another workspace does not slide; the workspace overview plays instead.
+// zoomed view shows another pane or place. Another tab comes from further along the tabs: the right of the
+// strip, or below in the rail. Another tab of the same place comes from further along its strip, and
+// anything else of the same tab from the side it lies on in the split view. Another workspace does not
+// slide; the workspace overview plays instead.
 @(private = "file")
 pane_slide_toward :: proc(app: ^App, w: ^Window, before, now: Pane_Stage) -> Maybe([2]f32) {
 	if before.workspace == 0 || before.workspace != now.workspace {return nil}
@@ -433,23 +504,46 @@ pane_slide_toward :: proc(app: ^App, w: ^Window, before, now: Pane_Stage) -> May
 		along := side(from, now.tab_index)
 		return w.tabs_horizontal ? [2]f32{along, 0} : [2]f32{0, along}
 	}
-	if !before.solo || !now.solo || before.pane == now.pane {return nil}
-	return pane_side(app, w, window_tree(w), before.pane, now.pane)
+	if before.unit == 0 || now.unit == 0 || before.unit == now.unit {return nil}
+	tree := window_tree(w)
+	if from, to, tabs := pane_tabs_of(tree, before.unit, now.unit); tabs {return [2]f32{side(from, to), 0}}
+	return pane_side(app, w, tree, before.unit, now.unit)
 }
 
-// The side the pane keyed `to` lies on from the pane keyed `from` in `tree`'s split view in `w`: along the
-// larger of the horizontal and vertical offsets between their centres. A floating pane counts from its
-// float's frame. Nil when either pane is not in the tree or the two share a centre. Zoom slides between
-// panes this way, and a tab's label turns this way (WORK-483).
+// The indices of the tabs holding the panes keyed `a` and `b` when they are different tabs of one place.
+@(private = "file")
+pane_tabs_of :: proc(tree: ^layout.Layout, a, b: u64) -> (from, to: int, ok: bool) {
+	first := pane_motion_node(tree, a)
+	second := pane_motion_node(tree, b)
+	if first == layout.INVALID_NODE || second == layout.INVALID_NODE {return}
+	place := layout.stack_root(tree, first)
+	if layout.stack_count(tree, first) < 2 || place != layout.stack_root(tree, second) {return}
+	if layout.stack_tab(tree, first) == layout.stack_tab(tree, second) {return}
+	return layout.stack_index(tree, first), layout.stack_index(tree, second), true
+}
+
+// The side the pane or place keyed `to` lies on from the one keyed `from` in `tree`'s split view in `w`:
+// along the larger of the horizontal and vertical offsets between their centres. A floating pane counts
+// from its float's frame, and a place from its strip and plate. Nil when either is not in the tree or the
+// two share a centre. A zoomed view slides between panes and places this way, and a tab's label turns this
+// way (WORK-483).
 pane_side :: proc(app: ^App, w: ^Window, tree: ^layout.Layout, from, to: u64) -> Maybe([2]f32) {
 	area := window_content_area_in(app, w, .None)
 	split := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.compute(tree, area, window_gap(app, w), &split, window_stack_frame(app, w))
+	stacks := make([dynamic]layout.Stack_Rect, context.temp_allocator)
+	layout.compute(tree, area, window_gap(app, w), &split, window_stack_frame(app, w), &stacks)
 	old, new: Maybe(layout.Rect)
 	for pane in split {
 		key := pane_motion_key(pane.content)
 		if key == from {old = pane.rect}
 		if key == to {new = pane.rect}
+	}
+	if (from | to) & PANE_MOTION_PLACE != 0 {
+		for stack in stacks {
+			key := pane_motion_place_key(tree, stack.root)
+			if key == from {old = place_area(stack)}
+			if key == to {new = place_area(stack)}
+		}
 	}
 	for _, i in tree.nodes {
 		if old != nil && new != nil {break}
@@ -493,7 +587,7 @@ pane_slide_begin :: proc(app: ^App, w: ^Window, places: []ui.Layout_Place, towar
 	right := max(before.x + before.width, after.x + after.width)
 	bottom := max(before.y + before.height, after.y + after.height)
 	stage := render.Rect{left, top, right - left, bottom - top}
-	m.raised, m.over_chrome, m.slide = nil, true, stage
+	m.raised, m.raised_place, m.over_chrome, m.slide = nil, 0, true, stage
 	gap := window_gap(app, w)
 	offset := toward * ([2]f32{stage.width, stage.height} + gap)
 	hints := make([dynamic]ui.Layout_Hint, 0, len(places) + len(targets), context.temp_allocator)
@@ -650,6 +744,7 @@ pane_motion_region_drawn :: proc(w: ^Window, key: u64, rect: layout.Rect, from: 
 pane_motion_drawn_reset :: proc(w: ^Window) {
 	clear(&w.pane_motion.drawn)
 	w.pane_motion.armed, w.pane_motion.raise_next, w.pane_motion.closing = nil, nil, nil
+	w.pane_motion.raise_place_next = 0
 	w.pane_motion.chrome = {}
 }
 
@@ -682,18 +777,23 @@ pane_ghosts_draw_alone :: proc(app: ^App, w: ^Window, chrome: bool) {
 		for &ghost in ghosts {if alone(ghost, PANE_MOTION_CHROME) {pane_ghost_draw(app, w, &ghost)}}
 		return
 	}
-	// Tiled panes beneath every float, then float by float, each frame beneath its own panes, then panes
-	// whose frame stayed.
+	// Places' strips and plates beneath the panes that sat on them, then tiled panes beneath every float,
+	// then float by float, each frame beneath its own panes, then panes whose frame stayed.
+	for &place in ghosts {
+		if place.successor == nil && place.key & PANE_MOTION_PLACE != 0 {pane_ghost_draw(app, w, &place)}
+	}
 	raised, has_raised := w.pane_motion.raised.?
 	for &pane in ghosts {
 		if !alone(pane, 0) || pane.container != 0 || (has_raised && raised == pane.key) {continue}
+		if pane_motion_place_clip(w, pane.key) != nil {continue}
 		pane_ghost_draw(app, w, &pane)
 	}
 	for &frame in ghosts {
 		if !alone(frame, PANE_MOTION_FRAME) {continue}
 		pane_ghost_draw(app, w, &frame)
 		for &pane in ghosts {
-			if alone(pane, 0) && pane.container == frame.key &~ PANE_MOTION_FRAME {pane_ghost_draw(app, w, &pane)}
+			if !alone(pane, 0) || pane.container != frame.key &~ PANE_MOTION_FRAME {continue}
+			if pane_motion_place_clip(w, pane.key) == nil {pane_ghost_draw(app, w, &pane)}
 		}
 		web_float_group_end(w)
 	}
@@ -703,6 +803,8 @@ pane_ghosts_draw_alone :: proc(app: ^App, w: ^Window, chrome: bool) {
 	}
 	for &pane in ghosts {
 		if !alone(pane, 0) || pane.container == 0 || framed(ghosts, pane.container) {continue}
+		if pane.key & PANE_MOTION_PLACE != 0 {continue}
+		if pane_motion_place_clip(w, pane.key) != nil {continue}
 		pane_ghost_draw(app, w, &pane)
 		web_float_group_end(w)
 	}
@@ -717,6 +819,16 @@ pane_ghost_raised_draw :: proc(app: ^App, w: ^Window) {
 	}
 }
 
+// Draws the panes of a place's tab sliding away in container `container`, the tiling for zero, just after
+// that container's strips, where the live panes of its places draw.
+pane_ghosts_draw_sliding :: proc(app: ^App, w: ^Window, container: u64) {
+	if len(w.pane_motion.place_slides) == 0 {return}
+	for &ghost in w.pane_motion.ghosts {
+		if ghost.successor != nil || ghost.container != container {continue}
+		if pane_motion_place_clip(w, ghost.key) != nil {pane_ghost_draw(app, w, &ghost)}
+	}
+}
+
 // Draws a copy where its motion has it now, and notes it as drawn there, so a change that brings it back
 // before it has gone continues from there.
 @(private = "file")
@@ -727,6 +839,9 @@ pane_ghost_draw :: proc(app: ^App, w: ^Window, ghost: ^Pane_Ghost) {
 	if render.append_list(&w.list, &ghost.list) != .None {return}
 	offset := [2]f32{math.round(shown.x - ghost.rect.x), math.round(shown.y - ghost.rect.y)}
 	render.draw_translate(&w.list, mark, offset, shown)
+	if clip, sliding := pane_motion_place_clip(w, ghost.key).?; sliding {
+		render.draw_translate(&w.list, mark, {}, clip)
+	}
 	pane_look_apply(w, ghost.key, shown, mark)
 	to := render.draw_mark(&w.list)
 	r := layout.Rect{shown.x, shown.y, shown.width, shown.height}
@@ -799,10 +914,112 @@ pane_ghost_capture :: proc(app: ^App, w: ^Window, key: u64, successor: Maybe(u64
 	}
 }
 
+// Drops the copies of what went away, and the panes a place's tabs slid, as a motion ends or another
+// begins.
 @(private = "file")
 pane_ghosts_clear :: proc(m: ^Pane_Motion) {
 	for &ghost in m.ghosts {render.draw_list_destroy(&ghost.list)}
 	clear(&m.ghosts)
+	clear(&m.place_slides)
+}
+
+// A place showing another tab while nothing else of the tab changes slides its tabs, as the window's tabs
+// slide: the panes of the tab it showed slide out across its plate and those of the tab it shows slide in
+// from further along its strip, each kept inside the plate, with the Switch Pane motion settings. Its strip
+// and everything else stay. False when no place shows another tab.
+@(private = "file")
+pane_place_slide_begin :: proc(
+	app: ^App,
+	w: ^Window,
+	places: []ui.Layout_Place,
+	before, now: Pane_Stage,
+) -> bool {
+	m := &w.pane_motion
+	tree := window_tree(w)
+	gap := window_gap(app, w)
+	inset := window_stack_frame(app, w).inset
+	targets: []ui.Layout_Place
+	hints := make([dynamic]ui.Layout_Hint, 0, 8, context.temp_allocator)
+	slides := make([dynamic]Pane_Place_Slide, 0, 8, context.temp_allocator)
+	for i in 0 ..< now.place_count {
+		seen := now.places[i]
+		old: Maybe(Pane_Stage_Place)
+		for j in 0 ..< before.place_count {if before.places[j].key == seen.key {old = before.places[j]}}
+		was, found := old.?
+		if !found || was.tab == seen.tab {continue}
+		root := layout.INVALID_NODE
+		clip: render.Rect
+		for stack in w.stacks {
+			if pane_motion_place_key(tree, stack.root) != seen.key {continue}
+			root = stack.root
+			p := stack.plate
+			clip = {p.x + inset, p.y + inset, max(0, p.width - 2 * inset), max(0, p.height - 2 * inset)}
+		}
+		if root == layout.INVALID_NODE {continue}
+		if targets == nil {targets = pane_motion_targets(app, w)}
+		offset := (seen.index >= was.index ? f32(1) : f32(-1)) * (clip.width + gap)
+		for place in places {
+			if pane_place_find(targets, place.key) || !pane_motion_in_place(tree, place.key, root) {continue}
+			r := place.rect
+			append(&hints, ui.Layout_Hint{place.key, {r.x - offset, r.y, r.width, r.height}})
+			append(&slides, Pane_Place_Slide{place.key, clip})
+		}
+		for target in targets {
+			if pane_place_find(places, target.key) || !pane_motion_in_place(tree, target.key, root) {continue}
+			r := target.rect
+			append(&hints, ui.Layout_Hint{target.key, {r.x + offset, r.y, r.width, r.height}})
+			append(&slides, Pane_Place_Slide{target.key, clip})
+		}
+	}
+	if len(slides) == 0 {return false}
+	pane_ghosts_clear(m)
+	m.raised, m.raised_place, m.over_chrome, m.slide, m.live = nil, 0, false, nil, 0
+	append(&m.place_slides, ..slides[:])
+	motion := settings.motion_resolve(&app.settings, .Switch)
+	duration := settings.motion_duration(&app.settings, motion)
+	enabled := app.animations && motion.on && duration > 0
+	ui.layout_motion_begin(&m.moving, places, targets, duration, motion.curve, enabled, hints[:])
+	pane_ghosts_capture_leaving(app, w, places)
+	pane_bars_refresh(app, w)
+	return true
+}
+
+// Whether the pane keyed `key` is in the place at `root` of `tree`, shown or not.
+@(private = "file")
+pane_motion_in_place :: proc(tree: ^layout.Layout, key: u64, root: layout.Node_Id) -> bool {
+	node := pane_motion_node(tree, key)
+	return node != layout.INVALID_NODE && layout.stack_root(tree, node) == root
+}
+
+// The pane of `tree` keyed `key`, or INVALID_NODE for any other key.
+@(private = "file")
+pane_motion_node :: proc(tree: ^layout.Layout, key: u64) -> layout.Node_Id {
+	if tree == nil || key & (PANE_MOTION_FRAME | PANE_MOTION_CHROME | PANE_MOTION_PLACE) != 0 {
+		return layout.INVALID_NODE
+	}
+	return layout.find_content(tree, {layout.Content_Kind(key >> 32), u32(key)})
+}
+
+// The motion key of `node` of `tree`: a pane's own, or for any other node, such as a place's root, the
+// place's.
+@(private = "file")
+pane_motion_node_key :: proc(tree: ^layout.Layout, node: layout.Node_Id) -> u64 {
+	if content, is_pane := layout.pane_content(tree, node); is_pane {return pane_motion_key(content)}
+	return pane_motion_place_key(tree, node)
+}
+
+// The motion key of the place with tabs at `root` of `tree`, its strip and plate together: named by the
+// least content in it (layout.place_name), so it stays while its tabs reorder or another tab shows; zero
+// for a node holding no pane.
+pane_motion_place_key :: proc(tree: ^layout.Layout, root: layout.Node_Id) -> u64 {
+	name, found := layout.place_name(tree, root)
+	return found ? PANE_MOTION_PLACE | pane_motion_key(name) : 0
+}
+
+// Where a place with tabs lies: its strip and the plate below it.
+place_area :: proc(stack: layout.Stack_Rect) -> layout.Rect {
+	s, p := stack.strip, stack.plate
+	return {s.x, s.y, s.width, p.y + p.height - s.y}
 }
 
 // Where the layout now puts every pane, every shown float's frame and the chrome regions.
@@ -821,6 +1038,12 @@ pane_motion_targets :: proc(app: ^App, w: ^Window) -> []ui.Layout_Place {
 	}
 	pane_places_add(w, &places, false)
 	tree := window_tree(w)
+	for stack in w.stacks {
+		key := pane_motion_place_key(tree, stack.root)
+		if key == 0 {continue}
+		r := place_area(stack)
+		append(&places, ui.Layout_Place{key, {r.x, r.y, r.width, r.height}, key})
+	}
 	area := floating_area(w)
 	for pane in w.panes {
 		if !pane.floating || pane_place_find(places[:], PANE_MOTION_FRAME | pane.group) {continue}

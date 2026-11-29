@@ -70,7 +70,7 @@ function aio.view() end
 ---@field group integer
 ---@field selected boolean
 ---@field focused_pane integer
----@field view "split"|"zoom_place"|"zoom"|"fill"|"fullscreen"
+---@field view "split"|"zoom"|"zoom_pane"|"fill"|"fullscreen"
 ---@field root? aio.ViewNode The tiled tree; nil when every pane floats or the tab shows none.
 ---@field floats aio.ViewFloat[]
 

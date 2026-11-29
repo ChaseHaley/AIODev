@@ -102,6 +102,26 @@ stack_shown_tab :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return root == INVALID_NODE ? INVALID_NODE : stack_first_shown(l, root)
 }
 
+// The least content, by kind and then id, of the panes under `id`, shown or not, which names a place for as
+// long as that pane stays in it, whatever its tabs' order or the tab it shows. False when `id` holds no pane.
+@(require_results)
+place_name :: proc(l: ^Layout, id: Node_Id) -> (name: Content, found: bool) {
+	if int(id) >= len(l.nodes) {return}
+	switch node in l.nodes[id] {
+	case Vacant:
+	case Pane:
+		return node.content, true
+	case Split:
+		a, has_a := place_name(l, node.first)
+		b, has_b := place_name(l, node.second)
+		if !has_a {return b, has_b}
+		if !has_b {return a, true}
+		if b.kind < a.kind || (b.kind == a.kind && b.id < a.id) {return b, true}
+		return a, true
+	}
+	return
+}
+
 // The first tab of the stack run at `id` that is not hidden.
 @(private)
 stack_first_shown :: proc(l: ^Layout, id: Node_Id) -> Node_Id {

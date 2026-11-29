@@ -213,16 +213,21 @@ pane_preview_view :: proc(
 			_, zoom := layout.pane_view_parts(from)
 			description = zoom != .None ? "Show the float's other panes again." : "Return this pane to its float."
 		}
-	case .Zoom_Place:
-		description = "This pane's tab area fills the tab, its tabs still there to switch. The tab bar and " +
-			"panels stay."
-		if floating {description = "This pane's tab area fills its float, its tabs still there to switch."}
 	case .Zoom:
+		if layout.stack_count(&trial, node) > 1 {
+			description = "This pane's tab area fills the tab, its tabs still there to switch. The tab bar and " +
+				"panels stay."
+			if floating {description = "This pane's tab area fills its float, its tabs still there to switch."}
+			break
+		}
 		description = "This pane fills the tab. The tab bar and panels stay."
 		if floating {description = "This pane fills its float."}
-	case .Fill, .Fill_Over_Zoom_Place, .Fill_Over_Zoom:
+	case .Zoom_Pane:
+		description = "This pane fills the tab. The tab bar and panels stay."
+		if floating {description = "This pane fills its float."}
+	case .Fill, .Fill_Over_Zoom, .Fill_Over_Zoom_Pane:
 		description = "This pane covers the window. The tabs and panels slide away."
-	case .Screen, .Screen_Over_Zoom_Place, .Screen_Over_Zoom:
+	case .Screen, .Screen_Over_Zoom, .Screen_Over_Zoom_Pane:
 		description = "This pane covers the screen."
 	}
 	layout.pane_view_set(&trial, node, to)

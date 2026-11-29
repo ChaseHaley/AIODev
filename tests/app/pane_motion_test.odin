@@ -551,3 +551,90 @@ dock_edge_reset_eases_the_panel_and_panes :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.pane_motion_region_begin(w, app.PANE_MOTION_PANEL, narrow).shown, wide)
 	testing.expect_value(t, app.pane_motion_rect(w, w.panes[0]), pane.rect)
 }
+
+// A window split into a pane and a place of two shell tabs on the right, the second shown and focused, with a
+// frame built so the place's strip has been drawn; false when it cannot be made.
+@(private = "file")
+motion_place_fixture :: proc(t: ^testing.T, f: ^Palette_Fixture, name: string) -> (^app.App, ^app.Window, bool) {
+	if !palette_fixture_create(t, f, name, second_window = false) {return nil, nil, false}
+	s := &f.state
+	s.animations = true
+	w := s.windows[0]
+	app.pane_split(s, w, .Right)
+	if !testing.expect(t, app.pane_tab_add_shell(s, w, app.window_tree(w).focus)) {return nil, nil, false}
+	motion_settle(s, w)
+	_ = app.window_build_frame(s, w)
+	return s, w, testing.expect_value(t, len(w.stacks), 1)
+}
+
+// Where the motion draws the place with tabs keyed `key`, which the layout puts at `r`.
+@(private = "file")
+motion_place_drawn :: proc(w: ^app.Window, key: u64, r: layout.Rect) -> layout.Rect {
+	shown := ui.layout_motion_rect(&w.pane_motion.moving, key, {r.x, r.y, r.width, r.height})
+	return {shown.x, shown.y, shown.width, shown.height}
+}
+
+// Zoom on a pane in a place with tabs grows the whole place, its strip and plate with its panes, from where
+// the split view drew it, drawn above what it covers; focus moving to the pane beside it slides the view
+// there.
+@(test)
+zooming_a_tab_area_grows_its_strip_with_its_panes :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	s, w, ok := motion_place_fixture(t, &f, "pane-motion-place-zoom")
+	if !ok {return}
+	tree := app.window_tree(w)
+	root := w.stacks[0].root
+	key := app.pane_motion_place_key(tree, root)
+	before := app.place_area(w.stacks[0])
+
+	app.run_action(s, w, .Zoom_Pane)
+	if !testing.expect_value(t, len(w.stacks), 1) {return}
+	after := app.place_area(w.stacks[0])
+	testing.expect(t, after.width > before.width, "the place fills the tiled area")
+	testing.expect(t, app.pane_motion_animating(w))
+	testing.expect_value(t, motion_place_drawn(w, key, after), before)
+	testing.expect_value(t, app.pane_motion_raised_place(w), root)
+	first := motion_frame(time.tick_now())
+	app.window_motion_update(s, w, first)
+	app.window_motion_update(s, w, motion_frame(time.tick_add(first.display, PANE_DURATION / 2)))
+	growing := motion_place_drawn(w, key, after)
+	testing.expect(t, growing.width > before.width && growing.width < after.width, "the strip grows with the panes")
+	app.window_motion_update(s, w, motion_frame(time.tick_add(first.display, PANE_DURATION)))
+	testing.expect_value(t, motion_place_drawn(w, key, after), after)
+	_ = app.window_build_frame(s, w)
+
+	app.run_action(s, w, .Focus_Left)
+	if !testing.expect_value(t, len(w.panes), 1) {return}
+	testing.expect(t, app.pane_motion_animating(w))
+	testing.expect(t, app.pane_motion_rect(w, w.panes[0]).x < w.panes[0].rect.x, "the pane on the left comes in from the left")
+}
+
+// A place showing another tab slides its tabs as the window's tabs slide, inside its plate: the tab before
+// comes in from the left, and the pane beside the place stays where it is.
+@(test)
+a_place_showing_another_tab_slides_its_tabs_inside_its_plate :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	s, w, ok := motion_place_fixture(t, &f, "pane-motion-place-tabs")
+	if !ok {return}
+	tree := app.window_tree(w)
+	plate := w.stacks[0].plate
+	app.run_action(s, w, .Pane_Tab_Previous)
+	testing.expect(t, app.pane_motion_animating(w))
+	for pane in w.panes {
+		drawn := app.pane_motion_rect(w, pane)
+		key := u64(pane.content.kind) << 32 | u64(pane.content.id)
+		if layout.stack_root(tree, pane.node) != w.stacks[0].root {
+			testing.expect_value(t, drawn, pane.rect)
+			testing.expect(t, app.pane_motion_place_clip(w, key) == nil)
+			continue
+		}
+		testing.expect(t, drawn.x < pane.rect.x && drawn.y == pane.rect.y, "the earlier tab comes in from the left")
+		clip, sliding := app.pane_motion_place_clip(w, key).?
+		testing.expect(t, sliding)
+		testing.expect(t, clip.x >= plate.x && clip.x + clip.width <= plate.x + plate.width, "kept inside the plate")
+	}
+	motion_settle(s, w)
+	for pane in w.panes {testing.expect_value(t, app.pane_motion_rect(w, pane), pane.rect)}
+}

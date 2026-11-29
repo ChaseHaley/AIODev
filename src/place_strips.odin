@@ -356,58 +356,91 @@ place_strip_cancel :: proc(w: ^Window) {
 }
 
 // Draws the plate and strip of each place with tabs among the tiled panes, or with `floating` in floating
-// group `group`, before the panes, which sit on the plate: the plate, the tabs as the title bar's strip draws
-// them, marked tabs dragged along the strip in front, the underline and +.
-place_strips_draw :: proc(app: ^App, w: ^Window, floating: bool, group: u64) -> render.Build_Status {
+// group `group`, before the panes, which sit on the plate; `skip`, a place raised above the other tiled
+// panes while they move, waits for place_strip_draw_raised.
+place_strips_draw :: proc(
+	app: ^App,
+	w: ^Window,
+	floating: bool,
+	group: u64,
+	skip := layout.INVALID_NODE,
+) -> render.Build_Status {
 	place_strips_sync(w)
-	tree := window_tree(w)
 	for stack in w.stacks {
-		if stack.floating != floating || (floating && stack.group != group) {continue}
-		if render.push_layer(&w.list, {0, 0, f32(w.width), f32(w.height)}) != .None {return .Ok}
-		bar := place_strip_bar(app, w, stack)
-		state := place_strip_state(w, stack.root)
-		shown := layout.stack_index(tree, layout.stack_shown_tab(tree, stack.root))
-		// The plate's corner under a first tab resting in its slot is square, so the two join straight.
-		left := shown >= 0 ? place_tab_x(state, bar, shown, w.scale) + 2 * w.scale : -1
-		first := shown >= 0 && abs(left - stack.strip.x) < 0.5
-		views.place_plate_draw(&w.list, app.theme, place_rect(stack.plate), first, w.scale)
-		lifted := place_strip_lifted(w, state)
-		for pass in 0 ..< (lifted ? 2 : 1) {
-			for i in 0 ..< bar.count {
-				if (lifted && state.marked[i]) != (pass == 1) {continue}
-				tab := layout.stack_tab_at(tree, stack.root, i)
-				tile, built := place_tab_tile(app, w, tree, tab, i == shown, place_marked_shown(w, state, i))
-				if built != .Ok {return built}
-				control: ui.Control_Motion
-				if state != nil {control = tab_strip_control(&state.motion, state.keys[i])}
-				x := place_tab_x(state, bar, i, w.scale)
-				hover, press := control.hover.value, control.press.value
-				text := &w.ui_text
-				drawn := views.tab_draw(&w.list, text, app.theme, bar, x, tile, hover, press, w.scale,
-					w.pointer)
-				if drawn != .Ok {return drawn}
-			}
-		}
-		if shown < 0 || render.push_layer(&w.list, place_rect(stack.strip)) != .None {continue}
-		motion: Tab_Strip_Motion(layout.Content)
-		at: Maybe(f32)
-		hover: f32
-		if state != nil {
-			motion = state.motion
-			hover = tab_strip_control(&state.motion, state.keys[shown]).hover.value
-			if lifted || tab_strip_moving(&state.motion) {at = place_tab_x(state, bar, shown, w.scale)}
-		} else {
-			at = place_tab_x(state, bar, shown, w.scale)
-		}
-		drawn := tab_strip_underline_draw(&w.list, app.theme, bar, &motion, at, hover, w.scale)
-		if drawn != .None {return .Ok}
-		// As in the title bar, + gives way while a drop offers a tab.
-		if place_strip_gap(app, w, stack.root) >= 0 {continue}
-		new_tab := motion.new_tab_control
-		if result := views.tab_new_draw(&w.list, app.theme, bar, new_tab.hover.value, new_tab.press.value,
-			w.scale, w.pointer); result != .Ok {return result}
+		if stack.floating != floating || (floating && stack.group != group) || stack.root == skip {continue}
+		if result := place_strip_draw(app, w, stack); result != .Ok {return result}
 	}
 	return .Ok
+}
+
+// Draws the plate and strip of the tiled place at `root`, which draws above the other tiled panes while
+// they move (pane_motion_raised_place).
+place_strip_draw_raised :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> render.Build_Status {
+	for stack in w.stacks {
+		if !stack.floating && stack.root == root {return place_strip_draw(app, w, stack)}
+	}
+	return .Ok
+}
+
+// Draws a place's plate and strip where its motion has them, as one region of the panes' motion: the plate
+// at the region's rectangle, and the tabs as the title bar's strip draws them, laid out where the layout
+// puts them and moved with the region's corner, clipped to it: marked tabs dragged along the strip in
+// front, the underline and +.
+@(private = "file")
+place_strip_draw :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> render.Build_Status {
+	tree := window_tree(w)
+	area := place_area(stack)
+	region := pane_motion_region_begin(w, pane_motion_place_key(tree, stack.root), place_rect(area))
+	defer pane_motion_region_end(w, &region)
+	window := render.Rect{0, 0, f32(w.width), f32(w.height)}
+	if render.push_layer(&w.list, window) != .None {return .Ok}
+	bar := place_strip_bar(app, w, stack)
+	state := place_strip_state(w, stack.root)
+	shown := layout.stack_index(tree, layout.stack_shown_tab(tree, stack.root))
+	// The plate's corner under a first tab resting in its slot is square, so the two join straight.
+	left := shown >= 0 ? place_tab_x(state, bar, shown, w.scale) + 2 * w.scale : -1
+	first := shown >= 0 && abs(left - stack.strip.x) < 0.5
+	at := region.shown
+	strip := stack.strip.height
+	plate := render.Rect{at.x, at.y + strip, at.width, max(0, at.height - strip)}
+	views.place_plate_draw(&w.list, app.theme, plate, first, w.scale)
+	pane_motion_region_content(w, &region)
+	if render.push_layer(&w.list, window) != .None {return .Ok}
+	lifted := place_strip_lifted(w, state)
+	for pass in 0 ..< (lifted ? 2 : 1) {
+		for i in 0 ..< bar.count {
+			if (lifted && state.marked[i]) != (pass == 1) {continue}
+			tab := layout.stack_tab_at(tree, stack.root, i)
+			tile, built := place_tab_tile(app, w, tree, tab, i == shown, place_marked_shown(w, state, i))
+			if built != .Ok {return built}
+			control: ui.Control_Motion
+			if state != nil {control = tab_strip_control(&state.motion, state.keys[i])}
+			x := place_tab_x(state, bar, i, w.scale)
+			hover, press := control.hover.value, control.press.value
+			text := &w.ui_text
+			drawn := views.tab_draw(&w.list, text, app.theme, bar, x, tile, hover, press, w.scale,
+				w.pointer)
+			if drawn != .Ok {return drawn}
+		}
+	}
+	if shown < 0 || render.push_layer(&w.list, place_rect(stack.strip)) != .None {return .Ok}
+	motion: Tab_Strip_Motion(layout.Content)
+	underline_at: Maybe(f32)
+	hover: f32
+	if state != nil {
+		motion = state.motion
+		hover = tab_strip_control(&state.motion, state.keys[shown]).hover.value
+		if lifted || tab_strip_moving(&state.motion) {underline_at = place_tab_x(state, bar, shown, w.scale)}
+	} else {
+		underline_at = place_tab_x(state, bar, shown, w.scale)
+	}
+	drawn := tab_strip_underline_draw(&w.list, app.theme, bar, &motion, underline_at, hover, w.scale)
+	if drawn != .None {return .Ok}
+	// As in the title bar, + gives way while a drop offers a tab.
+	if place_strip_gap(app, w, stack.root) >= 0 {return .Ok}
+	new_tab := motion.new_tab_control
+	return views.tab_new_draw(&w.list, app.theme, bar, new_tab.hover.value, new_tab.press.value, w.scale,
+		w.pointer)
 }
 
 // Whether tab `index` of `state` draws as marked. While the tab menu is open on an unmarked tab of the place,
@@ -881,6 +914,9 @@ when AIO_CONTROL {
 			strip, plate := place_rect(stack.strip), place_rect(stack.plate)
 			whole := render.Rect{strip.x, strip.y, strip.width, plate.y + plate.height - strip.y}
 			state_rect(r, state_key("place.%d.rect", n), whole)
+			// Where the place's strip and plate draw now, which differs from its rect while its motion runs.
+			drawn := ui.layout_motion_rect(&w.pane_motion.moving, pane_motion_place_key(tree, stack.root), whole)
+			state_rect(r, state_key("place.%d.drawn", n), drawn)
 			state_rect(r, state_key("place.%d.strip", n), strip)
 			state_rect(r, state_key("place.%d.plate", n), plate)
 			state_value(r, state_key("place.%d.tabs", n), bar.count)

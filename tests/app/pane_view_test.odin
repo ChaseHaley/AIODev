@@ -48,7 +48,9 @@ view_fixture :: proc(t: ^testing.T, f: ^Palette_Fixture, name: string) -> (^app.
 view_expect_coherent :: proc(t: ^testing.T, s: ^app.App, w: ^app.Window, loc := #caller_location) {
 	tree := app.window_tree(w)
 	shows := app.pane_view_shows(w)
-	testing.expect_value(t, shows == .Pane, app.pane_view_solo(w), loc = loc)
+	// One tiled pane shows alone, without a tab strip, in a pane zoom or fill and in a zoomed place of one.
+	alone := shows != .None && len(app.window_tiled_rects(w)) == 1 && len(w.stacks) == 0
+	testing.expect_value(t, app.pane_view_solo(w), alone, loc = loc)
 	switch shows {
 	case .None:
 		testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split, loc = loc)
@@ -138,9 +140,11 @@ pane_view_leaving_fullscreen_by_any_toggle_lands_where_the_table_says :: proc(t:
 		{.Zoom_Pane, .None, .Zoom},
 		{.Fill_Window_Pane, .None, .Fill},
 		{.Fullscreen_Pane, .None, .Split},
-		{.Zoom_Pane, .Pane, .Zoom},
-		{.Fill_Window_Pane, .Pane, .Fill_Over_Zoom},
-		{.Fullscreen_Pane, .Pane, .Split},
+		{.Zoom_Pane, .Place, .Zoom},
+		{.Fill_Window_Pane, .Place, .Fill_Over_Zoom},
+		{.Fullscreen_Pane, .Place, .Split},
+		{.Zoom_Pane, .Pane, .Zoom_Pane},
+		{.Fill_Window_Pane, .Pane, .Fill_Over_Zoom_Pane},
 	}
 	for c in cases {
 		view_set(w, layout.pane_view_of(.Screen, c.zoom))
@@ -258,8 +262,9 @@ view_zoom_tooltip :: proc(w: ^app.Window) -> string {
 	return ""
 }
 
-// On a pane in a place with tabs, Zoom first fills the tab with the place, whose tabs still switch, then
-// with the pane alone, then shows the split view again. A pane outside the place skips the place step.
+// On a pane in a place with tabs, Zoom first fills the tab with the place, whose tabs still switch and whose
+// header carries the hidden panes glyph, then with the pane alone, then shows the split view again. A pane
+// outside the place zooms in one step.
 @(test)
 pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -274,7 +279,8 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 	testing.expect_value(t, view_zoom_tooltip(w), "Zoom tab area")
 
 	app.run_action(s, w, .Zoom_Pane)
-	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Place)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+	testing.expect_value(t, tree.zoom, layout.Pane_Zoom.Place)
 	view_expect_coherent(t, s, w)
 	tiled := app.window_geometry(s, w, w.pane_fill).tiled
 	if testing.expect_value(t, len(w.stacks), 1) {
@@ -284,16 +290,19 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 		testing.expect_value(t, [3]f32{strip.x, strip.y, strip.width}, [3]f32{tiled.x, tiled.y, tiled.width})
 	}
 	testing.expect_value(t, view_zoom_tooltip(w), "Zoom pane")
+	if testing.expect_value(t, len(w.panes), 1) {
+		testing.expect(t, app.hidden_panes_glyph_shown(w, w.panes[0]), "the pane beside the place is hidden")
+	}
 
 	app.run_action(s, w, .Pane_Tab_Previous)
 	testing.expect_value(t, tree.focus, first)
-	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Place)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
 	view_expect_coherent(t, s, w)
 	if testing.expect_value(t, len(w.panes), 1) {testing.expect_value(t, w.panes[0].node, first)}
 	testing.expect_value(t, len(w.stacks), 1)
 
 	app.run_action(s, w, .Zoom_Pane)
-	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)
 	view_expect_coherent(t, s, w)
 	testing.expect_value(t, len(w.stacks), 0)
 	testing.expect_value(t, view_zoom_tooltip(w), "Unzoom")
@@ -309,6 +318,35 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
 	view_expect_coherent(t, s, w)
+	testing.expect_value(t, view_zoom_tooltip(w), "Unzoom")
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+}
+
+// A zoomed pane outside any place with tabs zooms its place, the pane itself, so moving focus into a place
+// with tabs shows that place with its strip; Zoom there then shows the pane alone.
+@(test)
+pane_view_zoom_from_a_lone_pane_shows_a_tab_area_focus_moves_into :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	s, w, ok := view_fixture(t, &f, "view-zoom-into-place")
+	if !ok {return}
+	tree := app.window_tree(w)
+	if !testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus)) {return}
+	place := layout.stack_root(tree, tree.focus)
+	app.run_action(s, w, .Focus_Left)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+	testing.expect_value(t, len(w.stacks), 0)
+
+	app.run_action(s, w, .Focus_Right)
+	testing.expect_value(t, layout.stack_root(tree, tree.focus), place)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+	view_expect_coherent(t, s, w)
+	if testing.expect_value(t, len(w.stacks), 1) {testing.expect_value(t, w.stacks[0].root, place)}
+
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)
+	testing.expect_value(t, len(w.stacks), 0)
+	view_expect_coherent(t, s, w)
 }

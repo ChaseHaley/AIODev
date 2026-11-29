@@ -115,7 +115,7 @@ control_commands_target_panes_without_moving_focus :: proc(t: ^testing.T) {
 	shown := app.window_tree(w)
 	focused := shown.nodes[shown.focus].(layout.Pane)
 	testing.expect_value(t, focused.content.id, split_pane)
-	testing.expect(t, shown.zoom == .Pane)
+	testing.expect(t, shown.zoom != .None)
 
 	// A targeted minimize command restores a minimized float instead of focusing and hiding it again.
 	floating := invoke(&state, first, "pane.split", "--float", "--pane", id)

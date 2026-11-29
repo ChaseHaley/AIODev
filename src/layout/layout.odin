@@ -830,7 +830,7 @@ dividers_shown :: proc(l: ^Layout, g: Geometry, shows: Pane_Zoom, out: ^[dynamic
 		case .None:
 			dividers(l, g.tiled, g.gap, out, g.stack)
 		case .Place:
-			if shown := zoomed_place(l); shown != INVALID_NODE {
+			if shown := zoomed_root(l, .Place); shown != INVALID_NODE {
 				place_dividers(l, shown, g.tiled, g.gap, g.stack, out)
 			}
 		case .Pane:

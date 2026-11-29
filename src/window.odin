@@ -762,14 +762,27 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	panes := render.draw_mark(&w.list)
 	if over {pane_ghosts_draw_alone(app, w, false)}
 	raised: Maybe(layout.Pane_Rect)
-	if result := place_strips_draw(app, w, false, 0); result != .Ok {return result}
+	tree := window_tree(w)
+	// A place zooming in or out draws with its strip above the other tiled panes, beneath the raised pane.
+	lifted := pane_motion_raised_place(w)
+	if result := place_strips_draw(app, w, false, 0, lifted); result != .Ok {return result}
+	pane_ghosts_draw_sliding(app, w, 0)
 	for pane in w.panes {
 		if pane.floating {continue}
 		if pane_motion_raised(w, pane) {raised = pane; continue}
+		if lifted != layout.INVALID_NODE && layout.stack_root(tree, pane.node) == lifted {continue}
 		if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
 	}
 	// The pane growing over the others or shrinking off them covers their pages too.
 	if pane_motion_raising(w) {web_overlay_split_over_pages(w)}
+	if lifted != layout.INVALID_NODE {
+		if result := place_strip_draw_raised(app, w, lifted); result != .Ok {return result}
+		for pane in w.panes {
+			if pane.floating || pane_motion_raised(w, pane) {continue}
+			if layout.stack_root(tree, pane.node) != lifted {continue}
+			if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
+		}
+	}
 	if pane, ok := raised.?; ok {
 		if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
 	}
@@ -782,7 +795,6 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	// panes and chrome, and another after each floating group that shows a web pane.
 	web_overlay_split(w)
 	group := layout.INVALID_NODE
-	tree := window_tree(w)
 	for pane in w.panes {
 		if !pane.floating {continue}
 		// Each float's frame and header draw with it, so a higher float covers a lower one's.
@@ -793,6 +805,7 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 			frame := floating_header_draw(app, w, root)
 			pane_motion_region_drawn(w, PANE_MOTION_FRAME | pane.group, frame, from)
 			if result := place_strips_draw(app, w, true, pane.group); result != .Ok {return result}
+			pane_ghosts_draw_sliding(app, w, pane.group)
 		}
 		if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
 	}
@@ -894,6 +907,10 @@ pane_draw_noted :: proc(
 	from := render.draw_mark(&w.list)
 	if result := pane_draw(app, w, pane, blinking); result != .Ok {return result}
 	pane_motion_present(w, pane, from)
+	// A pane sliding in as its place shows another tab stays inside the place's plate.
+	if clip, sliding := pane_motion_place_clip(w, pane_motion_key(pane.content)).?; sliding {
+		render.draw_translate(&w.list, from, {}, clip)
+	}
 	pane_motion_drawn(w, pane, from)
 	return .Ok
 }
