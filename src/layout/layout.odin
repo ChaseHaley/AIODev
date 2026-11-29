@@ -417,7 +417,7 @@ node_join :: proc(
 	if !stacked {
 		group_root := float_root(l, anchor)
 		group, in_float := node_float(l, group_root)
-		event := pane_view_change_event(l, anchor)
+		event := pane_view_join_event(l, anchor)
 		if in_float {
 			_, group.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[pane_view_of(.None, group.zoom)][event])
 			if float_root(l, fill_floating(l)) == group_root {panes_changed(l)}
@@ -607,20 +607,26 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 	if int(node) >= len(l.nodes) {return false}
 	pane, ok := l.nodes[node].(Pane)
 	if !ok {return false}
+	// Each container's view takes the close where the table says, judged before anything moves: a close
+	// inside the place a Zoom shows keeps it (pane_view_remove_event).
+	float_group := float_root(l, node)
+	centre := float_group == INVALID_NODE ? l.focus : float_shown(l, float_group)
+	event, changes := pane_view_remove_event(l, node, centre)
 	// A stack shows the tab after a shown tab whose last pane leaves it, or the one before when it was last,
-	// in the same place, so focus and every view stay with that place.
+	// in the same place, so focus stays with that place.
 	if stack_tab(l, node) == node && !pane.hidden {
 		successor := stack_successor(l, node)
 		if successor != INVALID_NODE {stack_hand_over(l, node, successor)}
 	}
-	float_group := float_root(l, node)
 	if float_group == INVALID_NODE {
 		// A floating pane takes no part in the tiled arrangement, so its close leaves any zoom in place.
-		if l.focus == node {panes_changed(l)}
+		if changes {panes_changed(l, event)}
 	} else {
-		// A view ends with the pane it shows: a zoomed group's, or a fill's.
+		// A fill showing the pane ends with it; the group's zoom goes where the table says.
 		if fill_floating(l) == node {panes_changed(l)}
-		if group, _ := node_float(l, float_group); float_shown(l, float_group) == node {group.zoom = .None}
+		if group, _ := node_float(l, float_group); changes {
+			_, group.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[pane_view_of(.None, group.zoom)][event])
+		}
 	}
 	parent := parent_of(l, node)
 	if parent == INVALID_NODE {

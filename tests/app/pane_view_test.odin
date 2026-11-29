@@ -351,10 +351,10 @@ pane_view_zoom_from_a_lone_pane_shows_a_tab_area_focus_moves_into :: proc(t: ^te
 	view_expect_coherent(t, s, w)
 }
 
-// Splitting inside a zoomed tab area keeps the zoom, which shows both panes of the tab under its strip;
-// splitting a pane zoomed alone shows the split view.
+// Splitting inside a zoomed tab area keeps the zoom, which shows both panes of the tab under its strip, and
+// closing one of them keeps it too; splitting a pane zoomed alone shows the split view.
 @(test)
-pane_view_split_inside_a_zoomed_tab_area_keeps_the_zoom :: proc(t: ^testing.T) {
+pane_view_split_and_close_inside_a_zoomed_tab_area_keep_the_zoom :: proc(t: ^testing.T) {
 	f: Palette_Fixture
 	defer palette_fixture_destroy(t, &f)
 	s, w, ok := view_fixture(t, &f, "view-zoom-place-split")
@@ -371,6 +371,12 @@ pane_view_split_inside_a_zoomed_tab_area_keeps_the_zoom :: proc(t: ^testing.T) {
 	view_expect_coherent(t, s, w)
 	testing.expect_value(t, len(w.panes), 2)
 	testing.expect_value(t, len(w.stacks), 1)
+
+	app.pane_close(s, w)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+	testing.expect_value(t, layout.stack_root(tree, tree.focus), place)
+	view_expect_coherent(t, s, w)
+	testing.expect_value(t, len(w.panes), 1)
 
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)

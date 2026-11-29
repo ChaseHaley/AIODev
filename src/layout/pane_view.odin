@@ -49,9 +49,10 @@ Pane_View_Event :: enum u8 {
 	Toggle_Screen,
 	// The tab gained a pane, or lost its focused one: its panes must be seen, so every view ends.
 	Panes_Changed,
-	// The tab gained a pane inside the place with tabs holding its focused pane, as a split there does
-	// (pane_view_change_event): a view of that place still shows it, and every other view ends.
-	Place_Gained_Pane,
+	// The tab gained or lost a pane inside the place with tabs holding its focused pane, which a view of
+	// that place still shows whole, as a split or a close there does (pane_view_join_event,
+	// pane_view_remove_event); every other view ends.
+	Place_Panes_Changed,
 }
 
 // The only definition of how views change. The enumerated arrays make it a compile error to leave a
@@ -66,7 +67,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill,
 		.Toggle_Screen = .Screen,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Zoom = {
 		.Toggle_Zoom = .Zoom_Pane,
@@ -75,7 +76,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom,
 		.Toggle_Screen = .Screen_Over_Zoom,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Zoom,
+		.Place_Panes_Changed = .Zoom,
 	},
 	.Zoom_Pane = {
 		.Toggle_Zoom = .Split,
@@ -84,7 +85,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom_Pane,
 		.Toggle_Screen = .Screen_Over_Zoom_Pane,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Fill = {
 		.Toggle_Zoom = .Zoom,
@@ -93,7 +94,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Fill_Over_Zoom = {
 		.Toggle_Zoom = .Zoom,
@@ -102,7 +103,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen_Over_Zoom,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Fill_Over_Zoom_Pane = {
 		.Toggle_Zoom = .Zoom_Pane,
@@ -111,7 +112,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen_Over_Zoom_Pane,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Screen = {
 		.Toggle_Zoom = .Zoom,
@@ -120,7 +121,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Screen_Over_Zoom = {
 		.Toggle_Zoom = .Zoom,
@@ -129,7 +130,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 	.Screen_Over_Zoom_Pane = {
 		.Toggle_Zoom = .Zoom_Pane,
@@ -138,7 +139,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom_Pane,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
-		.Place_Gained_Pane = .Split,
+		.Place_Panes_Changed = .Split,
 	},
 }
 
@@ -186,7 +187,7 @@ pane_view_shows :: proc(view: Pane_View) -> Pane_Zoom {
 	return fill == .None ? zoom : .Pane
 }
 
-// Records `event`, a change to the tab's panes (Panes_Changed or Place_Gained_Pane), which takes the
+// Records `event`, a change to the tab's panes (Panes_Changed or Place_Panes_Changed), which takes the
 // tiling's zoom where the table says now; a fill showing a floating pane ends. The window showing the tab
 // learns of it at its next layout, whichever change or mutation path caused it, and takes the fill where
 // the table says.
@@ -198,17 +199,39 @@ panes_changed :: proc(l: ^Layout, event := Pane_View_Event.Panes_Changed) {
 	l.panes_changed, l.panes_event = true, event
 }
 
-// The change a pane joining beside `anchor` makes: Place_Gained_Pane when it joins the place with tabs
+// The change a pane joining beside `anchor` makes: Place_Panes_Changed when it joins the place with tabs
 // holding the pane its container's view centres on (the focused tiled pane, or the pane a float shows),
 // which a view of that place still shows; Panes_Changed otherwise.
 @(private, require_results)
-pane_view_change_event :: proc(l: ^Layout, anchor: Node_Id) -> Pane_View_Event {
+pane_view_join_event :: proc(l: ^Layout, anchor: Node_Id) -> Pane_View_Event {
 	if stack_count(l, anchor) < 2 {return .Panes_Changed}
 	place := stack_root(l, anchor)
 	if root := float_root(l, anchor); root != INVALID_NODE {
-		return stack_root(l, float_shown(l, root)) == place ? .Place_Gained_Pane : .Panes_Changed
+		return stack_root(l, float_shown(l, root)) == place ? .Place_Panes_Changed : .Panes_Changed
 	}
-	return zoomed_root(l, .Place) == place ? .Place_Gained_Pane : .Panes_Changed
+	return zoomed_root(l, .Place) == place ? .Place_Panes_Changed : .Panes_Changed
+}
+
+// The change removing pane `node` makes to the view of its container, which centres on pane `centre` (the
+// focused pane, or the pane a float's view shows), and whether it makes one; called before the removal.
+// Removing `centre` does: Place_Panes_Changed while its tab keeps other panes, so its place keeps its tabs,
+// and Panes_Changed for a pane outside a place with tabs. Removing a whole tab shows the next one, which
+// leaves the place's views as they are, unless the place is left with one tab of several panes: a view of
+// the place would then show only the focused one, so every view ends.
+@(private, require_results)
+pane_view_remove_event :: proc(
+	l: ^Layout,
+	node, centre: Node_Id,
+) -> (
+	event: Pane_View_Event,
+	changes: bool,
+) {
+	count := stack_count(l, node)
+	if count < 2 {return .Panes_Changed, node == centre}
+	if stack_tab(l, node) != node {return .Place_Panes_Changed, node == centre}
+	if count > 2 || stack_root(l, node) != stack_root(l, centre) {return .Panes_Changed, false}
+	_, alone := l.nodes[stack_successor(l, node)].(Pane)
+	return .Panes_Changed, !alone
 }
 
 // The node the tiling shows when a view shows `shows` of it: its root, the place holding the focused tiled
