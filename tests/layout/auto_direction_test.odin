@@ -18,7 +18,7 @@ geometry_at :: proc(scale: f32) -> layout.Geometry {
 @(private = "file")
 expect_rects_match :: proc(t: ^testing.T, l: ^layout.Layout, g: layout.Geometry) {
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.place_shown(l, g, false, &rects)
+	layout.place_shown(l, g, .None, &rects)
 	for pane in rects {
 		rect, found := layout.pane_rect(l, g, pane.node)
 		testing.expectf(t, found, "pane %v was not found", pane.node)

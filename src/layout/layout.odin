@@ -153,10 +153,10 @@ Layout :: struct {
 	nodes:            [dynamic]Node,
 	root, focus:      Node_Id,
 	next_pane_order:  u64,
-	// The tab's view, kept while other tabs show; see Pane_View. The tiling's zoom is `zoomed`; a floating
-	// group's is its Float.zoomed.
+	// The tab's view, kept while other tabs show; see Pane_View. The tiling's zoom is `zoom`; a floating
+	// group's is its Float.zoom.
 	fill:             Pane_Fill,
-	zoomed:           bool,
+	zoom:             Pane_Zoom,
 	// The floating group (its Float.id) the fill was chosen in, whose focused pane it shows alone; zero
 	// when it shows the tiled pane. See fill_floating.
 	fill_float:       u64,
@@ -415,7 +415,7 @@ node_join :: proc(
 	if !stacked {
 		group_root := float_root(l, anchor)
 		group, in_float := node_float(l, group_root)
-		if in_float {group.zoomed = false}
+		if in_float {group.zoom = .None}
 		if !in_float || float_root(l, fill_floating(l)) == group_root {panes_changed(l)}
 	}
 	frame: Float
@@ -613,7 +613,7 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 	} else {
 		// A view ends with the pane it shows: a zoomed group's, or a fill's.
 		if fill_floating(l) == node {panes_changed(l)}
-		if group, _ := node_float(l, float_group); float_shown(l, float_group) == node {group.zoomed = false}
+		if group, _ := node_float(l, float_group); float_shown(l, float_group) == node {group.zoom = .None}
 	}
 	parent := parent_of(l, node)
 	if parent == INVALID_NODE {
@@ -792,14 +792,15 @@ Stack_Rect :: struct {
 	group:        u64,
 }
 
-// Places the panes a window shows: every tiled pane, or only the focused one when `solo`, then the floating
-// groups above them, and writes where the stacks they show draw to `stacks` when given. The window's view
-// decides what shows alone, not the tab's zoom. A fill showing a floating pane places it alone in `tiled`,
-// outside its float, as the tiled pane it stands in for. A pane shown alone shows no tab strip.
+// Places the panes a window shows: every tiled pane, only the focused one's place or only the focused one,
+// as `shows` says, then the floating groups above them, and writes where the stacks they show draw to
+// `stacks` when given. The window's view decides what shows, not the tab's zoom. A fill showing a floating
+// pane places it alone in `tiled`, outside its float, as the tiled pane it stands in for. A pane shown
+// alone shows no tab strip.
 place_shown :: proc(
 	l: ^Layout,
 	g: Geometry,
-	solo: bool,
+	shows: Pane_Zoom,
 	out: ^[dynamic]Pane_Rect,
 	stacks: ^[dynamic]Stack_Rect = nil,
 ) {
@@ -810,14 +811,31 @@ place_shown :: proc(
 		append(out, Pane_Rect{filled, pane.content, g.tiled, pane.order, false, 0})
 		return
 	}
-	if solo {compute_focused(l, g.tiled, out)} else {compute(l, g.tiled, g.gap, out, g.stack, stacks)}
+	switch shows {
+	case .None:
+		compute(l, g.tiled, g.gap, out, g.stack, stacks)
+	case .Place:
+		compute_place(l, g.tiled, g.gap, out, g.stack, stacks)
+	case .Pane:
+		compute_focused(l, g.tiled, out)
+	}
 	floats_place(l, g.floating, g.gap, g.header, out, g.stack, stacks)
 }
 
-// The dividers a window shows: those between tiled panes unless one shows alone, then those inside
-// floating groups.
-dividers_shown :: proc(l: ^Layout, g: Geometry, solo: bool, out: ^[dynamic]Divider) {
-	if solo || fill_floating(l) != INVALID_NODE {clear(out)} else {dividers(l, g.tiled, g.gap, out, g.stack)}
+// The dividers a window shows: those between the tiled panes it shows, then those inside floating groups.
+dividers_shown :: proc(l: ^Layout, g: Geometry, shows: Pane_Zoom, out: ^[dynamic]Divider) {
+	clear(out)
+	if fill_floating(l) == INVALID_NODE {
+		switch shows {
+		case .None:
+			dividers(l, g.tiled, g.gap, out, g.stack)
+		case .Place:
+			if shown := zoomed_place(l); shown != INVALID_NODE {
+				place_dividers(l, shown, g.tiled, g.gap, g.stack, out)
+			}
+		case .Pane:
+		}
+	}
 	floats_dividers(l, g.floating, g.gap, g.header, out, g.stack)
 }
 

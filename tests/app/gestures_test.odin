@@ -52,7 +52,7 @@ gestures_header_multiple_buttons_release_outside_over_caption :: proc(t: ^testin
 	testing.expect(t, gesture_captured(w) == {})
 	testing.expect(t, !ui.armed_down(w.caption_armed))
 	testing.expect_value(t, len(w.panes), 2)
-	testing.expect(t, app.window_find(s, w.id) == w && !app.window_tree(w).zoomed)
+	testing.expect(t, app.window_find(s, w.id) == w && app.window_tree(w).zoom == .None)
 }
 
 @(test)
@@ -400,11 +400,11 @@ gestures_settings_header_zoom_and_close_drive_the_settings_pane :: proc(t: ^test
 	h, found := gesture_settings_header(w)
 	if !testing.expect(t, found) {return}
 	gesture_click_header(s, w, .Zoom, h)
-	if !testing.expect(t, app.window_tree(w).zoomed) {return}
+	if !testing.expect(t, app.window_tree(w).zoom == .Pane) {return}
 	h, found = gesture_settings_header(w)
 	if !testing.expect(t, found) {return}
 	gesture_click_header(s, w, .Zoom, h)
-	testing.expect(t, !app.window_tree(w).zoomed)
+	testing.expect(t, app.window_tree(w).zoom == .None)
 	sessions, tabs := len(s.sessions), len(w.workspace.tabs)
 	h, found = gesture_settings_header(w)
 	if !testing.expect(t, found) {return}

@@ -389,7 +389,7 @@ control_pane_layout_change :: proc(
 		pixels := f32(invocation.cells) * (axis == .Horizontal ? w.metrics.cell_width : w.metrics.cell_height)
 		if before {pixels = -pixels}
 		dividers := make([dynamic]layout.Divider, context.temp_allocator)
-		layout.dividers_shown(tree, window_geometry(app, w, .None), false, &dividers)
+		layout.dividers_shown(tree, window_geometry(app, w, .None), .None, &dividers)
 		if !layout.resize_pixels(tree, node, axis, pixels, dividers[:]) {
 			return outcome_failure(.Failed, "the pane has no border in that direction")
 		}

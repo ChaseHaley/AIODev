@@ -170,11 +170,21 @@ pane_header_layout :: proc(w: ^Window, pane: layout.Pane_Rect) -> Pane_Header_La
 	return views.header_layout(area, w.scale, shown, ends, PANE_HEADER_DROP_ORDER[:], widget, aside)
 }
 
-// The view of the pane's container, which its Zoom and Fill window buttons show.
+// The view of the pane's container, which its Fill window button shows.
 @(private = "file")
 pane_header_view :: proc(w: ^Window, pane: layout.Pane_Rect) -> layout.Pane_View {
 	tree := window_tree(w)
 	return tree == nil ? .Split : layout.pane_view_at(tree, pane.node)
+}
+
+// The view the pane's Zoom button leads to, and the view it leaves: the press focuses the pane, and Zoom
+// acts on its container.
+@(private = "file")
+pane_header_zoom :: proc(w: ^Window, pane: layout.Pane_Rect) -> (to, from: layout.Pane_View) {
+	tree := window_tree(w)
+	if tree == nil {return .Split, .Split}
+	to, _ = layout.pane_view_next(tree, pane.node, .Toggle_Zoom)
+	return to, layout.pane_view_at(tree, pane.node)
 }
 
 // The icon a header button shows, which can follow the view of the pane's container.
@@ -196,7 +206,8 @@ pane_header_icon :: proc(w: ^Window, pane: layout.Pane_Rect, button: Pane_Header
 	case .Add_Tab:
 		return .Add
 	case .Zoom:
-		return pane_header_view(w, pane) == .Zoom ? .Collapse : .Expand
+		to, _ := pane_header_zoom(w, pane)
+		return to == .Split ? .Collapse : .Expand
 	case .Fill_Window:
 		fill, _ := layout.pane_view_parts(pane_header_view(w, pane))
 		return fill == .Content ? .Restore : .Zoom
@@ -262,7 +273,16 @@ pane_header_tooltip :: proc(w: ^Window, pane: layout.Pane_Rect, target: Pane_Hea
 	case .Add_Tab:
 		return "Add tab"
 	case .Zoom:
-		return pane_header_view(w, pane) == .Zoom ? "Unzoom" : "Zoom"
+		to, from := pane_header_zoom(w, pane)
+		#partial switch to {
+		case .Split:
+			return "Unzoom"
+		case .Zoom_Place:
+			return "Zoom tab area"
+		case .Zoom:
+			if from == .Zoom_Place {return "Zoom pane"}
+		}
+		return "Zoom"
 	case .Fill_Window:
 		fill, _ := layout.pane_view_parts(pane_header_view(w, pane))
 		return fill == .Content ? "Exit fill window" : "Fill window"

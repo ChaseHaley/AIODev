@@ -294,7 +294,7 @@ pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Repor
 			}
 			if placing {
 				if placed != pane.tab {
-					layout.place_shown(&workspace.tabs[pane.tab].tree, g, false, &rects)
+					layout.place_shown(&workspace.tabs[pane.tab].tree, g, .None, &rects)
 					placed = pane.tab
 				}
 				report.rect = pane_report_rect(rects[:], pane.node, g.tiled, w.scale)

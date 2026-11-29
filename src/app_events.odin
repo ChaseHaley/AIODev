@@ -211,7 +211,7 @@ app_events_tree_digest :: proc(digest: u64, tree: ^layout.Layout) -> u64 {
 	d := app_events_mix(digest, u64(tree.root))
 	d = app_events_mix(d, u64(tree.fill))
 	d = app_events_mix(d, tree.fill_float)
-	d = app_events_mix(d, app_events_flags(tree.zoomed, false))
+	d = app_events_mix(d, u64(tree.zoom))
 	for node in tree.nodes {
 		switch n in node {
 		case layout.Vacant:
@@ -242,7 +242,7 @@ app_events_float_digest :: proc(digest: u64, float: layout.Float) -> u64 {
 	d = app_events_mix(d, u64(transmute(u32)b.width) << 32 | u64(transmute(u32)b.height))
 	d = app_events_mix(d, float.stack)
 	d = app_events_mix(d, float.id)
-	return app_events_mix(d, app_events_flags(float.minimized, float.zoomed))
+	return app_events_mix(d, app_events_flags(float.minimized, false) | u64(float.zoom) << 1)
 }
 
 @(private, require_results)

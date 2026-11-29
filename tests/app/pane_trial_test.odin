@@ -19,7 +19,7 @@ trial_clone :: proc(tree: ^layout.Layout) -> layout.Layout {
 trial_unchanged :: proc(t: ^testing.T, tree, snapshot: ^layout.Layout) {
 	testing.expect_value(t, tree.root, snapshot.root)
 	testing.expect_value(t, tree.focus, snapshot.focus)
-	testing.expect_value(t, tree.zoomed, snapshot.zoomed)
+	testing.expect_value(t, tree.zoom, snapshot.zoom)
 	testing.expect_value(t, tree.next_pane_order, snapshot.next_pane_order)
 	if testing.expect_value(t, len(tree.nodes), len(snapshot.nodes)) {
 		for node, i in tree.nodes {testing.expect_value(t, node, snapshot.nodes[i])}
@@ -41,7 +41,7 @@ trial_committed_rect :: proc(t: ^testing.T, state: ^app.App, w: ^app.Window,
 pane_trial_split_is_detached_and_matches_committed_geometry :: proc(t: ^testing.T) {
 	for scale in ([?]f32{1, 1.5, 1.75}) {
 		for gap in ([?]int{0, 5, 24}) {
-			for zoomed in ([?]bool{false, true}) {
+			for zoom in ([?]layout.Pane_Zoom{.None, .Pane}) {
 				for direction in layout.Direction {
 					for ratio in ([?]f32{0.05, 0.3, 0.5, 0.95}) {
 						tab: app.Tab
@@ -49,7 +49,7 @@ pane_trial_split_is_detached_and_matches_committed_geometry :: proc(t: ^testing.
 						if !testing.expect_value(t, layout.init(tree, {.Terminal, 1}), nil) {return}
 						defer layout.destroy(tree)
 						right, _ := layout.split_direction(tree, 0, .Right, 0.6, {.Terminal, 2})
-						tree.focus, tree.zoomed = right, zoomed
+						tree.focus, tree.zoom = right, zoom
 						snapshot := trial_clone(tree)
 						defer layout.destroy(&snapshot)
 						workspace: app.Workspace
@@ -100,7 +100,7 @@ pane_trial_move_dock_and_transfer_preserve_inputs_and_match_commit :: proc(t: ^t
 	for mode in 0 ..< 4 {
 		for direction in layout.Direction {
 			for scale in ([?]f32{1, 1.5, 1.75}) {
-				for zoomed in ([?]bool{false, true}) {
+				for zoom in ([?]layout.Pane_Zoom{.None, .Pane}) {
 					source_tab, destination_tab: app.Tab
 					source, destination := &source_tab.tree, &destination_tab.tree
 					testing.expect_value(t, layout.init(source, {.Terminal, 1}), nil)
@@ -110,8 +110,8 @@ pane_trial_move_dock_and_transfer_preserve_inputs_and_match_commit :: proc(t: ^t
 					testing.expect_value(t, layout.init(destination, {.Terminal, 4}), nil)
 					defer layout.destroy(destination)
 					_, _ = layout.split_direction(destination, 0, .Down, 0.7, {.Terminal, 5})
-					source.focus, source.zoomed = right, zoomed
-					destination.zoomed = zoomed
+					source.focus, source.zoom = right, zoom
+					destination.zoom = zoom
 					before_source, before_destination := trial_clone(source), trial_clone(destination)
 					defer layout.destroy(&before_source)
 					defer layout.destroy(&before_destination)
@@ -163,7 +163,7 @@ pane_trial_minimum_keeps_unchanged_exemption_and_process_header_dpi_policy :: pr
 		testing.expect_value(t, layout.init(tree, {.Terminal, 1}), nil)
 		defer layout.destroy(tree)
 		right, _ := layout.split_direction(tree, 0, .Right, 0.9, {.Terminal, 2})
-		tree.focus, tree.zoomed = right, true
+		tree.focus, tree.zoom = right, .Pane
 		workspace: app.Workspace
 		append(&workspace.tabs, &tab)
 		defer delete(workspace.tabs)
@@ -263,7 +263,7 @@ pane_trial_allocation_failures_leave_inputs_and_return_no_geometry :: proc(t: ^t
 	_, _ = layout.split_direction(source, 0, .Right, 0.5, {.Terminal, 2})
 	testing.expect_value(t, layout.init(destination, {.Terminal, 3}), nil)
 	defer layout.destroy(destination)
-	source.zoomed, destination.zoomed = true, true
+	source.zoom, destination.zoom = .Pane, .Pane
 	before_source, before_destination := trial_clone(source), trial_clone(destination)
 	defer layout.destroy(&before_source)
 	defer layout.destroy(&before_destination)

@@ -11,12 +11,12 @@ separating_a_pane_preserves_the_remaining_tree_and_content :: proc(t: ^testing.T
 	defer layout.destroy(&source)
 	right, _ := layout.split_direction(&source, 0, .Right, 0.5, terminal(2))
 	bottom, _ := layout.split_direction(&source, right, .Down, 0.5, terminal(3))
-	source.focus, source.zoomed = bottom, true
+	source.focus, source.zoom = bottom, .Pane
 	failed, separated := layout.separate_pane(&source, bottom, runtime.nil_allocator())
 	testing.expect(t, !separated)
 	defer layout.destroy(&failed)
 	testing.expect_value(t, source.focus, bottom)
-	testing.expect(t, source.zoomed)
+	testing.expect(t, source.zoom == .Pane)
 	for invalid in ([?]layout.Node_Id{layout.INVALID_NODE, source.root}) {
 		_, ok := layout.separate_pane(&source, invalid)
 		testing.expect(t, !ok)
@@ -25,7 +25,7 @@ separating_a_pane_preserves_the_remaining_tree_and_content :: proc(t: ^testing.T
 	testing.expect(t, ok)
 	defer layout.destroy(&destination)
 	testing.expect_value(t, destination.nodes[destination.root].(layout.Pane).content, terminal(3))
-	testing.expect(t, !source.zoomed)
+	testing.expect(t, source.zoom == .None)
 	testing.expect_value(t, source.nodes[source.focus].(layout.Pane).content, terminal(2))
 	count := 0
 	for n in source.nodes {

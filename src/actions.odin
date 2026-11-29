@@ -1975,7 +1975,7 @@ pane_action_rects :: proc(app: ^App, w: ^Window) -> []layout.Pane_Rect {
 
 @(private)
 pane_tiled_action_rects :: proc(app: ^App, w: ^Window) -> []layout.Pane_Rect {
-	if !pane_view_solo(w) {return window_tiled_rects(w)}
+	if pane_view_shows(w) == .None {return window_tiled_rects(w)}
 	tree := window_tree(w)
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
 	g := window_geometry(app, w, w.pane_fill)

@@ -40,12 +40,12 @@ zoom_preserves_tree_and_navigation_geometry :: proc(t: ^testing.T) {
 	bars := make([dynamic]layout.Divider)
 	defer delete(bars)
 	g := layout.Geometry{tiled = {0, 30, 401, 200}, gap = 1}
-	l.zoomed = true
-	layout.place_shown(&l, g, true, &rects)
+	l.zoom = .Pane
+	layout.place_shown(&l, g, .Pane, &rects)
 	testing.expect_value(t, len(rects), 1)
 	testing.expect_value(t, rects[0].node, right)
 	testing.expect_value(t, rects[0].rect, layout.Rect{0, 30, 401, 200})
-	layout.dividers_shown(&l, g, true, &bars)
+	layout.dividers_shown(&l, g, .Pane, &bars)
 	testing.expect_value(t, len(bars), 0)
 	layout.compute(&l, g.tiled, g.gap, &rects)
 	testing.expect_value(t, len(rects), 2)
@@ -54,26 +54,26 @@ zoom_preserves_tree_and_navigation_geometry :: proc(t: ^testing.T) {
 	layout.dividers(&l, g.tiled, g.gap, &bars)
 	testing.expect_value(t, len(bars), 1)
 	testing.expect_value(t, layout.focus_direction(rects[:], right, .Left), layout.Node_Id(0))
-	layout.place_shown(&l, g, false, &rects)
+	layout.place_shown(&l, g, .None, &rects)
 	testing.expect_value(t, len(rects), 2)
-	layout.dividers_shown(&l, g, false, &bars)
+	layout.dividers_shown(&l, g, .None, &bars)
 	testing.expect_value(t, len(bars), 1)
-	l.zoomed = false
+	l.zoom = .None
 	layout.compute(&l, {0, 30, 401, 200}, 1, &rects)
 	testing.expect_value(t, rects[0].rect.width, f32(280))
-	layout.place_shown(&l, g, true, &rects)
+	layout.place_shown(&l, g, .Pane, &rects)
 	testing.expect_value(t, len(rects), 1)
 	testing.expect_value(t, rects[0].node, right)
 	testing.expect_value(t, rects[0].rect, g.tiled)
-	layout.dividers_shown(&l, g, true, &bars)
+	layout.dividers_shown(&l, g, .Pane, &bars)
 	testing.expect_value(t, len(bars), 0)
-	l.zoomed = true
+	l.zoom = .Pane
 	testing.expect(t, layout.remove(&l, right))
-	testing.expect(t, !l.zoomed)
-	l.zoomed = true
+	testing.expect(t, l.zoom == .None)
+	l.zoom = .Pane
 	_, split_error := layout.split_direction(&l, l.focus, .Up, 0.5, terminal(3))
 	testing.expect_value(t, split_error, nil)
-	testing.expect(t, !l.zoomed)
+	testing.expect(t, l.zoom == .None)
 }
 
 @(test)
@@ -83,14 +83,14 @@ swap_moves_content_while_focus_follows :: proc(t: ^testing.T) {
 	defer layout.destroy(&l)
 	right, err := layout.split(&l, l.focus, .Horizontal, 0.7, terminal(2))
 	testing.expect_value(t, err, nil)
-	l.zoomed = true
+	l.zoom = .Pane
 	testing.expect(t, layout.swap(&l, 0, right))
 	testing.expect_value(t, l.focus, right)
 	testing.expect_value(t, l.nodes[right].(layout.Pane).content.id, u32(1))
 	testing.expect_value(t, l.nodes[0].(layout.Pane).content.id, u32(2))
 	testing.expect_value(t, l.nodes[0].(layout.Pane).order, u64(1))
 	testing.expect_value(t, l.nodes[l.root].(layout.Split).ratio, f32(0.7))
-	testing.expect(t, l.zoomed)
+	testing.expect(t, l.zoom == .Pane)
 	testing.expect(t, !layout.swap(&l, 0, 0))
 	testing.expect(t, !layout.swap(&l, 0, l.root))
 	testing.expect(t, !layout.swap(&l, layout.INVALID_NODE, right))
@@ -126,9 +126,9 @@ split_direction_clamps_ratios_and_background_removal_keeps_zoom :: proc(t: ^test
 	right, err := layout.split_direction(&l, l.focus, .Right, 2, terminal(2))
 	testing.expect_value(t, err, nil)
 	testing.expect(t, abs(l.nodes[l.root].(layout.Split).ratio-0.05) < 0.00001)
-	l.zoomed = true
+	l.zoom = .Pane
 	testing.expect(t, layout.remove(&l, right))
-	testing.expect(t, l.zoomed)
+	testing.expect(t, l.zoom == .Pane)
 	_, next_error := layout.split_direction(&l, l.focus, .Left, -2, terminal(3))
 	testing.expect_value(t, next_error, nil)
 	testing.expect_value(t, l.nodes[l.root].(layout.Split).ratio, f32(0.05))

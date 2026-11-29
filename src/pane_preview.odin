@@ -96,19 +96,19 @@ pane_header_card :: proc(
 	return {}
 }
 
-// The window as it shows `trial`, with `fill` and `solo` as its view, and `node` as the button's pane.
+// The window as it shows `trial`, with `fill` and `shows` as its view, and `node` as the button's pane.
 @(private = "file")
 pane_preview_of :: proc(
 	app: ^App,
 	w: ^Window,
 	trial: ^layout.Layout,
 	fill: layout.Pane_Fill,
-	solo: bool,
+	shows: layout.Pane_Zoom,
 	node: layout.Node_Id,
 ) -> views.Pane_Preview {
 	g := window_geometry(app, w, fill)
 	rects := make([dynamic]layout.Pane_Rect, 0, len(trial.nodes), context.temp_allocator)
-	layout.place_shown(trial, g, solo, &rects)
+	layout.place_shown(trial, g, shows, &rects)
 	return pane_preview_rects(w, g.tiled, window_title_height_in(w, fill), rects[:], node)
 }
 
@@ -164,8 +164,8 @@ pane_trial_split_minimum :: proc(
 	g := window_geometry(app, w, .None)
 	after := make([dynamic]layout.Pane_Rect, 0, len(trial.nodes), context.temp_allocator)
 	before := make([dynamic]layout.Pane_Rect, 0, len(tree.nodes), context.temp_allocator)
-	layout.place_shown(&trial, g, false, &after)
-	layout.place_shown(tree, g, false, &before)
+	layout.place_shown(&trial, g, .None, &after)
+	layout.place_shown(tree, g, .None, &before)
 	if !pane_minimum_allows(app, w, after[:], before[:], false) {return {trial, added}, .Minimum}
 	return {trial, added}, .None
 }
@@ -180,12 +180,12 @@ pane_preview_split :: proc(
 ) -> Tooltip_Card {
 	split, _ := pane_trial_split_minimum(app, w, node, direction)
 	if split.added == layout.INVALID_NODE {return {description = description}}
-	fill, solo := layout.Pane_Fill.None, false
+	fill, shows := layout.Pane_Fill.None, layout.Pane_Zoom.None
 	if !split.trial.panes_changed {
 		fill = split.trial.fill
-		solo = layout.pane_view_of(fill, split.trial.zoomed) != .Split
+		shows = layout.pane_view_shows(layout.pane_view_of(fill, split.trial.zoom))
 	}
-	preview := pane_preview_of(app, w, &split.trial, fill, solo, split.added)
+	preview := pane_preview_of(app, w, &split.trial, fill, shows, split.added)
 	return {description = description, preview = preview}
 }
 
@@ -210,19 +210,24 @@ pane_preview_view :: proc(
 	case .Split:
 		description = "Show the tab's other panes again."
 		if floating {
-			description = from == .Zoom ? "Show the float's other panes again." : "Return this pane to its float."
+			_, zoom := layout.pane_view_parts(from)
+			description = zoom != .None ? "Show the float's other panes again." : "Return this pane to its float."
 		}
+	case .Zoom_Place:
+		description = "This pane's tab area fills the tab, its tabs still there to switch. The tab bar and " +
+			"panels stay."
+		if floating {description = "This pane's tab area fills its float, its tabs still there to switch."}
 	case .Zoom:
 		description = "This pane fills the tab. The tab bar and panels stay."
 		if floating {description = "This pane fills its float."}
-	case .Fill, .Fill_Over_Zoom:
+	case .Fill, .Fill_Over_Zoom_Place, .Fill_Over_Zoom:
 		description = "This pane covers the window. The tabs and panels slide away."
-	case .Screen, .Screen_Over_Zoom:
+	case .Screen, .Screen_Over_Zoom_Place, .Screen_Over_Zoom:
 		description = "This pane covers the screen."
 	}
 	layout.pane_view_set(&trial, node, to)
-	solo := layout.pane_view_of(trial.fill, trial.zoomed) != .Split
-	preview := pane_preview_of(app, w, &trial, fill, solo, node)
+	shows := layout.pane_view_shows(layout.pane_view_of(trial.fill, trial.zoom))
+	preview := pane_preview_of(app, w, &trial, fill, shows, node)
 	return {description = description, preview = preview}
 }
 
@@ -261,7 +266,7 @@ pane_preview_float :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> Toolt
 	description := "Lift this pane above the tab, in this window, to move and size freely."
 	trial, floated, _, ok := pane_trial_float_layout(app, w, node)
 	if !ok {return {description = description}}
-	return {description = description, preview = pane_preview_of(app, w, &trial, .None, false, floated)}
+	return {description = description, preview = pane_preview_of(app, w, &trial, .None, .None, floated)}
 }
 
 // Links `pane` on a copy of the window's tree, as Linked window would. A linked window's own button
@@ -299,7 +304,7 @@ pane_preview_linked :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> To
 	description := "Move this pane to a window of its own. It stays part of this tab."
 	trial, _, linked := pane_trial_link_layout(app, w, pane)
 	if !linked {return {description = description}}
-	preview := pane_preview_of(app, w, &trial, .None, false, layout.INVALID_NODE)
+	preview := pane_preview_of(app, w, &trial, .None, .None, layout.INVALID_NODE)
 	preview.away = {pane.rect.width, pane.rect.height}
 	return {description = description, preview = preview}
 }

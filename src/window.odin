@@ -496,7 +496,7 @@ window_relayout :: proc(app: ^App, w: ^Window) {
 	pane_header_relayout_reset(w)
 	shown := pane_motion_shown(w)
 	g := window_geometry(app, w, w.pane_fill)
-	layout.place_shown(window_tree(w), g, pane_view_solo(w), &w.panes, &w.stacks)
+	layout.place_shown(window_tree(w), g, pane_view_shows(w), &w.panes, &w.stacks)
 	// After the capsules are placed, which a float shrinking into one heads for.
 	window_panes_placed(app, w, 0)
 	pane_motion_placed(app, w, shown)

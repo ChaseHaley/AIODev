@@ -43,7 +43,7 @@ window_dividers :: proc(app: ^App, w: ^Window) {
 	tree := window_tree(w)
 	if tree == nil {return}
 	g := window_geometry(app, w, w.pane_fill)
-	layout.dividers_shown(tree, g, pane_view_solo(w), &w.dividers)
+	layout.dividers_shown(tree, g, pane_view_shows(w), &w.dividers)
 	pane_bars_refresh(app, w)
 	w.dock_edges = {}
 	for edge in Dock_Edge {

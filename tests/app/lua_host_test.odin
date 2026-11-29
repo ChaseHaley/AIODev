@@ -350,7 +350,7 @@ lua_host_keys_run_functions_commands_and_modes_without_processes :: proc(t: ^tes
 	testing.expect_value(t, len(w.bindings.modes), 1)
 	lua_host_press(&state, w, .Arrow_Left)
 	lua_host_release(&state, w, .Arrow_Left)
-	testing.expect(t, tree.zoomed, "the mode's key runs its command")
+	testing.expect(t, tree.zoom == .Pane, "the mode's key runs its command")
 	lua_host_press(&state, w, .Escape)
 	lua_host_release(&state, w, .Escape)
 	testing.expect_value(t, len(w.bindings.modes), 0)

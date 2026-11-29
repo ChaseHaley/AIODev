@@ -178,9 +178,9 @@ linking_ends_a_view_that_hides_panes :: proc(t: ^testing.T) {
 	l: layout.Layout
 	defer layout.destroy(&l)
 	_, _, c := three_panes(t, &l)
-	l.zoomed, l.panes_changed = true, false
+	l.zoom, l.panes_changed = .Pane, false
 	testing.expect(t, layout.set_linked(&l, c, true))
-	testing.expect(t, !l.zoomed && l.panes_changed)
+	testing.expect(t, l.zoom == .None && l.panes_changed)
 }
 
 @(test)

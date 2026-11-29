@@ -18,9 +18,8 @@ Float :: struct {
 	minimized: bool,
 	// Names the group while it floats, through every split and close inside it; nonzero.
 	id:        u64,
-	// The group shows one of its panes alone, filling its frame; see float_shown. Not saved, like a tab's
-	// view.
-	zoomed:    bool,
+	// How much of the group shows, filling its frame; see float_zoomed_root. Not saved, like a tab's view.
+	zoom:      Pane_Zoom,
 	// The pane of the group focus last held, which a zoomed group shows while focus is elsewhere.
 	focus:     Node_Id,
 }
@@ -290,10 +289,26 @@ focus_set :: proc(l: ^Layout, node: Node_Id) -> (floats_changed: bool) {
 	return
 }
 
-// Whether the floating group holding `node` is zoomed.
+// Whether the floating group holding `node` is zoomed, to a place or a pane.
 float_zoomed :: proc(l: ^Layout, node: Node_Id) -> bool {
 	floating, ok := float_of(l, node)
-	return ok && floating.zoomed
+	return ok && floating.zoom != .None
+}
+
+// The node the floating group at `root` shows under its zoom: the whole group, the place holding the pane
+// float_shown names, or that pane alone.
+@(private)
+float_zoomed_root :: proc(l: ^Layout, root: Node_Id) -> Node_Id {
+	floating, _ := node_float(l, root)
+	switch floating.zoom {
+	case .None:
+		return root
+	case .Place:
+		return stack_root(l, float_shown(l, root))
+	case .Pane:
+		return float_shown(l, root)
+	}
+	return root
 }
 
 // The pane a zoomed floating group shows: the focused pane while focus is in the group, otherwise the
@@ -372,9 +387,9 @@ float_content_rect :: proc(frame: Rect, header: f32) -> Rect {
 	return {frame.x, frame.y + h, frame.width, frame.height - h}
 }
 
-// Appends every shown floating group, bottom first, and every pane inside it, or only the pane a zoomed
-// group shows, each stack's shown tab framed by `frame`, adding where those stacks draw to `stacks` when
-// given. A fill showing a floating pane alone hides them all.
+// Appends every shown floating group, bottom first, and every pane inside it, or only what a zoomed group
+// shows, each stack's shown tab framed by `frame`, adding where those stacks draw to `stacks` when given.
+// A fill showing a floating pane alone hides them all.
 floats_place :: proc(
 	l: ^Layout,
 	area: Rect,
@@ -391,7 +406,7 @@ floats_place :: proc(
 		if root == INVALID_NODE {return}
 		rect, _ := float_rect(l, root, area)
 		floating, _ := node_float(l, root)
-		shown := floating.zoomed ? float_shown(l, root) : root
+		shown := float_zoomed_root(l, root)
 		float_place(l, shown, float_content_rect(rect, header), gap, frame, floating.id, out, stacks)
 		stack, index = next_stack, int(root)
 	}
@@ -438,7 +453,8 @@ float_place_dividers :: proc(
 	}
 }
 
-// Appends dividers inside every shown floating group that is not zoomed, bottom groups first.
+// Appends dividers inside every shown floating group, or inside the place a group zoomed to its place
+// shows, bottom groups first.
 floats_dividers :: proc(
 	l: ^Layout,
 	area: Rect,
@@ -453,8 +469,8 @@ floats_dividers :: proc(
 		root, next_stack := float_next(l, stack, index, false)
 		if root == INVALID_NODE {return}
 		rect, _ := float_rect(l, root, area)
-		if floating, _ := node_float(l, root); !floating.zoomed {
-			float_place_dividers(l, root, float_content_rect(rect, header), gap, frame, out)
+		if floating, _ := node_float(l, root); floating.zoom != .Pane {
+			float_place_dividers(l, float_zoomed_root(l, root), float_content_rect(rect, header), gap, frame, out)
 		}
 		stack, index = next_stack, int(root)
 	}

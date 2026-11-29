@@ -15,12 +15,18 @@ import "cosmos:ui"
 pane_view_current :: proc(w: ^Window) -> layout.Pane_View {
 	tree := window_tree(w)
 	if tree == nil {return .Split}
-	return layout.pane_view_of(tree.fill, tree.zoomed)
+	return layout.pane_view_of(tree.fill, tree.zoom)
+}
+
+// How much of the tiling the window shows: every pane, the focused pane's place, or the focused pane
+// alone, which is also all it shows beside a filling floating pane.
+pane_view_shows :: proc(w: ^Window) -> layout.Pane_Zoom {
+	return layout.pane_view_shows(pane_view_current(w))
 }
 
 // Whether the tiling shows its focused pane alone, or nothing beside a filling floating pane.
 pane_view_solo :: proc(w: ^Window) -> bool {
-	return pane_view_current(w) != .Split
+	return pane_view_shows(w) == .Pane
 }
 
 pane_fill_active :: proc(w: ^Window) -> bool {

@@ -11,9 +11,9 @@ pane_of :: proc(id: u32) -> layout.Content {return {.Terminal, id}}
 
 // Tiled panes first, then the shown floating panes, bottom first, as a window lays them out.
 @(private = "file")
-shown :: proc(l: ^layout.Layout, solo := false) -> [dynamic]layout.Pane_Rect {
+shown :: proc(l: ^layout.Layout, shows := layout.Pane_Zoom.None) -> [dynamic]layout.Pane_Rect {
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
-	layout.place_shown(l, {tiled = AREA, floating = AREA}, solo, &rects)
+	layout.place_shown(l, {tiled = AREA, floating = AREA}, shows, &rects)
 	return rects
 }
 
@@ -31,20 +31,20 @@ floating_pane_leaves_tiled_panes_and_zoom_alone :: proc(t: ^testing.T) {
 	defer layout.destroy(&l)
 	a, b := two_tiled(t, &l)
 	l.focus = b
-	l.zoomed = true
+	l.zoom = .Pane
 	l.panes_changed = false
-	before := shown(&l, true)
+	before := shown(&l, .Pane)
 	f, err := layout.float_new(&l, pane_of(3), {0.5, 0.2, 0.4, 0.6})
 	testing.expect_value(t, err, nil)
-	testing.expect(t, l.zoomed && !l.panes_changed, "a new floating pane is no tiling change")
+	testing.expect(t, l.zoom == .Pane && !l.panes_changed, "a new floating pane is no tiling change")
 	testing.expect_value(t, l.focus, b)
-	after := shown(&l, true)
+	after := shown(&l, .Pane)
 	testing.expect_value(t, len(after), len(before) + 1)
 	for rect, i in before {testing.expect_value(t, after[i], rect)}
 	testing.expect_value(t, after[len(after) - 1].node, f)
 	testing.expect(t, after[len(after) - 1].floating)
 	testing.expect_value(t, after[len(after) - 1].rect, layout.Rect{50, 10, 40, 30})
-	l.zoomed = false
+	l.zoom = .None
 	unzoomed := shown(&l)
 	testing.expect_value(t, len(unzoomed), 3)
 	testing.expect_value(t, unzoomed[0].node, a)
@@ -62,18 +62,18 @@ focus_returns_to_the_tiled_pane_a_floating_pane_was_opened_over :: proc(t: ^test
 	testing.expect(t, !layout.focus_set(&l, f), "the newest floating pane is already on top")
 	testing.expect_value(t, l.focus, f)
 	testing.expect_value(t, layout.focus_tiled(&l), a)
-	l.zoomed = true
-	zoomed := shown(&l, true)
+	l.zoom = .Pane
+	zoomed := shown(&l, .Pane)
 	testing.expect_value(t, zoomed[0].node, a)
 	testing.expect_value(t, zoomed[0].rect, AREA)
 	testing.expect(t, layout.float_minimize(&l, f, true))
 	testing.expect_value(t, l.focus, a)
-	testing.expect_value(t, len(shown(&l, true)), 1)
+	testing.expect_value(t, len(shown(&l, .Pane)), 1)
 	testing.expect(t, layout.focus_set(&l, f), "focus brings a minimized pane back")
 	testing.expect_value(t, l.focus, f)
 	testing.expect(t, layout.remove(&l, f))
 	testing.expect_value(t, l.focus, a)
-	testing.expect(t, l.zoomed, "closing a floating pane keeps the tiled zoom")
+	testing.expect(t, l.zoom == .Pane, "closing a floating pane keeps the tiled zoom")
 	_ = b
 }
 
@@ -85,14 +85,14 @@ splitting_a_floating_pane_keeps_the_tiled_zoom :: proc(t: ^testing.T) {
 	l.focus = a
 	f, _ := layout.float_new(&l, pane_of(3), {0.2, 0.2, 0.5, 0.5})
 	testing.expect(t, !layout.focus_set(&l, f))
-	l.zoomed, l.panes_changed = true, false
+	l.zoom, l.panes_changed = .Pane, false
 	layout.pane_view_set(&l, f, .Zoom)
 	testing.expect(t, layout.float_zoomed(&l, f))
 	_, err := layout.split_direction(&l, f, .Right, 0.5, pane_of(4))
 	testing.expect_value(t, err, nil)
-	testing.expect(t, l.zoomed && !l.panes_changed, "a float gaining a pane is no tiling change")
+	testing.expect(t, l.zoom == .Pane && !l.panes_changed, "a float gaining a pane is no tiling change")
 	testing.expect(t, !layout.float_zoomed(&l, f), "the float shows its new pane")
-	testing.expect_value(t, shown(&l, true)[0].node, a)
+	testing.expect_value(t, shown(&l, .Pane)[0].node, a)
 
 	// A fill showing a floating pane alone cannot show the pane its float gains, so it ends.
 	layout.pane_view_set(&l, f, .Fill)

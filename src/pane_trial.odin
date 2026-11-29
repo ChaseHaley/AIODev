@@ -38,8 +38,8 @@ pane_trial_evaluate :: proc(
 	defer delete(before)
 	// Judged by the split view panes return to once the change has ended any fill.
 	g := window_geometry(app, w, .None)
-	layout.place_shown(trial, g, false, &rects)
-	layout.place_shown(original, g, false, &before)
+	layout.place_shown(trial, g, .None, &rects)
+	layout.place_shown(original, g, .None, &before)
 	if !pane_minimum_allows(app, w, rects[:], before[:], notify_failure) {return {error = .Minimum}}
 	// A carried tab or place shows where all its shown panes land together.
 	outline: layout.Rect

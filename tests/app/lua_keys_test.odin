@@ -155,7 +155,7 @@ lua_keys_apply_rebuilds_the_keymap_and_reports_each_bad_declaration_at_its_line 
 	testing.expect_value(t, entered.status, app.Outcome{}.status)
 	lua_keys_event(&state, w, .Arrow_Left)
 	lua_keys_event(&state, w, .Arrow_Left, pressed = false)
-	testing.expect(t, tree.zoomed, "a key in a declared mode runs its command")
+	testing.expect(t, tree.zoom == .Pane, "a key in a declared mode runs its command")
 	// The mode is exclusive: an unbound key stays with the keymap instead of reaching the pane.
 	lua_keys_event(&state, w, .X)
 	testing.expect(t, app.key_suppressed(w, .X))

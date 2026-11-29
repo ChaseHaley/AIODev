@@ -693,7 +693,8 @@ when AIO_CONTROL {
 			state_rect(r, state_key("tab.%d.strip_close", n), strip_close)
 			state_value(r, state_key("tab.%d.focus", n), tab.tree.focus)
 			state_text(r, state_key("tab.%d.title", n), tab.title)
-			state_value(r, state_key("tab.%d.zoomed", n), tab.tree.zoomed)
+			state_value(r, state_key("tab.%d.zoomed", n), tab.tree.zoom != .None)
+			state_word(r, state_key("tab.%d.zoom", n), tab.tree.zoom)
 			count := 0
 			for _, id in tab.tree.nodes {
 				content, ok := layout.pane_content(&tab.tree, layout.Node_Id(id))
@@ -713,7 +714,8 @@ when AIO_CONTROL {
 					float_key := state_key("tab.%d.pane.%d.float", n, id)
 					state_valuef(r, float_key, "%g,%g,%g,%g", b.x, b.y, b.width, b.height)
 					state_value(r, state_key("tab.%d.pane.%d.minimized", n, id), floating.minimized)
-					state_value(r, state_key("tab.%d.pane.%d.zoomed", n, id), floating.zoomed)
+					state_value(r, state_key("tab.%d.pane.%d.zoomed", n, id), floating.zoom != .None)
+					state_word(r, state_key("tab.%d.pane.%d.zoom", n, id), floating.zoom)
 				}
 			}
 			shown_floats, minimized_floats := layout.float_counts(&tab.tree)
