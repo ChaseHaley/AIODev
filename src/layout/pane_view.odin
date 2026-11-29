@@ -49,6 +49,9 @@ Pane_View_Event :: enum u8 {
 	Toggle_Screen,
 	// The tab gained a pane, or lost its focused one: its panes must be seen, so every view ends.
 	Panes_Changed,
+	// The tab gained a pane inside the place with tabs holding its focused pane, as a split there does
+	// (pane_view_change_event): a view of that place still shows it, and every other view ends.
+	Place_Gained_Pane,
 }
 
 // The only definition of how views change. The enumerated arrays make it a compile error to leave a
@@ -63,6 +66,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill,
 		.Toggle_Screen = .Screen,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Zoom = {
 		.Toggle_Zoom = .Zoom_Pane,
@@ -71,6 +75,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom,
 		.Toggle_Screen = .Screen_Over_Zoom,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Zoom,
 	},
 	.Zoom_Pane = {
 		.Toggle_Zoom = .Split,
@@ -79,6 +84,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom_Pane,
 		.Toggle_Screen = .Screen_Over_Zoom_Pane,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Fill = {
 		.Toggle_Zoom = .Zoom,
@@ -87,6 +93,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Fill_Over_Zoom = {
 		.Toggle_Zoom = .Zoom,
@@ -95,6 +102,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen_Over_Zoom,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Fill_Over_Zoom_Pane = {
 		.Toggle_Zoom = .Zoom_Pane,
@@ -103,6 +111,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen_Over_Zoom_Pane,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Screen = {
 		.Toggle_Zoom = .Zoom,
@@ -111,6 +120,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Screen_Over_Zoom = {
 		.Toggle_Zoom = .Zoom,
@@ -119,6 +129,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 	.Screen_Over_Zoom_Pane = {
 		.Toggle_Zoom = .Zoom_Pane,
@@ -127,6 +138,7 @@ PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 		.Toggle_Fill = .Fill_Over_Zoom_Pane,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
+		.Place_Gained_Pane = .Split,
 	},
 }
 
@@ -174,14 +186,29 @@ pane_view_shows :: proc(view: Pane_View) -> Pane_Zoom {
 	return fill == .None ? zoom : .Pane
 }
 
-// Records a change no single-pane view can show. The tab's zoom, and a fill showing a floating pane, end
-// now; the window showing the tab learns of it at its next layout, whichever change or mutation path
-// caused it, and ends the fill.
+// Records `event`, a change to the tab's panes (Panes_Changed or Place_Gained_Pane), which takes the
+// tiling's zoom where the table says now; a fill showing a floating pane ends. The window showing the tab
+// learns of it at its next layout, whichever change or mutation path caused it, and takes the fill where
+// the table says.
 @(private)
-panes_changed :: proc(l: ^Layout) {
-	l.zoom = .None
+panes_changed :: proc(l: ^Layout, event := Pane_View_Event.Panes_Changed) {
+	view := pane_view_of(l.fill_float == 0 ? l.fill : .None, l.zoom)
+	_, l.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[view][event])
 	l.fill_float = 0
-	l.panes_changed = true
+	l.panes_changed, l.panes_event = true, event
+}
+
+// The change a pane joining beside `anchor` makes: Place_Gained_Pane when it joins the place with tabs
+// holding the pane its container's view centres on (the focused tiled pane, or the pane a float shows),
+// which a view of that place still shows; Panes_Changed otherwise.
+@(private, require_results)
+pane_view_change_event :: proc(l: ^Layout, anchor: Node_Id) -> Pane_View_Event {
+	if stack_count(l, anchor) < 2 {return .Panes_Changed}
+	place := stack_root(l, anchor)
+	if root := float_root(l, anchor); root != INVALID_NODE {
+		return stack_root(l, float_shown(l, root)) == place ? .Place_Gained_Pane : .Panes_Changed
+	}
+	return zoomed_root(l, .Place) == place ? .Place_Gained_Pane : .Panes_Changed
 }
 
 // The node the tiling shows when a view shows `shows` of it: its root, the place holding the focused tiled

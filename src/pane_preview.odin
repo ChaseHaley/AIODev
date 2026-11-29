@@ -135,8 +135,9 @@ pane_preview_rects :: proc(
 	}
 }
 
-// The tree after a split, with the new pane `added`. A split in the tiling ends any zoom or fill, and one in
-// a float only that float's zoom and a fill showing one of its panes, so the tiling keeps any other view.
+// The tree after a split, with the new pane `added`. A split takes each view where the table says: one in
+// the tiling ends any zoom or fill but a Zoom of the place it splits in, and one in a float only that
+// float's zoom and a fill showing one of its panes, so the tiling keeps any other view.
 // Refused with .Minimum when a pane would fall below the minimum size, as the split itself is.
 @(private = "file")
 Split_Trial :: struct {
@@ -180,11 +181,10 @@ pane_preview_split :: proc(
 ) -> Tooltip_Card {
 	split, _ := pane_trial_split_minimum(app, w, node, direction)
 	if split.added == layout.INVALID_NODE {return {description = description}}
-	fill, shows := layout.Pane_Fill.None, layout.Pane_Zoom.None
-	if !split.trial.panes_changed {
-		fill = split.trial.fill
-		shows = layout.pane_view_shows(layout.pane_view_of(fill, split.trial.zoom))
-	}
+	view := layout.pane_view_of(split.trial.fill, split.trial.zoom)
+	if split.trial.panes_changed {view = layout.PANE_VIEW_TRANSITIONS[view][split.trial.panes_event]}
+	fill, _ := layout.pane_view_parts(view)
+	shows := layout.pane_view_shows(view)
 	preview := pane_preview_of(app, w, &split.trial, fill, shows, split.added)
 	return {description = description, preview = preview}
 }

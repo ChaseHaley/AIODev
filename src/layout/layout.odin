@@ -160,8 +160,9 @@ Layout :: struct {
 	// The floating group (its Float.id) the fill was chosen in, whose focused pane it shows alone; zero
 	// when it shows the tiled pane. See fill_floating.
 	fill_float:       u64,
-	// See panes_changed.
+	// See panes_changed; `panes_event` is the last change it recorded.
 	panes_changed:    bool,
+	panes_event:      Pane_View_Event,
 	// The tiled pane focus returns to when a floating pane gives it up; see focus_set.
 	tiled_focus:      Node_Id,
 	next_float_stack: u64,
@@ -410,13 +411,19 @@ node_join :: proc(
 	parent := parent_of(l, anchor)
 	shown := stacked ? stack_shown_tab(l, anchor) : INVALID_NODE
 	// A floating group gaining a pane changes nothing the tiling shows, so the tiling keeps its zoom and
-	// fill. The group's zoom ends so it shows the new pane, as does a fill showing one of its panes alone. A
+	// fill. Each container's view takes the change where the table says: most end, so the new pane shows,
+	// as does a fill showing one of the group's panes alone, but a Zoom of the place the pane joins stays. A
 	// stack gaining a tab still shows one tab in its place, so every view stays.
 	if !stacked {
 		group_root := float_root(l, anchor)
 		group, in_float := node_float(l, group_root)
-		if in_float {group.zoom = .None}
-		if !in_float || float_root(l, fill_floating(l)) == group_root {panes_changed(l)}
+		event := pane_view_change_event(l, anchor)
+		if in_float {
+			_, group.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[pane_view_of(.None, group.zoom)][event])
+			if float_root(l, fill_floating(l)) == group_root {panes_changed(l)}
+		} else {
+			panes_changed(l, event)
+		}
 	}
 	frame: Float
 	floating, was_floating := node_float(l, anchor)

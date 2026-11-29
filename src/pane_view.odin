@@ -76,7 +76,7 @@ pane_view_toggle :: proc(app: ^App, w: ^Window, event: layout.Pane_View_Event) {
 pane_view_sync :: proc(app: ^App, w: ^Window) {
 	tree := window_tree(w)
 	if tree == nil {return}
-	if tree.panes_changed {_ = pane_view_apply(app, w, layout.focus_tiled(tree), .Panes_Changed)}
+	if tree.panes_changed {_ = pane_view_apply(app, w, layout.focus_tiled(tree), tree.panes_event)}
 	if tree.fill == w.pane_fill || pane_fill_set(app, w, tree.fill) {return}
 	// The window stayed in or out of full screen, so the tab takes the fill the window can give it.
 	tree.fill = w.pane_fill == .Screen ? .Screen : .None

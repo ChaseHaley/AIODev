@@ -31,6 +31,9 @@ expected_view :: proc(view: layout.Pane_View, event: layout.Pane_View_Event) -> 
 		return layout.pane_view_of(.Screen, zoom)
 	case .Panes_Changed:
 		return .Split
+	case .Place_Gained_Pane:
+		// Only a view of the place, unfilled, still shows a pane added to it.
+		return view == .Zoom ? .Zoom : .Split
 	}
 	return .Split
 }
@@ -230,6 +233,45 @@ pane_view_place_name_stays_while_its_tabs_change :: proc(t: ^testing.T) {
 	testing.expect(t, layout.stack_move(&l, b, 1))
 	name, found = layout.place_name(&l, layout.stack_root(&l, c))
 	testing.expect_value(t, name, terminal(2))
+}
+
+// A split inside the zoomed place keeps a Zoom of that place, which shows the new pane; a split of a pane
+// zoomed alone, of a lone pane's zoom, or outside the place ends the view.
+@(test)
+pane_view_split_inside_a_zoomed_place_keeps_the_zoom :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	a, _, c := view_with_place(t, &l)
+	place := layout.stack_root(&l, c)
+	testing.expect_value(t, view_zoom(&l, c), layout.Pane_View.Zoom)
+	l.panes_changed = false
+	d, err := layout.split_direction(&l, c, .Down, 0.5, terminal(4))
+	testing.expect_value(t, err, nil)
+	testing.expect(t, l.panes_changed)
+	testing.expect_value(t, l.panes_event, layout.Pane_View_Event.Place_Gained_Pane)
+	testing.expect_value(t, layout.pane_view_at(&l, c), layout.Pane_View.Zoom)
+	testing.expect_value(t, layout.stack_root(&l, d), place)
+
+	// From the pane step the same split ends the view.
+	_ = layout.focus_set(&l, d)
+	testing.expect_value(t, view_zoom(&l, d), layout.Pane_View.Zoom_Pane)
+	_, err = layout.split_direction(&l, d, .Right, 0.5, terminal(5))
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, layout.pane_view_at(&l, d), layout.Pane_View.Split)
+
+	// A split beside the place while it is zoomed ends the view.
+	testing.expect_value(t, view_zoom(&l, d), layout.Pane_View.Zoom)
+	_, err = layout.split_direction(&l, a, .Down, 0.5, terminal(6))
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, l.panes_event, layout.Pane_View_Event.Panes_Changed)
+	testing.expect_value(t, layout.pane_view_at(&l, d), layout.Pane_View.Split)
+
+	// A lone pane's zoom shows that pane alone, so a split of it ends the view.
+	_ = layout.focus_set(&l, a)
+	testing.expect_value(t, view_zoom(&l, a), layout.Pane_View.Zoom)
+	_, err = layout.split_direction(&l, a, .Right, 0.5, terminal(7))
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, layout.pane_view_at(&l, a), layout.Pane_View.Split)
 }
 
 @(test)
