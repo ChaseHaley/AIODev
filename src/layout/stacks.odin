@@ -257,6 +257,14 @@ pane_last_shown :: proc(l: ^Layout, node: Node_Id) -> bool {
 	return pane_tiled(l, node) && shown_count(l, l.root) <= 1 && stack_count(l, node) <= 1
 }
 
+// Whether the tiling still shows a pane once the subtree at `id` leaves it: a pane outside `id`, or, when
+// `id` is a tab, the next tab of its place, which the place shows in its stead (subtree_detach).
+@(private)
+tiling_keeps_pane :: proc(l: ^Layout, id: Node_Id) -> bool {
+	if shown_count(l, l.root) > shown_count(l, id) {return true}
+	return stack_tab(l, id) == id && in_stack(l, id) && stack_successor(l, id) != INVALID_NODE
+}
+
 // Whether a stacked split lies under `id`, or is `id` itself.
 @(private)
 holds_stack :: proc(l: ^Layout, id: Node_Id) -> bool {
@@ -338,7 +346,7 @@ subtree_movable :: proc(l: ^Layout, id, target: Node_Id) -> bool {
 	if node_holds(l, id, target) || node_linked(l, id) || float_is_root(l, id) {return false}
 	if link_root(l, id) != INVALID_NODE || link_root(l, target) != INVALID_NODE {return false}
 	tiled := float_root(l, id) == INVALID_NODE
-	return !tiled || float_root(l, target) == INVALID_NODE || shown_count(l, l.root) > shown_count(l, id)
+	return !tiled || float_root(l, target) == INVALID_NODE || tiling_keeps_pane(l, id)
 }
 
 // Takes subtree `id` out of the tree, keeping its nodes for the caller to place again, shown: its parent
@@ -571,17 +579,23 @@ separate_subtree :: proc(source: ^Layout, id: Node_Id, allocator := context.allo
 	return destination, true
 }
 
+// Whether `id`, a tab, a pane or a whole place, may leave `source` for another tree (subtree_leaving).
+@(require_results)
+subtree_can_leave :: proc(source: ^Layout, id: Node_Id) -> bool {
+	_, ok := subtree_leaving(source, id)
+	return ok
+}
+
 // Whether `id`, a tab, a pane or a whole place, may leave `source` for another tree, and the content of the
-// pane it takes focus with: the one focused in it, or the one it would focus. Its tree keeps a pane to show,
-// and nothing linked or floating leaves as a whole.
+// pane it takes focus with: the one focused in it, or the one it would focus. Its tree keeps a pane to show
+// unless `id` is the whole tree, which empties it as the last pane's removal does, and nothing linked or
+// floating leaves as a whole.
 @(private, require_results)
 subtree_leaving :: proc(source: ^Layout, id: Node_Id) -> (focused: Content, ok: bool) {
-	if int(id) >= len(source.nodes) || id == source.root {return}
+	if int(id) >= len(source.nodes) {return}
 	if _, vacant := source.nodes[id].(Vacant); vacant {return}
 	if node_linked(source, id) || float_is_root(source, id) || link_root(source, id) != INVALID_NODE {return}
-	if float_root(source, id) == INVALID_NODE && shown_count(source, source.root) <= shown_count(source, id) {
-		return
-	}
+	if id != source.root && float_root(source, id) == INVALID_NODE && !tiling_keeps_pane(source, id) {return}
 	focus_pane := focus_within(source, id, source.focus) ? source.focus : tab_pane(source, id)
 	if int(focus_pane) >= len(source.nodes) {return}
 	pane, is_pane := source.nodes[focus_pane].(Pane)
@@ -589,10 +603,15 @@ subtree_leaving :: proc(source: ^Layout, id: Node_Id) -> (focused: Content, ok: 
 }
 
 // Removes subtree `id`, which subtree_leaving let go, from `source` once copied elsewhere. A view showing
-// a pane of it ends as a pane closing would end it.
+// a pane of it ends as a pane closing would end it; the whole tree leaves it empty.
 @(private)
 subtree_take_out :: proc(source: ^Layout, id: Node_Id) {
 	if focus_within(source, id, source.focus) {panes_changed(source)}
+	if id == source.root {
+		node_vacate(source, id)
+		source.root, source.focus = INVALID_NODE, INVALID_NODE
+		return
+	}
 	subtree_detach(source, id)
 	node_vacate(source, id)
 	links_repair(source)

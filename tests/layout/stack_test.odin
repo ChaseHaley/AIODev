@@ -431,9 +431,43 @@ a_tab_taken_into_a_tree_of_its_own_keeps_its_split :: proc(t: ^testing.T) {
 	rects := placed(&separated)
 	testing.expect_value(t, len(rects), 2)
 	testing.expect_value(t, rects[0].rect, layout.Rect{0, 0, 404, 100})
-	// The last shown panes cannot leave their tree.
-	_, alone := layout.separate_subtree(&separated, separated.root)
-	testing.expect(t, !alone)
+	// The whole tree leaves too, emptying it as removing its last pane does.
+	whole, alone := layout.separate_subtree(&separated, separated.root)
+	defer layout.destroy(&whole)
+	testing.expect(t, alone)
+	testing.expect_value(t, separated.root, layout.INVALID_NODE)
+	testing.expect_value(t, layout.pane_count(&whole), 2)
+}
+
+// A place that is the whole tree, A and a shown tab of B over C: that tab leaves for a tree of its own or
+// another tree's pane, and the place shows A in its stead. Only the tab's own panes were shown, which once
+// refused both moves.
+@(test)
+the_shown_tab_of_a_place_filling_its_tree_can_leave :: proc(t: ^testing.T) {
+	for separate in ([?]bool{true, false}) {
+		source, destination: layout.Layout
+		testing.expect_value(t, layout.init(&source, terminal(1)), nil)
+		b, err := layout.stack_insert(&source, source.root, 1, terminal(2))
+		testing.expect_value(t, err, nil)
+		_, err = layout.split_direction(&source, b, .Down, 0.5, terminal(3))
+		testing.expect_value(t, err, nil)
+		tab := layout.stack_tab(&source, b)
+		testing.expect_value(t, layout.shown_pane_count(&source), 2)
+		ok: bool
+		if separate {
+			destination, ok = layout.separate_subtree(&source, tab)
+		} else {
+			testing.expect_value(t, layout.init(&destination, terminal(9)), nil)
+			_, ok = layout.transfer_subtree(&source, &destination, tab, destination.root, .Right, 0, false)
+		}
+		testing.expect(t, ok)
+		testing.expect_value(t, layout.pane_count(&source), 1)
+		testing.expect_value(t, layout.shown_pane_count(&source), 1)
+		testing.expect_value(t, source.nodes[source.focus].(layout.Pane).content, terminal(1))
+		testing.expect_value(t, layout.pane_count(&destination), separate ? 2 : 3)
+		layout.destroy(&source)
+		layout.destroy(&destination)
+	}
 }
 
 @(test)

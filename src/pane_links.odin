@@ -91,15 +91,18 @@ pane_source_leaves :: proc(
 	}
 	workspace := pane_source_workspace(app, source)
 	if workspace == nil {return {}, false, false}
-	return {workspace = workspace, tab = source, node = node}, false, pane_link_tab_can_lose(source)
+	return {workspace = workspace, tab = source, node = node}, false, pane_link_tab_can_lose(source, node)
 }
 
-// A tab keeps one pane it can show. A pane may leave a tab that has another shown pane, or whose only
-// pane it is; it may not leave one that would otherwise hold only linked panes.
+// A tab keeps one pane it can show. Pane `node` may leave a tab that has another shown pane, or whose only
+// pane it is, or from a place that shows another of its tabs in its stead; it may not leave one that would
+// otherwise hold only linked panes.
 @(require_results)
-pane_link_tab_can_lose :: proc(tab: ^Tab) -> bool {
+pane_link_tab_can_lose :: proc(tab: ^Tab, node: layout.Node_Id) -> bool {
 	if tab == nil {return false}
-	return layout.shown_pane_count(&tab.tree) > 1 || layout.pane_count(&tab.tree) <= 1
+	tree := &tab.tree
+	if layout.shown_pane_count(tree) > 1 || layout.pane_count(tree) <= 1 {return true}
+	return layout.stack_count(tree, node) > 1
 }
 
 // Brings linked window w's copy and its slot into agreement, the one place either is written from the other.
