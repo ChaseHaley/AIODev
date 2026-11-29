@@ -837,17 +837,22 @@ every_control_says_what_it_does :: proc(t: ^testing.T) {
 	app.changes_fill_query(&f.state, pane, &q, time.now(), true)
 
 	g := app.changes_geometry_of(&f.state, w, pane, shown)
-	// The strip, its steps and the chips are the panel's: they have tooltips while it is open.
+	// The strip, its steps, the source rows and the turn rows are the panel's: they have tooltips while it is open.
 	pane.state.panel_open = true
 	testing.expect_value(t, tooltip_at(&f, w, g.step_back), "Older turn")
 	testing.expect_value(t, key_at(&f, w, g.step_back), input.Shortcut{.Arrow_Left, {}})
 	// The newest turn is selected, so the newer step is off; it still says what it does.
 	testing.expect_value(t, tooltip_at(&f, w, g.step_forward), "Newer turn")
 	testing.expect_value(t, key_at(&f, w, g.step_forward), input.Shortcut{.Arrow_Right, {}})
-	testing.expect_value(t, tooltip_at(&f, w, g.range_label), "Choose turns")
-	testing.expect_value(t, tooltip_at(&f, w, g.source_chips[0]), pane.model.sources[0])
+	// The range label is a plain label; a source row names its source and a turn row its turn.
+	testing.expect_value(t, tooltip_at(&f, w, g.range_label), "")
+	testing.expect_value(t, tooltip_at(&f, w, g.source_all), "All agents")
+	row := views.changes_turn_row_rect(g, &pane.state, view, 1)
+	testing.expect_value(t, tooltip_at(&f, w, row), views.changes_turn_tooltip(view, 1, context.temp_allocator))
 	testing.expect(t, g.overview.width > 0)
 	testing.expect_value(t, tooltip_at(&f, w, g.overview), "Overview: click or drag to scroll")
+	// The open panel spans most of the pane and its search takes typing, so the diff's checks close it.
+	pane.state.panel_open = false
 	header := render.Rect{g.diff.x + 600, g.diff.y + 2, 4, 4}
 	testing.expect_value(t, tooltip_at(&f, w, header), "Collapse file")
 	app.changes_model_fold(&pane.model, 0)
@@ -882,12 +887,6 @@ every_control_says_what_it_does :: proc(t: ^testing.T) {
 	g = app.changes_geometry_of(&f.state, w, pane, shown)
 	testing.expect_value(t, tooltip_at(&f, w, g.filter_bar_clear), "Clear the filter")
 	testing.expect_value(t, tooltip_at(&f, w, g.filter_button), "Filter files")
-	// Nor outside the open turn list, except on the range label that closes it.
-	pane.state.turn_list_open = true
-	g = app.changes_geometry_of(&f.state, w, pane, shown)
-	testing.expect_value(t, tooltip_at(&f, w, g.files_button), "")
-	testing.expect_value(t, tooltip_at(&f, w, g.range_label), "Choose turns")
-	pane.state.turn_list_open = false
 }
 
 @(test)
@@ -1136,7 +1135,7 @@ the_panel_opens_from_the_summary_and_ctrl_k_and_the_files_button_opens_the_list 
 }
 
 @(test)
-the_chips_choose_the_source_and_the_worktree_and_leave_the_panel_open :: proc(t: ^testing.T) {
+the_source_rows_and_the_search_choose_the_source_and_leave_the_panel_open :: proc(t: ^testing.T) {
 	f: Fixture
 	defer {
 		app.app_destroy(&f.state)
@@ -1157,23 +1156,69 @@ the_chips_choose_the_source_and_the_worktree_and_leave_the_panel_open :: proc(t:
 	files := fill_four_files(&f, pane, lines, &hunks)
 	defer delete(files)
 	view := &pane.model.view
+	agents := []app.Turn_Agent {
+		{session = {pane_key = "p1", harness = "claude", session = "s1"}, title = "Fix the parser", turns = 2},
+		{session = {pane_key = "p2", harness = "omp", session = "s2"}, worktree = "C:/work/wt-b", turns = 1},
+	}
+	plain := app.Result_Plain {
+		pane      = pane.id,
+		worktree  = "C:/work/wt-a",
+		worktrees = {"C:/work/wt-a", "C:/work/wt-b"},
+		diff      = {files = files},
+		agents    = agents,
+	}
+	app.changes_fill_plain(&f.state, pane, &plain)
 
-	// No agent is listed, so the chips are the four scopes; Uncommitted is the pane's own.
+	// The rows are All agents, the two agents, then the three git scopes; Uncommitted is the pane's own.
 	g := app.changes_geometry_of(&f.state, w, pane, shown)
 	click(&f.state, w, g.summary)
 	g = app.changes_geometry_of(&f.state, w, pane, shown)
-	if !testing.expect_value(t, len(g.source_chips), 4) {return}
-	testing.expect_value(t, view.source_current, 1)
-	// Picking a chip is what choosing in the old dropdown was, and the panel stays open.
-	click(&f.state, w, g.source_chips[2])
+	if !testing.expect_value(t, views.changes_source_rows(view), 6) {return}
+	testing.expect_value(t, views.changes_source_current(view), 3)
+	// Picking a row chooses its source, and the panel stays open.
+	click(&f.state, w, views.changes_source_row_rect(g, &pane.state, view, 4))
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Staged)
 	testing.expect(t, pane.state.panel_open)
 	g = app.changes_geometry_of(&f.state, w, pane, shown)
-	testing.expect_value(t, view.source_current, 2)
-	click(&f.state, w, g.source_chips[0])
+	testing.expect_value(t, views.changes_source_current(view), 4)
+	click(&f.state, w, g.source_all)
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Repository)
 	testing.expect(t, pane.state.panel_open)
-	click(&f.state, w, g.source_chips[1])
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	click(&f.state, w, views.changes_source_row_rect(g, &pane.state, view, 3))
+	testing.expect_value(t, pane.scope, views.Changes_Scope.Uncommitted)
+
+	// Typing searches the agents, the first match highlighted, and Enter picks it.
+	type_text(&f.state, w, "omp")
+	testing.expect_value(t, ui.field_string(&pane.source_search), "omp")
+	testing.expect_value(t, len(pane.model.agent_list), 1)
+	testing.expect_value(t, pane.source_highlight, 0)
+	tap(&f.state, w, .Enter)
+	testing.expect_value(t, pane.scope, views.Changes_Scope.Agent)
+	testing.expect_value(t, pane.agent.session, "s2")
+	testing.expect(t, pane.state.panel_open)
+	// Up and Down move the highlight over the matches; Escape empties the search, then closes the panel.
+	tap(&f.state, w, .Escape)
+	testing.expect_value(t, ui.field_string(&pane.source_search), "")
+	testing.expect_value(t, len(pane.model.agent_list), 2)
+	testing.expect(t, pane.state.panel_open)
+	tap(&f.state, w, .Arrow_Down)
+	tap(&f.state, w, .Arrow_Down)
+	testing.expect_value(t, pane.source_highlight, 1)
+	tap(&f.state, w, .Arrow_Up)
+	testing.expect_value(t, pane.source_highlight, 0)
+	tap(&f.state, w, .Enter)
+	testing.expect_value(t, pane.agent.session, "s1")
+	type_text(&f.state, w, "zz")
+	testing.expect_value(t, len(pane.model.agent_list), 0)
+	testing.expect_value(t, pane.source_highlight, -1)
+	tap(&f.state, w, .Escape)
+	tap(&f.state, w, .Escape)
+	testing.expect(t, !pane.state.panel_open)
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	click(&f.state, w, g.summary)
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	click(&f.state, w, views.changes_source_row_rect(g, &pane.state, view, 3))
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Uncommitted)
 
 	// The worktree chips: Follow the agent first, then each worktree.
@@ -1398,7 +1443,7 @@ the_overview_strip_scrolls_the_diff_by_press_and_drag :: proc(t: ^testing.T) {
 }
 
 @(test)
-the_turn_list_steps_in_front_of_the_file_list_and_gives_it_back :: proc(t: ^testing.T) {
+the_turn_rows_pick_a_turn_and_a_run_and_the_keys_still_step :: proc(t: ^testing.T) {
 	f: Fixture
 	defer {
 		app.app_destroy(&f.state)
@@ -1438,13 +1483,21 @@ the_turn_list_steps_in_front_of_the_file_list_and_gives_it_back :: proc(t: ^test
 	testing.expect_value(t, pane.model.view.first, 1)
 	tap(&f.state, w, .Arrow_Right)
 	testing.expect_value(t, pane.model.view.first, 0)
-	// The range label sits in the panel and opens the turn list over it.
+	// The turn rows under the strip pick a turn, and Shift+click picks the run to another.
 	g = app.changes_geometry_of(&f.state, w, pane, shown)
-	click(&f.state, w, g.range_label)
-	testing.expect(t, pane.state.turn_list_open && pane.state.panel_open)
-	// Escape closes the turn list first, then the panel.
-	tap(&f.state, w, .Escape)
-	testing.expect(t, !pane.state.turn_list_open && pane.state.panel_open)
+	click(&f.state, w, views.changes_turn_row_rect(g, &pane.state, view, 2))
+	testing.expect_value(t, view.first, 2)
+	testing.expect_value(t, view.last, 2)
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	row := views.changes_turn_row_rect(g, &pane.state, view, 0)
+	x, y := i32(row.x + row.width / 2), i32(row.y + row.height / 2)
+	press := input.Mouse_Button_Event{window = w.id, x = x, y = y, button = .Left, pressed = true, modifiers = {.Shift}}
+	app.handle_event(&f.state, press)
+	app.handle_event(&f.state, input.Mouse_Button_Event{window = w.id, x = x, y = y, button = .Left})
+	testing.expect_value(t, view.first, 0)
+	testing.expect_value(t, view.last, 2)
+	testing.expect(t, pane.state.panel_open)
+	// Escape closes the panel while its search is empty.
 	tap(&f.state, w, .Escape)
 	testing.expect(t, !pane.state.panel_open)
 }

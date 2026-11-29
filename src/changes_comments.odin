@@ -626,7 +626,7 @@ changes_comment_noun :: proc(count: int) -> string {
 	return count == 1 ? "note" : "notes"
 }
 
-// "<harness> · <pane title>", as the source chips name the agent.
+// "<harness> · <pane title>": the program and the pane the notes go to.
 @(private = "file", require_results)
 changes_target_label :: proc(pane: ^Changes_Pane, entry: ^Session_Entry) -> string {
 	b := &pane.comments.target

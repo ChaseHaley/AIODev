@@ -111,14 +111,14 @@ function File-Row($s, $path) {
     }
     throw "changes.file has no $path; saw $(@(0..9 | ForEach-Object { $s["changes.file.$_.path"] }) -join ',')"
 }
-# The source dropdown's position of the agent whose label contains `$needle`, such as its pane's title.
-function Agent-Index($s, $needle) {
-    for ($i = 0; $i -lt [int]$s['changes.agents']; $i++) {
-        if ($s["changes.agent.$i.label"] -like "*$needle*") { return $i }
-    }
-    $labels = @($s.Keys | Where-Object { $_ -like 'changes.agent.*.label' } | Sort-Object |
-        ForEach-Object { "$_=$($s[$_])" }) -join ', '
-    throw "no agent label contains $needle; saw $labels"
+# The open panel's source row named `$needle`, else the first whose name contains it: row 0 is All agents,
+# then the agents as the list shows them, then Uncommitted, Staged and Unstaged changes.
+function Source-Row($s, $needle) {
+    $rows = [int]$s['changes.source_rows']
+    for ($i = 0; $i -lt $rows; $i++) { if ($s["changes.source_row.$i.label"] -eq $needle) { return $i } }
+    for ($i = 0; $i -lt $rows; $i++) { if ($s["changes.source_row.$i.label"] -like "*$needle*") { return $i } }
+    $labels = @(0..($rows - 1) | ForEach-Object { "$_=$($s["changes.source_row.$_.label"])" }) -join ', '
+    throw "no source row names $needle; saw $labels"
 }
 # Shows `$key`'s rectangle, which the state reports as zero or leaves out while the part is not drawn.
 function Assert-Shown($s, $key) {
@@ -152,12 +152,13 @@ function Close-Panel {
     Aio key Esc | Out-Null
     return Await-State @{ 'changes.panel_open' = 'false'; 'changes.dropdown_open' = 'false' } 'Escape closes the panel'
 }
-# Picks source chip `$index` of the focused pane's panel: the agents, All agents, then Uncommitted, Staged
-# and Unstaged changes. The panel stays open after a pick; this closes it.
-function Choose-Source($index, $label) {
+# Picks the source row named `$needle` (Source-Row) in the focused pane's panel. The panel stays open after
+# a pick; this closes it.
+function Choose-Source($needle, $label) {
     $s = Open-Panel
-    Click-Rect $s "changes.source_chip.$index.rect"
-    Await-State @{ 'changes.source_chip_current' = $index } "the source chip picks ($label)" | Out-Null
+    $row = Source-Row $s $needle
+    Click-Rect $s "changes.source_row.$row.rect"
+    Await-State @{ 'changes.source_current' = $row } "the source row picks $label" | Out-Null
     Close-Panel | Out-Null
 }
 # Polls until a number the state reports is below `$limit`.
@@ -349,8 +350,8 @@ try {
     $changesPane = $s['panes.focused']
     if ($changesPane -eq $agentPane) { throw "the Agent changes pane expected beside $agentPane, observed it" }
     Write-Output 'PASS the command opens a pane beside the agent'
-    Equal $s['changes.agents'] 1 'the source dropdown lists the one agent'
-    Like $s['changes.agent'] '*Journey agent*' "the source field names the agent by its pane's title"
+    Equal $s['changes.agents'] 1 'the panel lists the one agent'
+    Equal $s['changes.agent'] 'Second' "the summary names the agent by its newest turn's title"
     Equal $s['changes.turn.0.live'] false 'a finished turn is not live'
     Equal $s['changes.file.0.path'] 'a.txt' 'the newest turn lists a.txt first'
     Equal $s['changes.file.1.path'] 'b.txt' 'the newest turn lists b.txt second'
@@ -396,16 +397,21 @@ try {
         'Shift+Right extends the selection over both turns'
     # The en dash arrives escaped, so only the ends of the label are compared.
     Like $s['changes.range_label'] 'Turns 1*2' 'the range label names the selected run'
-    # The range label opens the turn list; Escape closes it.
+    # The panel lists the turns under the strip, newest first: a click on a row selects its turn alone, and
+    # Shift+click on another selects the run between them.
     $s = Open-Panel
-    Click-Rect $s 'changes.range_label_rect'
-    $s = Await-State @{ 'changes.turn_list_open' = 'true'; 'changes.dropdown_open' = 'false' } `
-        'the range label opens the turn list over the panel'
-    Aio key Esc | Out-Null
+    Assert-Shown $s 'changes.turn_row.0.rect'
+    Assert-Shown $s 'changes.turn_row.1.rect'
+    Click-Rect $s 'changes.turn_row.1.rect'
     $s = Await-State @{
-        'changes.turn_list_open' = 'false'; 'changes.panel_open' = 'true'; 'changes.dropdown_open' = 'false'
-        'changes.first' = 0; 'changes.last' = 1; 'changes.settled' = 'true'
-    } 'Escape closes the turn list and keeps the selection and the panel'
+        'changes.first' = 1; 'changes.last' = 1; 'changes.panel_open' = 'true'; 'changes.settled' = 'true'
+        'changes.file.1.path' = 'c.txt'
+    } 'a click on a turn row selects its turn'
+    Click-Rect $s 'changes.turn_row.0.rect' --mods Shift
+    $s = Await-State @{
+        'changes.first' = 0; 'changes.last' = 1; 'changes.files' = 3; 'changes.panel_open' = 'true'
+        'changes.dropdown_open' = 'false'; 'changes.settled' = 'true'
+    } 'Shift+click on another turn row selects the run'
     # A click on the newest bar selects it alone; Shift+click on the older bar extends the selection again.
     Click-Rect $s 'changes.strip.0.rect'
     $s = Await-State @{
@@ -426,8 +432,8 @@ try {
     Equal $s['changes.file.2.marked'] false 'c.txt, changed only in the first turn, is not marked'
     Aio capture --out "$data/agent-turns.png" | Out-Null
 
-    # Uncommitted scope through the source dropdown: the agent, All agents, then Uncommitted.
-    Choose-Source ([int]$s['changes.agents'] + 1) 'Uncommitted'
+    # Uncommitted scope through the panel's pinned row under the agents.
+    Choose-Source 'Uncommitted changes' 'Uncommitted'
     $s = Await-State @{
         'changes.scope' = 'uncommitted'; 'changes.files' = 3; 'changes.dropdown_open' = 'false'
         'changes.settled' = 'true'; 'changes.file.0.path' = 'a.txt'; 'changes.file.2.path' = 'c.txt'
@@ -453,7 +459,7 @@ try {
     } 'the worktree turn lists the file the agent edited in the linked worktree'
     Equal $s['changes.file.0.added'] 1 'the worktree edit shows its own line'
     Equal $s['changes.file.0.ambiguous'] false 'the only open turn owns the worktree edit'
-    Choose-Source ([int]$s['changes.agents'] + 1) 'Uncommitted again'
+    Choose-Source 'Uncommitted changes' 'Uncommitted again'
     $s = Await-State @{
         'changes.scope' = 'uncommitted'; 'changes.following' = 'true'; 'changes.worktree' = $wtAPath
         'changes.dropdown_open' = 'false'; 'changes.files' = 1; 'changes.settled' = 'true'
@@ -520,32 +526,53 @@ try {
         'changes.scope' = 'agent'; 'changes.turns' = 1; 'changes.files' = 1; 'changes.file.0.path' = 'pa.txt'
         'changes.settled' = 'true'
     } 'the first pane still shows only the first agent'
-    Like $s['changes.agent'] '*pa.txt*' "the first pane's source field names the first worker"
+    Like $s['changes.agent'] '*pa.txt*' "the first pane's summary names the first worker"
 
-    # The source dropdown switches the first pane to the other agent, to All agents, and back.
-    $other = Agent-Index $s 'pb.txt'
-    Choose-Source $other 'the second agent'
+    # The panel's rows switch the first pane to the other agent, to All agents, and back.
+    Choose-Source 'pb.txt' 'the second agent'
     $s = Await-State @{
         'changes.dropdown_open' = 'false'; 'changes.scope' = 'agent'; 'changes.turns' = 1; 'changes.files' = 1
         'changes.file.0.path' = 'pb.txt'; 'changes.settled' = 'true'
-    } 'the source dropdown switches the pane to the second agent'
-    Like $s['changes.agent'] '*pb.txt*' 'the source field names the agent picked'
-    Choose-Source ([int]$s['changes.agents']) 'All agents'
+    } 'the source row switches the pane to the second agent'
+    Like $s['changes.agent'] '*pb.txt*' 'the summary names the agent picked'
+    Choose-Source 'All agents' 'All agents'
     # The first agent's three turns and both workers' turns. Which worker finished last is a race, so only
     # a single selected turn is checked.
     $s = Await-State @{ 'changes.dropdown_open' = 'false'; 'changes.scope' = 'repository'; 'changes.settled' = 'true' } `
-        'the source dropdown switches the pane to All agents'
+        'the All agents row switches the pane to All agents'
     if ([int]$s['changes.turns'] -lt 5) { throw "All agents expected at least 5 turns, observed $($s['changes.turns'])" }
     Write-Output 'PASS All agents lists every agent turn in the repository'
     if ([int]$s['changes.first'] -lt 0 -or $s['changes.first'] -ne $s['changes.last']) {
         throw "All agents expected one selected turn, observed $($s['changes.first'])..$($s['changes.last'])"
     }
     Write-Output 'PASS All agents keeps one turn selected'
-    Choose-Source (Agent-Index $s 'pa.txt') 'the first agent again'
+    # Typing in the open panel searches the agents: the matches list flat with the first highlighted, Down
+    # moves the highlight and Enter picks it; Escape empties the search before it closes the panel.
+    $s = Open-Panel
+    $all = [int]$s['changes.source_rows']
+    Aio type 'Parallel' | Out-Null
+    $s = Await-State @{ 'changes.source_search' = 'Parallel'; 'changes.source_rows' = 6; 'changes.source_highlight' = 1 } `
+        'typing narrows the rows to the two workers'
+    if ($all -le 6) { throw "the search expected fewer rows than the $all before it" }
+    Like $s['changes.source_row.1.label'] 'Parallel*' 'the first match is a worker'
+    Equal $s['changes.source_row.1.group'] '' 'the matches list without groups'
+    Aio key Down | Out-Null
+    $s = Await-State @{ 'changes.source_highlight' = 2 } 'Down moves the highlight to the next match'
+    $picked = $s['changes.source_row.2.label']
+    Aio key Enter | Out-Null
+    $s = Await-State @{
+        'changes.scope' = 'agent'; 'changes.agent' = $picked; 'changes.source_current' = 2; 'changes.panel_open' = 'true'
+        'changes.settled' = 'true'
+    } 'Enter picks the highlighted agent'
+    Aio key Esc | Out-Null
+    $s = Await-State @{ 'changes.source_search' = ''; 'changes.source_rows' = $all; 'changes.panel_open' = 'true' } `
+        'Escape empties the search and keeps the panel open'
+    Close-Panel | Out-Null
+    Choose-Source 'pa.txt' 'the first agent again'
     $s = Await-State @{
         'changes.dropdown_open' = 'false'; 'changes.scope' = 'agent'; 'changes.turns' = 1
         'changes.file.0.path' = 'pa.txt'; 'changes.settled' = 'true'
-    } 'the source dropdown switches the pane back to the first agent'
+    } 'the source row switches the pane back to the first agent'
     # Run from an Agent changes pane, the command opens another on that pane's agent and scope. Four panes
     # fill this window's width, so the new pane opens in a new tab, as any split without room does.
     $count = [int]$s['changes.count']
@@ -701,7 +728,7 @@ try {
         'changes.step_forward_rect', 'changes.range_label_rect', 'changes.strip.0.rect') { Assert-Hidden $s $key }
     Equal $s['changes.panel_open'] false 'the panel is closed'
     Equal $s['changes.tools_open'] false 'the tools menu is closed'
-    Assert-Hidden $s 'changes.source_chip.0.rect'
+    Assert-Hidden $s 'changes.source_row.0.rect'
     Aio capture --out "$data/agent-row.png" | Out-Null
     # At 150% the row's icons and the files button's still share one centre line; the capture is checked by eye.
     Aio dpi 144 | Out-Null
@@ -716,20 +743,64 @@ try {
     Assert-Shown $s 'changes.panel_rect'
     Assert-Shown $s 'changes.strip.0.rect'
     Assert-Shown $s 'changes.range_label_rect'
-    # Source chips: the agents, then All agents, Uncommitted, Staged and Unstaged changes.
+    # The left column: All agents, every agent once under its group's caption, then the three git scopes.
     $agents = [int]$s['changes.agents']
+    Equal $s['changes.source_rows'] ($agents + 4) 'the panel lists All agents, every agent and the three git scopes'
+    Equal $s['changes.source_row.0.label'] 'All agents' 'All agents leads the list'
+    $listed = @(1..$agents | ForEach-Object { $s["changes.source_row.$_.label"] })
     for ($i = 0; $i -lt $agents; $i++) {
-        Assert-Shown $s "changes.source_chip.$i.rect"
-        Equal $s["changes.source_chip.$i.label"] $s["changes.agent.$i.label"] "source chip $i is its agent"
+        $label = $s["changes.agent.$i.label"]
+        if ($listed -notcontains $label) { throw "agent $i ($label) expected among the rows $($listed -join ', ')" }
+        if (-not $s["changes.source_row.$($i + 1).group"]) { throw "row $($i + 1) expected under a group caption" }
     }
-    Like $s["changes.source_chip.$agents.label"] 'All agents*' 'the chip after the agents is All agents'
-    Like $s["changes.source_chip.$($agents + 1).label"] 'Uncommitted*' 'the next chip is Uncommitted changes'
-    Like $s["changes.source_chip.$($agents + 2).label"] 'Staged*' 'the next chip is Staged changes'
-    Like $s["changes.source_chip.$($agents + 3).label"] 'Unstaged*' 'the last chip is Unstaged changes'
-    Equal $s["changes.source_chip.$($agents + 4).rect"] '' 'no chip follows Unstaged changes'
-    Equal $s['changes.source_chip_current'] (Agent-Index $s 'Reviewer agent') 'the current chip is the reviewer agent'
+    Write-Output 'PASS every agent has one row, under a group caption'
+    Equal $s["changes.source_row.$($agents + 1).label"] 'Uncommitted changes' 'Uncommitted changes follows the agents'
+    Equal $s["changes.source_row.$($agents + 2).label"] 'Staged changes' 'then Staged changes'
+    Equal $s["changes.source_row.$($agents + 3).label"] 'Unstaged changes' 'then Unstaged changes'
+    Equal $s["changes.source_row.$($agents + 4).rect"] '' 'no row follows Unstaged changes'
+    $current = [int]$s['changes.source_current']
+    Equal $s["changes.source_row.$current.label"] $s['changes.agent'] 'the current row is the reviewer'
+    Equal $s["changes.source_row.$current.group"] 'Open panes' "the reviewer is listed with the open panes"
     Equal $s['changes.worktree_chip.0.rect'] '' 'the agent scope has no worktree chips'
+    Assert-Shown $s 'changes.go_to_pane_rect'
+    Assert-Shown $s 'changes.source_search_rect'
     Aio capture --out "$data/agent-row-panel.png" | Out-Null
+    # Zoomed to the tab, the pane is wide enough for the whole panel: captures for the owner of the panel on
+    # an agent, with a search and on a git scope.
+    Aio command pane.zoom | Out-Null
+    Start-Sleep -Milliseconds 600
+    $s = Await-State @{ 'changes.panel_open' = 'true' } 'the zoomed pane keeps its panel'
+    $pane = Rect $s "pane.$reviewChanges.rect"
+    $panel = Rect $s 'changes.panel_rect'
+    if ($panel[2] -gt 820 -or $panel[2] -lt [Math]::Min(820, $pane[2] - 40)) {
+        throw "the panel expected 820 wide or as wide as the pane allows ($($pane[2])), observed $($panel[2])"
+    }
+    Write-Output "PASS the zoomed pane's panel is $([int]$panel[2]) wide"
+    Aio capture --out "$data/agent-sources-wide.png" | Out-Null
+    Aio type 'Parallel' | Out-Null
+    Await-State @{ 'changes.source_search' = 'Parallel' } 'the search narrows the rows' | Out-Null
+    Aio capture --out "$data/agent-sources-search.png" | Out-Null
+    Aio key Esc | Out-Null
+    $s = Await-State @{ 'changes.source_search' = ''; 'changes.panel_open' = 'true' } 'Escape empties the search'
+    $reviewer = $s['changes.agent']
+    Click-Rect $s "changes.source_row.$(Source-Row $s 'Uncommitted changes').rect"
+    $s = Await-State @{ 'changes.scope' = 'uncommitted'; 'changes.panel_open' = 'true'; 'changes.settled' = 'true' } `
+        'the Uncommitted row shows the git scope'
+    Assert-Shown $s 'changes.worktree_chip.0.rect'
+    Aio capture --out "$data/agent-sources-git.png" | Out-Null
+    Click-Rect $s "changes.source_row.$(Source-Row $s $reviewer).rect"
+    $s = Await-State @{
+        'changes.scope' = 'agent'; 'changes.agent' = $reviewer; 'changes.settled' = 'true'; 'changes.file.0.path' = 'live.py'
+    } "the reviewer's row shows its turns again"
+    Aio command pane.zoom | Out-Null
+    Start-Sleep -Milliseconds 600
+    # Go to pane shows the agent's own pane and closes the panel.
+    $s = State
+    Click-Rect $s 'changes.go_to_pane_rect'
+    Await-State @{ 'panes.focused' = $reviewPane; 'changes.active' = 'false' } "Go to pane focuses the reviewer's pane" | Out-Null
+    Focus-Pane $reviewChanges
+    $s = Open-Panel
+    Equal $s['changes.source_search'] '' 'the panel opens with an empty search'
     Click-Rect $s 'changes.summary_rect'
     Await-State @{ 'changes.panel_open' = 'false'; 'changes.dropdown_open' = 'false' } 'a second click on the summary closes the panel' | Out-Null
     Aio key Ctrl+K | Out-Null
@@ -870,6 +941,7 @@ try {
     }
     Write-Output 'PASS the panel stays inside the narrow pane'
     Aio capture --out "$data/agent-row-narrow-panel.png" | Out-Null
+    Aio capture --out "$data/agent-sources-narrow.png" | Out-Null
     Close-Panel | Out-Null
     # Narrower still, the row takes further steps and never un-collapses.
     $last = [int](State)['changes.row_steps']
@@ -1733,8 +1805,9 @@ try {
     Aio mouse move (Middle (Rect $s 'changes.step_back_rect')) --px | Out-Null
     $s = Await-State @{ 'changes.tooltip' = 'Older turn' } 'the back step has its tooltip'
     Like $s['changes.tooltip_key'] '*Left*' 'the back step tooltip names its key'
-    Aio mouse move (Middle (Rect $s 'changes.range_label_rect')) --px | Out-Null
-    $s = Await-State @{ 'changes.tooltip' = 'Choose turns' } 'the range label has its tooltip'
+    Aio mouse move (Middle (Rect $s 'changes.turn_row.0.rect')) --px | Out-Null
+    Await-Like 'changes.tooltip' '* file*' 'a turn row names its turn' | Out-Null
+    $s = State
     # The row's buttons sit outside the panel, so the panel closes first.
     Close-Panel | Out-Null
     $s = State

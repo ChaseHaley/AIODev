@@ -23,14 +23,21 @@ WORKTREE_FOLLOW_LABEL :: "Follow the agent"
 @(private = "file")
 LIVE_DETAIL :: "Working\u2026"
 
-// The scopes the source chips list after the agents, in their order.
-@(private = "file")
-SOURCE_SCOPES :: views.CHANGES_SOURCE_SCOPES
-
-// An agent the source chips list: its session and its newest turn's title, both owned.
+// An agent the panel lists, kept from the last result that read them. What the worker said of it is
+// owned: its newest title that is not an error, cleaned (changes_title_clean); its newest title as
+// recorded; the warning that one gives when it is an error; its work tree's name; its most changed files.
+// What the panel shows of it is kept up by changes_sources_refresh: its name and the lowercase text the
+// search matches (owned), and when it last worked, which views.Changes_Agent.ago borrows.
 Changes_Agent :: struct {
-	session: turns.Session,
-	title:   string,
+	session:                     turns.Session,
+	title, raw, error, worktree: string,
+	files:                       [TURN_AGENT_FILES]string,
+	turns:                       int,
+	live:                        bool,
+	latest:                      i64,
+	name, search:                string,
+	ago:                         [16]u8,
+	ago_len:                     int,
 }
 
 // Whether the turn hooks are installed in the harness settings that exist.
@@ -144,14 +151,6 @@ changes_row_id :: proc(model: ^Changes_Model, index: int) -> (u64, bool) {
 	return model.row_ids[index], true
 }
 
-// A title's first line, trimmed; empty lets the view name the turn.
-@(private = "file", require_results)
-changes_title_line :: proc(title: string) -> string {
-	line := title
-	if end := strings.index_any(line, "\r\n"); end >= 0 {line = line[:end]}
-	return strings.trim_space(line)
-}
-
 // How long ago a Unix-millisecond time was, as the Activity rows say it, to the minute.
 @(require_results)
 changes_age_text :: proc(at_ms: i64, now: time.Time) -> string {
@@ -220,49 +219,65 @@ changes_session_same :: proc(a, b: turns.Session) -> bool {
 	return a.pane_key != "" && a.pane_key == b.pane_key
 }
 
-// "<program> · <title>": the harness, then the title of the pane the agent runs in, or its newest turn's
-// title once that pane is gone. In temporary memory.
+// The title of the pane an agent runs in, cleaned, while that pane is open; "" and false once it is gone.
 @(private = "file", require_results)
-changes_agent_label :: proc(app: ^App, session: turns.Session, title: string) -> string {
-	name := title
-	if session.pane_key != "" {
-		if entry := turn_entry_find(app, session.pane_key); entry != nil {name = session_display_title(entry)}
-	}
-	name = changes_title_line(name)
-	if session.harness == "" {return name != "" ? name : "Agent"}
-	if name == "" {return session.harness}
-	return fmt.tprintf("%s \u00b7 %s", session.harness, name)
+changes_pane_title :: proc(app: ^App, session: turns.Session) -> (title: string, open: bool) {
+	if session.pane_key == "" {return}
+	entry := turn_entry_find(app, session.pane_key)
+	if entry == nil {return}
+	if _, _, found := session_pane_find(app, entry.id); !found {return}
+	return changes_title_clean(session_display_title(entry)), true
+}
+
+@(private = "file")
+changes_agent_release :: proc(agent: ^Changes_Agent) {
+	changes_session_delete(&agent.session)
+	delete(agent.title)
+	delete(agent.raw)
+	delete(agent.error)
+	delete(agent.worktree)
+	for file in agent.files {delete(file)}
+	delete(agent.name)
+	delete(agent.search)
 }
 
 @(private = "file")
 changes_agents_release :: proc(model: ^Changes_Model) {
-	for &agent in model.agents {
-		changes_session_delete(&agent.session)
-		delete(agent.title)
-	}
+	for &agent in model.agents {changes_agent_release(&agent)}
 	delete(model.agents)
-	model.agents = nil
+	delete(model.agent_rows)
+	model.agents, model.agent_rows = nil, nil
+	clear(&model.agent_list)
 }
 
-// Keeps a copy of a result's agents, so the source chips list them while the next read runs.
+// Keeps a copy of a result's agents, so the panel lists them while the next read runs. `main` is the
+// repository's main work tree, whose folder name the agents' work tree names drop.
 @(private = "file")
-changes_agents_set :: proc(model: ^Changes_Model, agents: []Turn_Agent) {
+changes_agents_set :: proc(model: ^Changes_Model, agents: []Turn_Agent, main: string) {
 	kept, err := make([]Changes_Agent, len(agents))
 	if err != nil {return}
+	rows, rows_error := make([]views.Changes_Agent, len(agents))
+	if rows_error != nil {
+		delete(kept)
+		return
+	}
 	for agent, i in agents {
 		session, _ := changes_session_clone(agent.session)
-		kept[i] = {session = session, title = changes_clone_text(agent.title)}
+		worktree := agent.worktree != "" ? changes_worktree_name(agent.worktree, main) : ""
+		kept[i] = {
+			session  = session,
+			title    = changes_clone_text(changes_title_clean(agent.title)),
+			raw      = changes_clone_text(agent.newest),
+			error    = changes_clone_text(changes_title_error(agent.newest)),
+			worktree = changes_clone_text(worktree),
+			turns    = agent.turns,
+			live     = agent.live,
+			latest   = agent.latest,
+		}
+		for file, k in agent.files {kept[i].files[k] = changes_clone_text(file)}
 	}
 	changes_agents_release(model)
-	model.agents = kept
-}
-
-// The source labels before the fixed scope labels are owned.
-@(private = "file")
-changes_sources_release :: proc(model: ^Changes_Model) {
-	for i in 0 ..< len(model.sources) - len(SOURCE_SCOPES) {delete(model.sources[i])}
-	delete(model.sources)
-	model.sources = nil
+	model.agents, model.agent_rows = kept, rows
 }
 
 @(private = "file")
@@ -271,38 +286,111 @@ changes_source_label_set :: proc(pane: ^Changes_Pane) {
 	pane.model.view.source_label = pane.scope == .Agent ? pane.model.agent_label : labels[pane.scope]
 }
 
-// Rebuilds the source chips' labels and the pane's agent label when a name changed, such as the title
-// of the pane an agent runs in; labels two agents share get " (2)" and on. True when anything changed.
+// Names the agents and says when each last worked and which group it is listed under, and names the
+// pane's own agent, which may not be listed yet. Names follow changes_agent_base_name, and agents that
+// share one are told apart by a file (changes_agent_names_settle). Lists them again when anything
+// changed, such as the title of the pane an agent runs in or the minute; true then.
 changes_sources_refresh :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
 	model := &pane.model
-	agents := len(model.agents)
-	bases := make([]string, agents, context.temp_allocator)
-	labels := make([]string, agents, context.temp_allocator)
-	for agent, i in model.agents {
-		bases[i] = changes_agent_label(app, agent.session, agent.title)
-		repeats := 0
-		for j in 0 ..< i {if bases[j] == bases[i] {repeats += 1}}
-		labels[i] = repeats > 0 ? fmt.tprintf("%s (%d)", bases[i], repeats + 1) : bases[i]
+	temp := context.temp_allocator
+	wall := host.clock_wall(&app.clock)
+	now := time.to_unix_nanoseconds(wall) / 1_000_000
+	offset := local_offset_seconds(wall)
+	count := len(model.agents)
+	names := make([]string, count, temp)
+	files := make([][TURN_AGENT_FILES]string, count, temp)
+	opens := make([]bool, count, temp)
+	for &agent, i in model.agents {
+		title: string
+		title, opens[i] = changes_pane_title(app, agent.session)
+		program := agent.session.harness
+		names[i] = changes_agent_base_name(agent.title, title, program, agent.worktree, agent.files[:])
+		files[i] = agent.files
 	}
-	own := changes_own_agent(pane)
-	agent_label := own >= 0 ? labels[own] : changes_agent_label(app, pane.agent, "")
-	changed := len(model.sources) != agents + len(SOURCE_SCOPES) || model.agent_label != agent_label
-	for label, i in labels {
-		if changed {break}
-		changed = model.sources[i] != label
-	}
-	if changed {
-		changes_text_set(&model.agent_label, agent_label)
-		changes_sources_release(model)
-		if sources, err := make([]string, agents + len(SOURCE_SCOPES)); err == nil {
-			for label, i in labels {sources[i] = changes_clone_text(label)}
-			scope_labels := views.CHANGES_SCOPE_LABELS
-			for scope, i in SOURCE_SCOPES {sources[agents + i] = scope_labels[scope]}
-			model.sources = sources
+	changes_agent_names_settle(names, files)
+	changed := false
+	for &agent, i in model.agents {
+		if agent.name != names[i] || agent.search == "" {
+			changes_text_set(&agent.name, names[i])
+			parts := [?]string{names[i], agent.session.harness, agent.worktree, agent.raw}
+			named := []string{strings.join(parts[:], " ", temp), strings.join(agent.files[:], " ", temp)}
+			changes_text_set(&agent.search, strings.to_lower(strings.join(named, " ", temp), temp))
+			changed = true
+		}
+		buf: [16]u8
+		ago := changes_ago(agent.latest, now, offset, buf[:])
+		if ago != string(agent.ago[:agent.ago_len]) {
+			agent.ago_len = copy(agent.ago[:], ago)
+			changed = true
+		}
+		rank, caption := changes_agent_group(agent.live, opens[i], agent.latest, now, offset)
+		row := views.Changes_Agent {
+			name     = agent.name,
+			program  = agent.session.harness,
+			worktree = agent.worktree != agent.name ? agent.worktree : "",
+			error    = agent.error,
+			ago      = string(agent.ago[:agent.ago_len]),
+			turns    = agent.turns,
+			live     = agent.live,
+			open     = opens[i],
+			group    = rank,
+			caption  = caption,
+		}
+		if model.agent_rows[i] != row {
+			model.agent_rows[i] = row
+			changed = true
 		}
 	}
+	own := changes_own_agent(pane)
+	label := own >= 0 ? names[own] : ""
+	if own < 0 {
+		title, _ := changes_pane_title(app, pane.agent)
+		label = changes_agent_base_name("", title, pane.agent.harness, "", nil)
+	}
+	if label != model.agent_label {
+		changes_text_set(&model.agent_label, label)
+		changed = true
+	}
+	if changed || len(model.agent_list) == 0 {changes_sources_list(pane)}
 	changes_source_label_set(pane)
 	return changed
+}
+
+// Lists the agents the panel shows: those whose search text holds every word of the search, in any case, or
+// with no search every agent, grouped by rank and newest first within a group. The keys' highlight stays on a
+// listed row.
+changes_sources_list :: proc(pane: ^Changes_Pane) {
+	model := &pane.model
+	temp := context.temp_allocator
+	clear(&model.agent_list)
+	words := strings.fields(strings.to_lower(ui.field_string(&pane.source_search), temp), temp)
+	if len(words) == 0 {
+		for rank in CHANGES_GROUP_WORKING ..= CHANGES_GROUP_OLDER {
+			for row, i in model.agent_rows {
+				if row.group == rank {append(&model.agent_list, i)}
+			}
+		}
+	} else {
+		for agent, i in model.agents {
+			matches := true
+			for word in words {
+				if !strings.contains(agent.search, word) {
+					matches = false
+					break
+				}
+			}
+			if matches {append(&model.agent_list, i)}
+		}
+	}
+	pane.source_highlight = min(pane.source_highlight, len(model.agent_list) - 1)
+}
+
+// Points the view at the agents the model keeps and the list, the search and its highlight the pane keeps.
+changes_sources_view :: proc(pane: ^Changes_Pane) {
+	view := &pane.model.view
+	view.agents, view.agent_rows = pane.model.agent_rows, pane.model.agent_list[:]
+	view.source_search, view.source_highlight = &pane.source_search, pane.source_highlight
+	view.source_agent = changes_own_agent(pane)
 }
 
 @(private = "file")
@@ -336,16 +424,16 @@ changes_agent_set :: proc(app: ^App, pane: ^Changes_Pane, agent: turns.Session) 
 	changes_model_changed(app, pane)
 }
 
-// Picks a source chip: an agent shows its turns, the others name a scope.
-changes_source_pick :: proc(app: ^App, pane: ^Changes_Pane, index: int) {
-	model := &pane.model
-	if index < 0 || index >= len(model.sources) {return}
-	agents := len(model.sources) - len(SOURCE_SCOPES)
-	if index >= agents {
-		scopes := SOURCE_SCOPES
-		changes_scope_set(app, pane, scopes[index - agents])
-	} else if index < len(model.agents) {
-		changes_agent_set(app, pane, model.agents[index].session)
+// Picks source row `row` of the panel (views.changes_source_row_target): an agent shows its turns, the others
+// name a scope.
+changes_source_pick :: proc(app: ^App, pane: ^Changes_Pane, row: int) {
+	changes_sources_view(pane)
+	scope, agent, ok := views.changes_source_row_target(&pane.model.view, row)
+	if !ok {return}
+	if scope != .Agent {
+		changes_scope_set(app, pane, scope)
+	} else if agent >= 0 && agent < len(pane.model.agents) {
+		changes_agent_set(app, pane, pane.model.agents[agent].session)
 	}
 }
 
@@ -397,12 +485,16 @@ changes_view_release :: proc(model: ^Changes_Model) {
 	delete(model.row_ids)
 	for detail in model.details {delete(detail)}
 	delete(model.details)
+	for title in model.titles {delete(title)}
+	delete(model.titles)
+	for age in model.ages {delete(age)}
+	delete(model.ages)
 	for label in model.file_labels {delete(label)}
 	delete(model.file_labels)
 	for path in model.file_paths {delete(path)}
 	delete(model.file_paths)
 	delete(model.file_rows)
-	view.turns, model.row_ids, model.details = nil, nil, nil
+	view.turns, model.row_ids, model.details, model.titles, model.ages = nil, nil, nil, nil, nil
 	model.file_labels, model.file_paths, model.file_rows = nil, nil, nil
 	changes_shown_release(model)
 	model.diff = {}
@@ -414,22 +506,44 @@ changes_view_alloc :: proc(model: ^Changes_Model, rows, files: int) -> bool {
 	turn_rows, turn_error := make([]views.Changes_Turn, rows)
 	ids, ids_error := make([]u64, rows)
 	details, details_error := make([]string, rows)
+	titles, titles_error := make([]string, rows)
+	ages, ages_error := make([]string, rows)
 	labels, labels_error := make([]string, files)
 	paths, paths_error := make([]string, files)
 	rows_list, rows_error := make([]ui.Dropdown_Row, files)
-	if turn_error != nil || ids_error != nil || details_error != nil || labels_error != nil ||
-	   paths_error != nil || rows_error != nil {
+	if turn_error != nil || ids_error != nil || details_error != nil || titles_error != nil ||
+	   ages_error != nil || labels_error != nil || paths_error != nil || rows_error != nil {
 		delete(turn_rows)
 		delete(ids)
 		delete(details)
+		delete(titles)
+		delete(ages)
 		delete(labels)
 		delete(paths)
 		delete(rows_list)
 		return false
 	}
-	view.turns, model.row_ids, model.details = turn_rows, ids, details
+	view.turns, model.row_ids, model.details, model.titles, model.ages = turn_rows, ids, details, titles, ages
 	model.file_labels, model.file_paths, model.file_rows = labels, paths, rows_list
 	return true
+}
+
+// Says when each listed turn ended, as the detail under the strip ("5m ago") and the turn rows ("5m", "Fri")
+// say it; an open turn is working.
+@(private = "file")
+changes_turn_ages_set :: proc(model: ^Changes_Model, rows: []Turn_Row, now: time.Time) {
+	view := &model.view
+	now_ms := time.to_unix_nanoseconds(now) / 1_000_000
+	offset := local_offset_seconds(now)
+	for row, i in rows {
+		at := row.ended > 0 ? row.ended : row.started
+		delete(model.details[i])
+		delete(model.ages[i])
+		buf: [16]u8
+		model.details[i] = changes_clone_text(row.live ? LIVE_DETAIL : changes_age_text(at, now))
+		model.ages[i] = changes_clone_text(row.live ? "" : changes_ago(at, now_ms, offset, buf[:]))
+		view.turns[i].detail, view.turns[i].ago = model.details[i], model.ages[i]
+	}
 }
 
 // The path a file goes by: its new path, or the old one for a deleted file.
@@ -625,9 +739,9 @@ changes_model_fold_all :: proc(model: ^Changes_Model, collapse: bool) {
 	changes_expanded_sync(view)
 }
 
-// Replaces the view's turns and diff with a turn query's, and the agents the source chips list. Nothing
-// here takes the result: the view borrows its diff and titles until the next fill, and whoever owns the
-// result keeps it alive.
+// Replaces the view's turns and diff with a turn query's, and the agents the panel lists. Nothing here
+// takes the result: the view borrows its diff until the next fill, and whoever owns the result keeps it
+// alive.
 changes_fill_query :: proc(
 	app: ^App,
 	pane: ^Changes_Pane,
@@ -639,7 +753,7 @@ changes_fill_query :: proc(
 	anchor_id, anchored := changes_row_id(model, pane.anchor)
 	cursor_id, cursored := changes_row_id(model, pane.cursor)
 	changes_view_release(model)
-	if q.error == .None {changes_agents_set(model, q.agents)}
+	if q.error == .None {changes_agents_set(model, q.agents, q.main_worktree)}
 	_ = changes_sources_refresh(app, pane)
 	changes_text_set(&model.repository_key, q.repository)
 	label := q.error == .None ? changes_folder_name(q.worktree) : ""
@@ -658,19 +772,21 @@ changes_fill_query :: proc(
 	all_agents := pane.scope == .Repository
 	for row, i in q.rows {
 		model.row_ids[i] = row.id
-		detail := row.live ? LIVE_DETAIL : changes_age_text(row.ended > 0 ? row.ended : row.started, now)
-		model.details[i] = changes_clone_text(detail)
+		if changes_title_error(row.title) == "" {
+			model.titles[i] = changes_clone_text(changes_title_clean(row.title))
+		}
 		view.turns[i] = {
-			title   = changes_title_line(row.title),
-			detail  = model.details[i],
+			title   = model.titles[i],
 			files   = row.files,
 			added   = row.added,
 			removed = row.removed,
 			between = row.kind == .Between,
 			live    = row.live,
+			failed  = row.end_state == .Error,
 			agent   = all_agents ? row.agent : -1,
 		}
 	}
+	changes_turn_ages_set(model, q.rows, now)
 	diff := Changes_Diff{q.diff.files, q.highlights, q.marked, q.ambiguous}
 	if !changes_files_fill(pane, diff) {
 		changes_notice_set(model, .Failed, "Out of memory.")
@@ -686,12 +802,11 @@ changes_fill_query :: proc(
 	changes_notice_set(model, notice, detail)
 }
 
-// Replaces the view's diff with a git scope's, and the agents the source chips list; git scopes list
-// no turns.
+// Replaces the view's diff with a git scope's, and the agents the panel lists; git scopes list no turns.
 changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	model, view := &pane.model, &pane.model.view
 	changes_view_release(model)
-	if r.error == .None {changes_agents_set(model, r.agents)}
+	if r.error == .None {changes_agents_set(model, r.agents, r.main_worktree)}
 	_ = changes_sources_refresh(app, pane)
 	label := r.error == .None ? changes_folder_name(r.worktree) : ""
 	changes_text_set(&view.repository, label)
@@ -779,20 +894,6 @@ changes_own_agent :: proc(pane: ^Changes_Pane) -> int {
 	return -1
 }
 
-// The source chip that is lit: the pane's own agent in the Agent scope, else the chip of the scope; -1 when
-// the agent is not listed.
-@(require_results)
-changes_source_current :: proc(pane: ^Changes_Pane) -> int {
-	agents := len(pane.model.sources) - len(SOURCE_SCOPES)
-	if agents < 0 {return -1}
-	if pane.scope == .Agent {return changes_own_agent(pane)}
-	scopes := SOURCE_SCOPES
-	for scope, i in scopes {
-		if scope == pane.scope {return agents + i}
-	}
-	return -1
-}
-
 // Picks a worktree chip: 0 follows the agent, the others a worktree. Asks again when it changed.
 changes_worktree_pick :: proc(app: ^App, pane: ^Changes_Pane, choice: int) {
 	model := &pane.model
@@ -826,7 +927,7 @@ changes_model_destroy :: proc(pane: ^Changes_Pane) {
 	changes_model_clear(pane)
 	changes_worktrees_release(model)
 	changes_agents_release(model)
-	changes_sources_release(model)
+	delete(model.agent_list)
 	delete(model.agent_label)
 	delete(model.watched)
 	delete(model.repository_key)
@@ -987,11 +1088,11 @@ changes_recording_changed :: proc(app: ^App) {
 	}
 }
 
-// What a pane keeps up on each poll: the setting it last saw, the ages in its rows and the names its
-// source chips show. True when the view changed and the windows need a frame.
+// What a pane keeps up on each poll: the setting it last saw, the ages in its rows and the names and
+// groups its panel lists. True when the view changed and the windows need a frame.
 @(require_results)
 changes_model_poll :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
-	model, view := &pane.model, &pane.model.view
+	model := &pane.model
 	if model.recording != app.settings.turns.record {
 		changes_model_changed(app, pane)
 		return false
@@ -1003,14 +1104,7 @@ changes_model_poll :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
 		#partial switch &content in model.content {
 		case Result_Query:
 			if len(content.rows) == len(model.details) {
-				for row, i in content.rows {
-					if row.live {continue}
-					delete(model.details[i])
-					model.details[i] = changes_clone_text(
-						changes_age_text(row.ended > 0 ? row.ended : row.started, wall),
-					)
-					view.turns[i].detail = model.details[i]
-				}
+				changes_turn_ages_set(model, content.rows, wall)
 				changed = true
 			}
 		}

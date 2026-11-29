@@ -253,70 +253,158 @@ changes_tools_menu_hangs_under_the_collapsed_button_and_answers_first :: proc(t:
 	testing.expect_value(t, g.filter_popover.y, menu.y)
 }
 
+// Five agents as the panel lists them: one working, one with an open pane and an error title, two from
+// yesterday and one older.
+@(private = "file")
+AGENTS := [5]views.Changes_Agent {
+	{name = "Fix the parser", program = "claude", ago = "now", turns = 3, live = true, caption = "Working"},
+	{
+		name = "pane-area-tabs",
+		program = "omp",
+		ago = "5m",
+		turns = 8,
+		open = true,
+		group = 1,
+		caption = "Open panes",
+		error = "Usage limit reached",
+	},
+	{name = "remote-pwa", program = "omp", ago = "19h", turns = 2, group = 3, caption = "Yesterday"},
+	{name = "a.odin, b.odin", program = "codex", ago = "20h", turns = 1, group = 3, caption = "Yesterday"},
+	{name = "Older work", program = "claude", ago = "Nov 17", turns = 4, group = 9, caption = "Last week and older"},
+}
+
 @(test)
-changes_panel_lists_the_source_and_worktree_chips :: proc(t: ^testing.T) {
+changes_panel_lists_the_sources_beside_the_source :: proc(t: ^testing.T) {
 	f: Changes_Fixture
 	view: views.Changes_View
 	if !fixture_make(t, &f, &view) {return}
 	defer font.system_destroy(f.fonts)
 	state: views.Changes_State
 	defer views.changes_state_destroy(&state)
-	sources := [6]string {
-		"Claude Code",
-		"Codex",
-		"All agents",
-		"Uncommitted changes",
-		"Staged changes",
-		"Unstaged changes",
-	}
-	view.sources, view.source_current = sources[:], 1
+	search: ui.Text_Field
+	defer delete(search.bytes)
+	agents := AGENTS
+	listed := [5]int{0, 1, 2, 3, 4}
+	view.agents, view.agent_rows, view.source_agent, view.source_highlight = agents[:], listed[:], 1, -1
+	view.source_search, view.source_label = &search, "pane-area-tabs"
 
+	// Wide: the left column is 290 of the panel's 820, its search field and All agents row at the top and the
+	// three git scopes pinned at its foot under a hairline; the list fills what is between.
 	g := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
-	if !testing.expect_value(t, len(g.source_chips), 6) {return}
-	testing.expect_value(t, len(g.worktree_chips), 0)
-	inner := render.Rect{g.panel.x + 12, g.panel.y, g.panel.width - 24, g.panel.height}
-	for chip, i in g.source_chips {
-		testing.expect_value(t, chip.height, f32(24))
-		testing.expect(t, chip.x >= inner.x && chip.x + chip.width <= inner.x + inner.width)
-		testing.expect(t, chip.y >= g.source_caption.y + g.source_caption.height)
-		testing.expect(t, chip.y + chip.height <= g.panel.y + g.panel.height)
-		if i > 0 {
-			before := g.source_chips[i - 1]
-			// In order, left to right and then down, never overlapping.
-			beside := chip.y == before.y && chip.x >= before.x + before.width + 4
-			below := chip.y >= before.y + before.height + 4 && chip.x == inner.x
-			testing.expect(t, beside || below)
-		}
+	testing.expect_value(t, g.panel, render.Rect{8, 36, 820, 460})
+	testing.expect_value(t, g.source_search, render.Rect{16, 44, 276, 28})
+	testing.expect_value(t, g.source_all, render.Rect{16, 76, 276, 28})
+	testing.expect_value(t, g.source_scopes[0], render.Rect{16, 406, 276, 28})
+	testing.expect_value(t, g.source_scopes[2], render.Rect{16, 462, 276, 28})
+	testing.expect_value(t, g.source_rule, render.Rect{16, 401, 276, 1})
+	testing.expect_value(t, g.source_list, render.Rect{16, 108, 276, 289})
+	// Grouped: a caption leads each group, then its rows, 28 tall.
+	captions, rows: [dynamic]string
+	defer delete(captions)
+	defer delete(rows)
+	for item in g.source_items {
+		if item.agent < 0 {append(&captions, item.caption)} else {append(&rows, agents[item.agent].name)}
+		if item.agent >= 0 {testing.expect_value(t, item.height, f32(28))}
 	}
-	// The first three fit on one row of a wide panel.
-	testing.expect_value(t, g.source_chips[2].y, g.source_chips[0].y)
+	want_captions := []string{"Working", "Open panes", "Yesterday", "Last week and older"}
+	if testing.expect_value(t, len(captions), len(want_captions)) {
+		for caption, i in want_captions {testing.expect_value(t, captions[i], caption)}
+	}
+	testing.expect_value(t, len(rows), 5)
+	testing.expect_value(t, g.source_total, f32(4) * g.source_items[0].height + 5 * 28)
 
-	// Closed, the chips are not there to hit; open, each answers with its index.
-	x, y := middle(g.source_chips[3])
-	testing.expect(t, views.changes_hit(g, &view, &state, x, y).part != .Source_Chip)
+	// Closed, nothing of the panel answers; open, each row answers with its source row, a caption with nothing.
+	search_x, search_y := middle(g.source_search)
+	testing.expect(t, views.changes_hit(g, &view, &state, search_x, search_y).part != .Source_Search)
 	state.panel_open = true
-	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Source_Chip, 3, 0})
-
-	// A narrow panel wraps them onto more rows, each still inside it.
-	narrow := views.changes_geometry({0, 0, 300, 600}, 1, &view, &f.text)
-	testing.expect_value(t, narrow.panel.width, f32(284))
-	testing.expect(t, narrow.source_chips[5].y > narrow.source_chips[0].y)
-	for chip in narrow.source_chips {
-		testing.expect(t, chip.x >= narrow.panel.x && chip.x + chip.width <= narrow.panel.x + narrow.panel.width)
+	testing.expect_value(t, views.changes_hit(g, &view, &state, search_x, search_y), views.Changes_Hit{.Source_Search, 0, 0})
+	x, y := middle(g.source_all)
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Source_Row, 0, 0})
+	for row in 1 ..= 5 {
+		x, y = middle(views.changes_source_row_rect(g, &state, &view, row))
+		testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Source_Row, row, 0})
 	}
-	testing.expect(t, narrow.step_back.y > narrow.source_chips[5].y + 24)
+	x, y = middle(g.source_scopes[1])
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Source_Row, 7, 0})
+	caption := g.source_items[0]
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, g.source_list.y + caption.height / 2), views.Changes_Hit{})
+	testing.expect_value(t, views.changes_source_rows(&view), 9)
+	scope, agent, ok := views.changes_source_row_target(&view, 2)
+	testing.expect(t, ok && scope == .Agent && agent == 1)
+	scope, _, ok = views.changes_source_row_target(&view, 0)
+	testing.expect(t, ok && scope == .Repository)
+	scope, _, ok = views.changes_source_row_target(&view, 8)
+	testing.expect(t, ok && scope == .Unstaged)
+	_, _, ok = views.changes_source_row_target(&view, 9)
+	testing.expect(t, !ok)
+	testing.expect_value(t, views.changes_source_row_label(&view, 6), "Uncommitted changes")
+	testing.expect_value(t, views.changes_source_current(&view), 2)
 
-	// A git scope lists its worktrees instead of turns, and the strip goes.
+	// The right column names the agent, then its meta line with Go to pane, which answers, while its pane is open.
+	testing.expect_value(t, g.detail_title.x, f32(8 + 290 + 1 + 14))
+	go_to := g.go_to_pane
+	testing.expect(t, go_to.width > 0 && go_to.height == 20)
+	testing.expect(t, go_to.y >= g.detail_meta.y && go_to.y + go_to.height <= g.detail_meta.y + g.detail_meta.height)
+	testing.expect(t, go_to.x + go_to.width <= g.panel.x + g.panel.width - 14)
+	x, y = middle(go_to)
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Go_To_Pane, 0, 0})
+	view.source_agent = 2
+	closed := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
+	testing.expect_value(t, closed.go_to_pane, render.Rect{})
+	view.source_agent = 1
+
+	// Narrow: the left column takes at least 200, at most half the panel, and the right column the rest.
+	narrow := views.changes_geometry({0, 0, 400, 600}, 1, &view, &f.text)
+	testing.expect_value(t, narrow.panel.width, f32(384))
+	testing.expect_value(t, narrow.source_column.width, f32(192))
+	testing.expect_value(t, narrow.detail_title.x, f32(8 + 192 + 1 + 14))
+	testing.expect(t, narrow.go_to_pane.x + narrow.go_to_pane.width <= narrow.panel.x + narrow.panel.width - 14)
+	testing.expect(t, narrow.step_back.x >= narrow.detail_title.x)
+	mid := views.changes_geometry({0, 0, 700, 600}, 1, &view, &f.text)
+	testing.expect_value(t, mid.source_column.width, f32(246))
+
+	// A short pane scrolls the list, and revealing a row brings it whole into view.
+	short := views.changes_geometry({0, 0, 900, 300}, 1, &view, &f.text)
+	if testing.expect(t, short.source_list.height > 0 && short.source_list.height < short.source_total) {
+		testing.expect(t, views.changes_source_reveal(&state, short, 5))
+		last := views.changes_source_row_rect(short, &state, &view, 5)
+		testing.expect_value(t, last.height, f32(28))
+		testing.expect(t, views.changes_scroll_sources(&state, short, -10_000))
+		testing.expect_value(t, state.source_scroll, 0)
+		_, shown := views.changes_sources_scrollbar(&state, short)
+		testing.expect(t, shown)
+	}
+
+	// Searching lists the matches flat, without captions; with none it says so.
+	testing.expect(t, ui.field_set(&search, "pa") == nil)
+	matched := [1]int{1}
+	view.agent_rows = matched[:]
+	flat := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
+	if testing.expect_value(t, len(flat.source_items), 1) {testing.expect_value(t, flat.source_items[0].row, 1)}
+	box, boxed := views.changes_source_search_box(flat, &view, &f.text)
+	testing.expect(t, boxed && box.rect.x > flat.source_search.x && box.rect.x + box.rect.width < flat.source_search.x + flat.source_search.width)
+	view.agent_rows = nil
+	none := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
+	if testing.expect_value(t, len(none.source_items), 1) {
+		testing.expect_value(t, none.source_items[0].caption, "No agent matches")
+	}
+	testing.expect_value(t, views.changes_source_rows(&view), 4)
+	view.agent_rows = listed[:]
+
+	// A git scope shows its worktree chips under the heading instead of turns, and the strip goes.
 	labels := [3]string{"Follow the agent", "odin-wt-a", "odin-wt-b"}
 	view.scope, view.turns, view.first, view.last = .Uncommitted, nil, -1, -1
 	view.worktree_labels, view.worktree_current = labels[:], 1
 	git := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
 	if !testing.expect_value(t, len(git.worktree_chips), 3) {return}
-	testing.expect(t, git.worktree_caption.y >= git.source_chips[0].y + 24)
+	testing.expect(t, git.worktree_caption.y >= git.detail_title.y + git.detail_title.height)
 	testing.expect(t, git.worktree_chips[0].y >= git.worktree_caption.y + git.worktree_caption.height)
+	testing.expect_value(t, git.worktree_chips[0].x, git.detail_title.x)
 	testing.expect_value(t, git.turns_caption, render.Rect{})
 	testing.expect_value(t, git.strip, render.Rect{})
+	testing.expect_value(t, git.go_to_pane, render.Rect{})
+	testing.expect_value(t, views.changes_source_current(&view), 6)
 	x, y = middle(git.worktree_chips[2])
 	testing.expect_value(t, views.changes_hit(git, &view, &state, x, y), views.Changes_Hit{.Worktree_Chip, 2, 0})
 	// A git scope with no other worktrees has no Worktree section.
@@ -326,8 +414,8 @@ changes_panel_lists_the_source_and_worktree_chips :: proc(t: ^testing.T) {
 	testing.expect_value(t, lone.worktree_caption, render.Rect{})
 
 	// The panel never leaves a short or narrow pane.
-	short := views.changes_geometry({0, 0, 900, 200}, 1, &view, &f.text)
-	testing.expect(t, short.panel.y + short.panel.height <= 200 - 8)
+	tiny := views.changes_geometry({0, 0, 900, 200}, 1, &view, &f.text)
+	testing.expect(t, tiny.panel.y + tiny.panel.height <= 200 - 8)
 	sliver := views.changes_geometry({0, 0, 100, 400}, 1, &view, &f.text)
 	testing.expect(t, sliver.panel.x >= 8 && sliver.panel.x + sliver.panel.width <= 100 - 8)
 }
@@ -490,8 +578,12 @@ changes_draw_paints_the_row_the_panel_the_menu_and_the_overview :: proc(t: ^test
 	view.source_label = "A very long agent name that cannot possibly fit in a narrow row at all"
 	view.shown_added, view.shown_removed = 120, 30
 	view.first, view.last = 1, 3
-	sources := [3]string{"Claude Code", "All agents", "Uncommitted changes"}
-	view.sources, view.source_current = sources[:], 0
+	agents := AGENTS
+	listed := [5]int{0, 1, 2, 3, 4}
+	view.agents, view.agent_rows, view.source_agent, view.source_highlight = agents[:], listed[:], 1, -1
+	search: ui.Text_Field
+	defer delete(search.bytes)
+	view.source_search = &search
 	expand_files(&f, &view)
 
 	// The row's text stays inside the summary and the files button at every width, clipped when nothing else is left to give up.
@@ -511,7 +603,7 @@ changes_draw_paints_the_row_the_panel_the_menu_and_the_overview :: proc(t: ^test
 		testing.expect(t, inside > 0 || g.summary.width < 60)
 	}
 
-	// Open, the panel paints its captions and chips inside itself, and no Files section.
+	// Open, the panel paints its sources, heading and turn rows inside itself, and no Files section.
 	g := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text, &state)
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
 	closed := 0
@@ -523,20 +615,25 @@ changes_draw_paints_the_row_the_panel_the_menu_and_the_overview :: proc(t: ^test
 	}
 	state.panel_open = true
 	if !draw_into(t, &f, &list, &view, &state, g) {return}
-	painted, on_chip := 0, 0
+	painted, on_all, on_turn := 0, 0, 0
+	all := g.source_all
+	turn := views.changes_turn_row_rect(g, &state, &view, 0)
 	for glyph in list.glyphs {
 		y := glyph.rect.y + glyph.rect.height / 2
 		if y < g.panel.y || y >= g.panel.y + g.panel.height {continue}
 		if glyph.rect.x < g.panel.x || glyph.rect.x >= g.panel.x + g.panel.width {continue}
 		painted += 1
-		chip := g.source_chips[1]
-		if y >= chip.y && y < chip.y + chip.height && glyph.rect.x >= chip.x && glyph.rect.x < chip.x + chip.width {
-			on_chip += 1
+		if y >= all.y && y < all.y + all.height && glyph.rect.x >= all.x && glyph.rect.x < all.x + all.width {
+			on_all += 1
+		}
+		if y >= turn.y && y < turn.y + turn.height && glyph.rect.x >= turn.x && glyph.rect.x < turn.x + turn.width {
+			on_turn += 1
 		}
 	}
 	testing.expect(t, painted > closed)
-	// "All agents".
-	testing.expect(t, on_chip >= 8)
+	// "All agents" and its count, and "Turn 5" with its title.
+	testing.expect(t, on_all >= 10)
+	testing.expect(t, on_turn >= 6)
 
 	// The ⋯ menu paints every row when the header is collapsed.
 	state.panel_open, state.tools_open = false, true

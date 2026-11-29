@@ -6,8 +6,8 @@ import "core:math"
 import "cosmos:ui"
 
 // The turn strip and what goes with it: the step buttons around the strip (one bar per turn, oldest at the
-// left), the range label that opens the turn list, the turn list, and the diff filter's bar and popover.
-// changes_panel.odin lays the strip out in the panel.
+// left), the range label, the turn rows under it, and the diff filter's bar and popover. changes_panel.odin
+// lays the strip and the turn rows out in the panel.
 
 // Terminal palette entries the All agents scope tints each agent's bars with, in agent order.
 CHANGES_AGENT_PALETTE :: [6]int{4, 5, 6, 2, 3, 1}
@@ -30,10 +30,6 @@ STRIP_BETWEEN_MAX :: f32(8)
 // The room under the bars, and between a selected run and its outline.
 @(private = "file")
 STRIP_INSET :: f32(2)
-@(private = "file")
-TURN_LIST_WIDTH :: f32(320)
-@(private = "file")
-TURN_LIST_ROWS :: 10
 @(private)
 RANGE_LABEL_BYTES :: 64
 @(private)
@@ -172,8 +168,7 @@ toolbar_take :: proc(x: ^f32, right, width, top, height, gap: f32) -> render.Rec
 @(private = "file")
 range_label_width :: proc(view: ^Changes_View, body: ^ui.Text, scale: f32) -> f32 {
 	buf: [RANGE_LABEL_BYTES]u8
-	width := ui.text_width(body, changes_range_label(view, buf[:]))
-	width += 2 * ui.CONTROL_INSET * scale + (ui.SPACE_1 + ui.ICON_INDICATOR) * scale
+	width := ui.text_width(body, changes_range_label(view, buf[:])) + 2 * ui.CONTROL_INSET * scale
 	if changes_live_index(view) >= 0 {width += (ui.ICON_INDICATOR + ui.SPACE_1) * scale}
 	return math.ceil(width)
 }
@@ -252,59 +247,46 @@ changes_strip_marker_rect :: proc(
 	return older_count > 0 ? g.strip_older : {}
 }
 
-// Places the turn list under the range label, inside the pane.
-@(private)
-turn_list_place :: proc(g: ^Changes_Geometry, view: ^Changes_View) {
-	count := len(view.turns)
-	if count == 0 || g.range_label.width <= 0 || g.turn_row <= 0 {return}
-	s := g.scale
-	pad := ui.SPACE_2 * s
-	area := g.area
-	width := min(math.round(TURN_LIST_WIDTH * s), max(0, area.width - 2 * pad))
-	x := clamp(g.range_label.x, area.x + pad, max(area.x + pad, area.x + area.width - pad - width))
-	y := g.range_label.y + g.range_label.height + ui.SPACE_1 * s
-	rows := f32(min(count, TURN_LIST_ROWS))
-	height := min(rows * g.turn_row + 2 * ui.OVERLAY_PADDING * s, max(0, area.y + area.height - pad - y))
-	if width <= 0 || height <= 0 {return}
-	g.turn_list = {x, y, width, height}
-}
-
-// The scrolling rows inside the turn list.
-@(private = "file")
-turn_list_rows :: proc(g: Changes_Geometry) -> render.Rect {
-	pad := ui.OVERLAY_PADDING * g.scale
-	r := g.turn_list
-	return {r.x + pad, r.y + pad, max(0, r.width - 2 * pad), max(0, r.height - 2 * pad)}
-}
-
 @(private)
 turn_list_limit :: proc(g: Changes_Geometry, view: ^Changes_View) -> int {
-	return max(0, len(view.turns) * int(g.turn_row) - int(turn_list_rows(g).height))
+	return max(0, len(view.turns) * int(g.turn_row) - int(g.turn_list.height))
 }
 
-// The turn list row at `y`, or -1 on the list's padding.
+// The turn row at `y`, or -1 past the last.
 @(private)
 turn_list_row_at :: proc(g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, y: f32) -> int {
-	rows := turn_list_rows(g)
+	rows := g.turn_list
 	if g.turn_row <= 0 || y < rows.y || y >= rows.y + rows.height {return -1}
 	row := int((y - rows.y + f32(state.turn_list_scroll)) / g.turn_row)
 	return row < len(view.turns) ? row : -1
 }
 
-// The turn list's own scrollbar in `bar_state`'s look; `visible` is false when the rows fit.
+// Turn `index`'s row as drawn, cut to the rows' room; empty when it is out of view.
+changes_turn_row_rect :: proc(
+	g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, index: int,
+) -> render.Rect {
+	rows := g.turn_list
+	if index < 0 || index >= len(view.turns) || rows.height <= 0 {return {}}
+	top := rows.y + f32(index) * g.turn_row - f32(state.turn_list_scroll)
+	y0, y1 := max(top, rows.y), min(top + g.turn_row, rows.y + rows.height)
+	if y1 <= y0 {return {}}
+	return {rows.x, y0, rows.width, y1 - y0}
+}
+
+// The turn rows' scrollbar in `bar_state`'s look; `visible` is false when the rows fit.
 changes_turn_list_scrollbar :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, bar_state := ui.Scrollbar_State.Collapsed,
 ) -> (bar: ui.Scrollbar, visible: bool) {
-	rows := turn_list_rows(g)
+	if g.turn_list.height <= 0 {return}
 	extent := ui.Scroll_Extent {
 		total   = len(view.turns) * int(g.turn_row),
-		visible = int(rows.height),
+		visible = int(g.turn_list.height),
 		offset  = state.turn_list_scroll,
 	}
-	return ui.scrollbar_layout(rows, extent, bar_state, g.scale)
+	return ui.scrollbar_layout(g.turn_list, extent, bar_state, g.scale)
 }
 
-// One page of a held track press toward (x, y) on the turn list's scrollbar; see scrollbar_page.
+// One page of a held track press toward (x, y) on the turn rows' scrollbar; see scrollbar_page.
 changes_turn_list_page :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, x, y: f32, side: ui.Scroll_Side,
 ) -> ui.Scroll_Page {
@@ -315,7 +297,7 @@ changes_turn_list_page :: proc(
 	return result
 }
 
-// Scrolls the turn list by `delta` pixels, positive toward older turns; true when it moved.
+// Scrolls the turn rows by `delta` pixels, positive toward older turns; true when they moved.
 changes_scroll_turn_list :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, delta: int,
 ) -> bool {
@@ -324,12 +306,12 @@ changes_scroll_turn_list :: proc(
 	return state.turn_list_scroll != before
 }
 
-// Scrolls the turn list just far enough to show row `index` whole; true when it moved.
+// Scrolls the turn rows just far enough to show row `index` whole; true when they moved.
 changes_turn_list_reveal :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, index: int,
 ) -> bool {
 	if index < 0 || index >= len(view.turns) || g.turn_row <= 0 {return false}
-	row, visible := int(g.turn_row), int(turn_list_rows(g).height)
+	row, visible := int(g.turn_row), int(g.turn_list.height)
 	top := index * row
 	target := state.turn_list_scroll
 	if top < target {
@@ -411,9 +393,9 @@ changes_strip_reveal :: proc(state: ^Changes_State, g: Changes_Geometry, view: ^
 	return offset != before
 }
 
-// Reveals the selection when the strip's room, the turn count or the selection changed since the last
-// draw, and reports whether that moved the strip; otherwise only clamps, so a paged or wheel-scrolled
-// strip stays where it was put.
+// Reveals the selection in the strip and the turn rows when the strip's room, the turn count or the selection
+// changed since the last draw, and reports whether that moved the strip; otherwise only clamps, so a paged or
+// scrolled strip or list stays where it was put.
 @(private)
 strip_follow :: proc(state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View) -> (moved: bool) {
 	count := len(view.turns)
@@ -423,6 +405,7 @@ strip_follow :: proc(state: ^Changes_State, g: Changes_Geometry, view: ^Changes_
 		return false
 	}
 	moved = changes_strip_reveal(state, g, view)
+	_ = changes_turn_list_reveal(state, g, view, view.first)
 	state.strip_seen_room, state.strip_seen_turns, state.strip_seen_first = g.strip_room, count, view.first
 	return
 }
@@ -514,7 +497,7 @@ step_draw :: proc(
 	return .None
 }
 
-// The range label with its chevron, led by the working spinner while a turn is live.
+// The range label, led by the working spinner while a turn is live.
 @(private = "file")
 range_label_draw :: proc(
 	list: ^render.Draw_List,
@@ -522,31 +505,18 @@ range_label_draw :: proc(
 	theme: Theme,
 	g: Changes_Geometry,
 	view: ^Changes_View,
-	state: ^Changes_State,
-	pointer: [2]f32,
 	phase: f32,
 ) -> (
 	status: render.Build_Status,
 	spinning: bool,
 ) {
-	if g.range_label.width <= 0 {return .Ok, false}
+	r := g.range_label
+	if r.width <= 0 {return .Ok, false}
 	s := g.scale
-	hover, press := changes_lit(state, {.Range_Label, 0, 0})
-	b := ui.Button {
-		rect     = g.range_label,
-		hover    = hover,
-		press    = press,
-		radius   = ui.RADIUS_CONTROL,
-		selected = state.turn_list_open,
-	}
-	face, ink, err := ui.button_draw(list, theme, b, s, pointer)
-	if err != .None {return .Ok, false}
-	inset := ui.CONTROL_INSET * s
 	icon := ui.ICON_INDICATOR * s
-	x := face.x + inset
-	chevron := render.Rect{face.x + face.width - inset - icon, face.y, icon, face.height}
+	x := r.x + ui.CONTROL_INSET * s
 	if changes_live_index(view) >= 0 {
-		mark := render.Rect{x, face.y, icon, face.height}
+		mark := render.Rect{x, r.y, icon, r.height}
 		if status = status_glyph_draw(list, text, theme, mark, WORKING_MARK, phase, s); status != .Ok {return}
 		spinning = true
 		x += icon + ui.SPACE_1 * s
@@ -555,12 +525,9 @@ range_label_draw :: proc(
 	buf: [RANGE_LABEL_BYTES]u8
 	label := changes_range_label(view, buf[:])
 	status = ui.draw_fading_text(
-		&body, list, label, x, ui.baseline_in(face.y, face.height, &body), theme.text,
-		max(0, chevron.x - ui.SPACE_1 * s - x),
+		&body, list, label, x, ui.baseline_in(r.y, r.height, &body), theme.text, max(0, r.x + r.width - x),
 	)
-	if status != .Ok {return}
-	ui.icon_draw(list, .Chevron_Down, chevron, ink, ui.ICON_INDICATOR, s)
-	return .Ok, spinning
+	return status, spinning
 }
 
 // The filter bar under the row: its row and the Clear button at the right.
@@ -978,131 +945,5 @@ strip_row_draw :: proc(
 	   status != .Ok {return}
 	ahead := step_draw(list, theme, g.step_forward, .Chevron_Right, .Step_Forward, forward, state, s, pointer)
 	if ahead != .None {return .Ok, false}
-	return range_label_draw(list, text, theme, g, view, state, pointer, phase)
-}
-
-// A turn list row: the title (after the spinner when live) and "+A −R" on the first line, the detail
-// and the file count on the second.
-@(private = "file")
-turn_row_draw :: proc(
-	list: ^render.Draw_List,
-	body, small: ^ui.Text,
-	theme: Theme,
-	row: render.Rect,
-	turn: ^Changes_Turn,
-	phase: f32,
-	scale: f32,
-) -> (
-	status: render.Build_Status,
-	spinning: bool,
-) {
-	s := scale
-	x := row.x + ui.SPACE_3 * s
-	right := row.x + row.width - ui.SPACE_3 * s
-	top := row.y + (row.height - body.line_height - small.line_height) / 2
-	title_baseline := top + body.ascent
-	detail_baseline := top + body.line_height + small.ascent
-	stats_baseline := top + (body.line_height - small.line_height) / 2 + small.ascent
-	left: f32
-	left, status = stats_draw(list, small, theme, right, stats_baseline, turn.added, turn.removed, s)
-	if status != .Ok {return}
-	title_x := x
-	if turn.live {
-		mark := render.Rect{x, top, ui.ICON_INDICATOR * s, body.line_height}
-		if status = status_glyph_draw(list, body, theme, mark, WORKING_MARK, phase, s); status != .Ok {return}
-		spinning = true
-		title_x += (ui.ICON_INDICATOR + ui.SPACE_1) * s
-	}
-	if status = ui.draw_fading_text(
-		body, list, turn_title(turn), title_x, title_baseline, turn.between ? theme.muted : theme.text,
-		left - ui.SPACE_2 * s - title_x,
-	); status != .Ok {return}
-	detail := ui.clip_bytes(turn.detail, ui.CLIP_BYTES)
-	count_buf: [32]u8
-	files := ""
-	if turn.files > 0 {
-		files = fmt.bprintf(count_buf[:], "%d %s", turn.files, turn.files == 1 ? "file" : "files")
-	}
-	files_x := right - ui.text_width(small, files)
-	if files != "" {
-		if status = ui.draw_text(small, list, files, files_x, detail_baseline, theme.faint); status != .Ok {return}
-		files_x -= ui.SPACE_2 * s
-	} else {
-		files_x = right
-	}
-	status = ui.draw_fading_text(small, list, detail, x, detail_baseline, theme.muted, files_x - x)
-	return
-}
-
-// The open turn list over the diff: one row per turn, newest first, the selected run tinted with the
-// accent mark beside it.
-@(private)
-turn_list_draw :: proc(
-	list: ^render.Draw_List,
-	text: ^ui.Text,
-	theme: Theme,
-	g: Changes_Geometry,
-	view: ^Changes_View,
-	state: ^Changes_State,
-	pointer: [2]f32,
-	phase: f32,
-) -> (
-	status: render.Build_Status,
-	spinning: bool,
-) {
-	if !state.turn_list_open || g.turn_list.width <= 0 || g.turn_list.height <= 0 || g.turn_row <= 0 {
-		return .Ok, false
-	}
-	s := g.scale
-	scope, opened := ui.clip_scope_open(list, g.area)
-	if !opened {return .Ok, false}
-	defer ui.clip_scope_close(list, scope)
-	if ui.panel_draw(list, ui.popover_panel(g.turn_list, s), theme) != .None {return .Ok, false}
-	rows := turn_list_rows(g)
-	if render.push_layer(list, rows) != .None {return .Ok, false}
-	body := ui.text_styled(text, .Body)
-	small := ui.text_styled(text, .Detail)
-	scroll := f32(state.turn_list_scroll)
-	origin := rows.y - scroll
-	count := len(view.turns)
-	if view.first >= 0 && view.last >= view.first && view.first < count {
-		last := min(view.last, count - 1)
-		run := render.Rect {
-			rows.x,
-			origin + f32(view.first) * g.turn_row,
-			rows.width,
-			f32(last - view.first + 1) * g.turn_row,
-		}
-		tile := render.Rect{run.x, run.y + s, run.width, max(0, run.height - 2 * s)}
-		ui.draw_rect(list, {rect = tile, color = theme.selection, radius = ui.RADIUS_CONTROL * s})
-		mark := ui.navigation_row_mark_rect(run, s)
-		ui.draw_rect(list, {rect = mark, color = theme.accent, radius = ui.pill_radius(mark)})
-	}
-	first := max(0, int(scroll / g.turn_row))
-	last := min(count - 1, int((scroll + rows.height) / g.turn_row))
-	for i := first; i <= last; i += 1 {
-		row := render.Rect{rows.x, origin + f32(i) * g.turn_row, rows.width, g.turn_row}
-		selected := i >= view.first && i <= view.last
-		hit := Changes_Hit{.Turn_List_Row, i, 0}
-		hovered, pressed := state.hover == hit, state.press == hit && state.hover == hit
-		if !selected && (hovered || pressed) {
-			nav := ui.Navigation_Row {
-				hovered = hovered,
-				pressed = pressed,
-			}
-			if ui.navigation_row_surface_draw(list, theme, row, nav, s, pointer) != .None {return .Ok, spinning}
-		}
-		spun: bool
-		status, spun = turn_row_draw(list, &body, &small, theme, row, &view.turns[i], phase, s)
-		spinning = spinning || spun
-		if status != .Ok {return}
-	}
-	if track, shown := changes_turn_list_scrollbar(state, g, view); shown {
-		over := render.rect_contains(track.track, pointer.x, pointer.y)
-		bar_state := ui.scrollbar_state(over, state.turn_list_bar)
-		if bar, drawn := changes_turn_list_scrollbar(state, g, view, bar_state); drawn {
-			ui.scrollbar_draw(list, theme, bar, bar_state)
-		}
-	}
-	return .Ok, spinning
+	return range_label_draw(list, text, theme, g, view, phase)
 }

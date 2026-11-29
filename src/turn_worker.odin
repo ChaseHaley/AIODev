@@ -147,16 +147,25 @@ Turn_Row :: struct {
 
 // One agent with a listed turn in a repository: a session, by its id when known, else by its pane.
 Turn_Agent :: struct {
-	session: turns.Session,
+	session:  turns.Session,
 	// Its saved turns, plus the open one.
-	turns:   int,
+	turns:    int,
 	// It has a turn open now.
-	live:    bool,
+	live:     bool,
 	// When its newest turn ended, or now while one is open; Unix milliseconds.
-	latest:  i64,
-	// The newest of its turns' titles that is not empty.
-	title:   string,
+	latest:   i64,
+	// The newest of its turns' titles that is not empty and not an error (changes_title_error), and the newest
+	// that is not empty, which may be one.
+	title:    string,
+	newest:   string,
+	// The work tree it changed most other than the repository's main one, with '/' separators; "" when none.
+	worktree: string,
+	// The names of the files it changed in the most turns, the most first; "" past the last.
+	files:    [TURN_AGENT_FILES]string,
 }
+
+// How many of an agent's most changed files Turn_Agent names.
+TURN_AGENT_FILES :: 3
 
 // The memory one result owns. It is heap allocated so the result may be copied by value, and its
 // arena holds every string, slice and parsed diff the result refers to.
@@ -187,6 +196,9 @@ Result_Query :: struct {
 	ambiguous:  []bool,
 	// Newest `latest` first.
 	agents:     []Turn_Agent,
+	// The repository's main work tree, whose folder name the agents' work tree names start with; "" for a bare
+	// repository.
+	main_worktree: string,
 	// Parallel to diff.files; see tw_highlights.
 	highlights: []syntax.File_Lines,
 	memory:     ^Turn_Memory,
@@ -207,6 +219,7 @@ Result_Plain :: struct {
 	patch:      string,
 	omitted:    int,
 	agents:     []Turn_Agent,
+	main_worktree: string,
 	highlights: []syntax.File_Lines,
 	memory:     ^Turn_Memory,
 }
@@ -3168,7 +3181,8 @@ tw_query_fill :: proc(
 	tw_store_load(state, store)
 	now := tw_now_ms()
 	lives := tw_lives(state, repository.key, now)
-	agents := tw_agents(store, lives, now, arena) or_return
+	result.main_worktree = tw_copy(tw_main_worktree(repository), arena) or_return
+	agents := tw_agents(store, lives, now, result.main_worktree, arena) or_return
 	result.agents = agents
 
 	order := make([dynamic]int, 0, len(store.segments), temp)
@@ -3364,42 +3378,104 @@ tw_live_measure :: proc(state: ^Tw_State, store: ^Tw_Store, live: Tw_Live) -> (a
 	return
 }
 
-// Adds a turn to its agent's tally, or makes a new agent of it. `found` and `titled` (when the agent's
-// title was given) run in parallel.
+// What tw_agents counts for one agent beside its Turn_Agent, in temporary memory: when its title and its
+// newest title were given (min(i64) before either), and how many turns changed each file name and how many
+// changes each work tree other than the main one had.
+@(private = "file")
+Tw_Tally :: struct {
+	titled, named: i64,
+	files:         map[string]int,
+	worktrees:     map[string]int,
+}
+
+// Adds a turn to its agent's tally, or makes a new agent of it. `found` and `tallies` run in parallel.
 @(private = "file")
 tw_agent_note :: proc(
 	found: ^[dynamic]Turn_Agent,
-	titled: ^[dynamic]i64,
+	tallies: ^[dynamic]Tw_Tally,
 	session: turns.Session,
 	live: bool,
 	latest: i64,
 	title: string,
+	changes: []turns.Change,
+	main: string,
 ) {
 	key := tw_session_key(session)
-	for &agent, i in found {
-		if tw_session_key(agent.session) != key {continue}
-		agent.turns += 1
-		agent.live = agent.live || live
-		if latest > agent.latest {
-			agent.latest = latest
-			agent.session = session
+	at := -1
+	for agent, i in found {
+		if tw_session_key(agent.session) == key {
+			at = i
+			break
 		}
-		if title != "" && latest >= titled[i] {
-			agent.title = title
-			titled[i] = latest
-		}
-		return
 	}
-	append(found, Turn_Agent{session = session, turns = 1, live = live, latest = latest, title = title})
-	append(titled, latest if title != "" else min(i64))
+	if at < 0 {
+		temp := context.temp_allocator
+		append(found, Turn_Agent{session = session, latest = min(i64)})
+		append(tallies, Tw_Tally{min(i64), min(i64), make(map[string]int, temp), make(map[string]int, temp)})
+		at = len(found) - 1
+	}
+	agent, tally := &found[at], &tallies[at]
+	agent.turns += 1
+	agent.live = agent.live || live
+	if latest > agent.latest {
+		agent.latest = latest
+		agent.session = session
+	}
+	if title != "" && latest >= tally.named {
+		agent.newest = title
+		tally.named = latest
+	}
+	if title != "" && changes_title_error(title) == "" && latest >= tally.titled {
+		agent.title = title
+		tally.titled = latest
+	}
+	for change in changes {
+		name := change.path
+		if slash := strings.last_index_byte(name, '/'); slash >= 0 {name = name[slash + 1:]}
+		if name != "" {tally.files[name] += 1}
+		if change.worktree == "" || strings.equal_fold(change.worktree, main) {continue}
+		tally.worktrees[change.worktree] += 1
+	}
 }
 
-// Every agent with a saved turn in the store or an open one among `lives`, newest first, in `arena`.
+// The work tree of the most changes in `tally` and its TURN_AGENT_FILES most changed file names, the most
+// first; ties go to the name that sorts first, so a result does not depend on the map's order.
+@(private = "file")
+tw_agent_most :: proc(tally: ^Tw_Tally) -> (worktree: string, files: [TURN_AGENT_FILES]string) {
+	best := 0
+	for tree, count in tally.worktrees {
+		if count > best || (count == best && tree < worktree) {worktree, best = tree, count}
+	}
+	counts: [TURN_AGENT_FILES]int
+	for name, count in tally.files {
+		at := TURN_AGENT_FILES
+		for at > 0 && (count > counts[at - 1] || (count == counts[at - 1] && name < files[at - 1])) {at -= 1}
+		if at >= TURN_AGENT_FILES {continue}
+		for i := TURN_AGENT_FILES - 1; i > at; i -= 1 {files[i], counts[i] = files[i - 1], counts[i - 1]}
+		files[at], counts[at] = name, count
+	}
+	return
+}
+
+// The main work tree of a repository: the folder its common git directory is the `.git` of; "" for a bare
+// one.
+@(private = "file")
+tw_main_worktree :: proc(repository: turns.Repository) -> string {
+	common := strings.trim_right(repository.common_dir, "/\\")
+	cut := max(strings.last_index_byte(common, '/'), strings.last_index_byte(common, '\\'))
+	if cut <= 0 || !strings.equal_fold(common[cut + 1:], ".git") {return ""}
+	return common[:cut]
+}
+
+// Every agent with a saved turn in the store or an open one among `lives`, newest first, in `arena`. Each
+// counts the files and work trees of its listed turns; `main` is the repository's main work tree, which no
+// agent is said to work in.
 @(private = "file")
 tw_agents :: proc(
 	store: ^Tw_Store,
 	lives: []Tw_Live,
 	now: i64,
+	main: string,
 	arena: mem.Allocator,
 ) -> (
 	agents: []Turn_Agent,
@@ -3407,31 +3483,40 @@ tw_agents :: proc(
 ) {
 	temp := context.temp_allocator
 	found := make([dynamic]Turn_Agent, temp)
-	titled := make([dynamic]i64, temp)
+	tallies := make([dynamic]Tw_Tally, temp)
 	if store != nil {
 		for segment in store.segments {
 			if segment.kind != .Turn || !tw_listed(segment) {continue}
-			tw_agent_note(&found, &titled, segment.session, false, segment.ended, segment.title)
+			changes := segment.changes
+			tw_agent_note(&found, &tallies, segment.session, false, segment.ended, segment.title, changes, main)
 		}
 	}
 	for live in lives {
 		if !tw_listed(live.segment) {continue}
-		tw_agent_note(&found, &titled, live.segment.session, true, now, live.segment.title)
+		segment := live.segment
+		tw_agent_note(&found, &tallies, segment.session, true, now, segment.title, segment.changes, main)
 	}
-	slice.sort_by(found[:], proc(a, b: Turn_Agent) -> bool {
-		if a.latest != b.latest {return a.latest > b.latest}
-		return tw_session_key(a.session) < tw_session_key(b.session)
-	})
+	order := make([]int, len(found), temp)
+	for &at, i in order {at = i}
+	slice.sort_by_with_data(order, proc(a, b: int, data: rawptr) -> bool {
+		found := (^[dynamic]Turn_Agent)(data)
+		if found[a].latest != found[b].latest {return found[a].latest > found[b].latest}
+		return tw_session_key(found[a].session) < tw_session_key(found[b].session)
+	}, &found)
 	make_error: mem.Allocator_Error
 	agents, make_error = make([]Turn_Agent, len(found), arena)
 	if make_error != nil {return nil, .Out_Of_Memory}
-	for agent, i in found {
+	for from, i in order {
+		agent := found[from]
 		session, session_ok := tw_session_dup(agent.session, arena)
 		if !session_ok {return nil, .Out_Of_Memory}
-		title := tw_copy(agent.title, arena) or_return
+		worktree, files := tw_agent_most(&tallies[from])
 		agents[i] = agent
 		agents[i].session = session
-		agents[i].title = title
+		agents[i].title = tw_copy(agent.title, arena) or_return
+		agents[i].newest = tw_copy(agent.newest, arena) or_return
+		agents[i].worktree = tw_copy(worktree, arena) or_return
+		for name, k in files {agents[i].files[k] = tw_copy(name, arena) or_return}
 	}
 	return agents, .None
 }
@@ -3795,7 +3880,9 @@ tw_plain_fill :: proc(
 	store := tw_store_existing(state, repository.key)
 	if store != nil {tw_store_load(state, store)}
 	now := tw_now_ms()
-	result.agents = tw_agents(store, tw_lives(state, repository.key, now), now, arena) or_return
+	result.main_worktree = tw_copy(tw_main_worktree(repository), arena) or_return
+	lives := tw_lives(state, repository.key, now)
+	result.agents = tw_agents(store, lives, now, result.main_worktree, arena) or_return
 	patch, omitted, patch_error := turns.diff_plain(shown, job.mode, arena, state.cancel)
 	if patch_error != .None {return patch_error}
 	result.patch = patch

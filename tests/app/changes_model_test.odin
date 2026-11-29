@@ -616,59 +616,100 @@ live_rows_say_working_and_name_their_agent_in_all_agents :: proc(t: ^testing.T) 
 }
 
 @(test)
-the_source_dropdown_lists_the_agents_then_the_scopes :: proc(t: ^testing.T) {
+the_panel_names_lists_and_searches_the_agents_and_picks_by_row :: proc(t: ^testing.T) {
 	state: app.App
 	defer app.changes_app_destroy(&state.changes_state)
 	pane := pane_start(&state, .Repository)
 	if !testing.expect(t, pane != nil) {return}
 	model, view := &pane.model, &pane.model.view
-	testing.expect_value(t, len(model.sources), 4)
+	testing.expect_value(t, len(model.agents), 0)
 	testing.expect_value(t, view.source_label, "All agents")
 	testing.expect_value(t, model.agent_label, "Agent")
 
+	limited := `429 {"type":"error","error":{"type":"rate_limit_error"}}`
 	agents := []app.Turn_Agent {
-		{session = {pane_key = "p1", harness = "claude", session = "s1"}, title = "Fix the parser\nmore"},
-		{session = {pane_key = "p2", harness = "claude", session = "s2"}, title = "Fix the parser"},
-		{session = {session = "s3"}},
+		{
+			session = {pane_key = "p1", harness = "claude", session = "s1"},
+			title = "**Fix** the `parser`\nmore",
+			newest = limited,
+			files = {"parser.odin", "lexer.odin", ""},
+		},
+		{
+			session = {pane_key = "p2", harness = "omp", session = "s2"},
+			worktree = "C:/work/odin-pane-tabs",
+			files = {"tabs.odin", "", ""},
+		},
+		{session = {session = "s3"}, files = {"a.odin", "b.odin", ""}, live = true},
 		{session = {pane_key = "p4", harness = "codex"}},
+		{
+			session = {pane_key = "p5", harness = "omp", session = "s5"},
+			worktree = "C:/work/odin-pane-tabs",
+			files = {"tabs.odin", "x.odin", ""},
+		},
 	}
 	q := app.Result_Query {
-		pane       = pane.id,
-		repository = "k",
-		agents     = agents,
+		pane          = pane.id,
+		repository    = "k",
+		agents        = agents,
+		main_worktree = "C:/work/odin",
 	}
 	app.changes_fill_query(&state, pane, &q, now_time(), false)
-	if !testing.expect_value(t, len(model.sources), 8) {return}
-	testing.expect_value(t, model.sources[0], "claude \u00b7 Fix the parser")
-	testing.expect_value(t, model.sources[1], "claude \u00b7 Fix the parser (2)")
-	testing.expect_value(t, model.sources[2], "Agent")
-	testing.expect_value(t, model.sources[3], "codex")
-	testing.expect_value(t, model.sources[4], "All agents")
-	testing.expect_value(t, model.sources[5], "Uncommitted changes")
-	testing.expect_value(t, model.sources[6], "Staged changes")
-	testing.expect_value(t, model.sources[7], "Unstaged changes")
+	if !testing.expect_value(t, len(model.agents), 5) {return}
+	// Titles lose their Markdown, an error title is a warning and not the name, a worktree loses the
+	// repository's prefix, and two agents of one worktree each add a file only they changed, when they have one.
+	testing.expect_value(t, model.agents[0].name, "Fix the parser")
+	testing.expect_value(t, model.agent_rows[0].error, "Rate limited (429)")
+	testing.expect_value(t, model.agents[1].name, "pane-tabs")
+	testing.expect_value(t, model.agents[2].name, "a.odin, b.odin")
+	testing.expect_value(t, model.agents[3].name, "codex")
+	testing.expect_value(t, model.agents[4].name, "pane-tabs \u00b7 x.odin")
+	testing.expect_value(t, model.agent_rows[1].worktree, "")
+	testing.expect_value(t, model.agent_rows[4].worktree, "pane-tabs")
+	testing.expect_value(t, model.agent_rows[4].program, "omp")
 	testing.expect_value(t, view.source_label, "All agents")
+	// The working agent leads the list; the rest keep the worker's newest-first order.
+	app.changes_sources_view(pane)
+	if testing.expect_value(t, len(view.agent_rows), 5) {
+		testing.expect_value(t, view.agent_rows[0], 2)
+		testing.expect_value(t, view.agent_rows[1], 0)
+		testing.expect_value(t, view.agent_rows[4], 4)
+	}
+	testing.expect_value(t, model.agent_rows[2].caption, "Working")
 
+	// A search keeps the agents whose name, program, worktree, files or raw title hold every word.
+	search :: proc(pane: ^app.Changes_Pane, text: string) -> []int {
+		_ = ui.field_set(&pane.source_search, text)
+		app.changes_sources_list(pane)
+		return pane.model.agent_list[:]
+	}
+	testing.expect_value(t, len(search(pane, "PANE x.odin")), 1)
+	testing.expect_value(t, pane.model.agent_list[0], 4)
+	testing.expect_value(t, len(search(pane, "omp tabs")), 2)
+	testing.expect_value(t, len(search(pane, "rate_limit")), 1)
+	testing.expect_value(t, len(search(pane, "lexer")), 1)
+	testing.expect_value(t, len(search(pane, "nothing here")), 0)
+	testing.expect_value(t, len(search(pane, "")), 5)
+
+	// Rows count from All agents (0) through the listed agents to the git scopes.
 	request := model.request
-	app.changes_source_pick(&state, pane, 1)
+	app.changes_source_pick(&state, pane, 2)
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Agent)
-	testing.expect_value(t, pane.agent.pane_key, "p2")
-	testing.expect_value(t, pane.agent.harness, "claude")
-	testing.expect_value(t, pane.agent.session, "s2")
-	testing.expect_value(t, model.agent_label, "claude \u00b7 Fix the parser (2)")
+	testing.expect_value(t, pane.agent.pane_key, "p1")
+	testing.expect_value(t, pane.agent.session, "s1")
+	testing.expect_value(t, model.agent_label, "Fix the parser")
 	testing.expect_value(t, view.source_label, model.agent_label)
 	testing.expect(t, model.request > request, "picking an agent reads its turns")
 	// The agents stay listed while the next read runs.
-	testing.expect_value(t, len(model.sources), 8)
+	testing.expect_value(t, len(model.agents), 5)
 
 	request = model.request
-	app.changes_source_pick(&state, pane, 1)
+	app.changes_source_pick(&state, pane, 2)
 	testing.expect_value(t, model.request, request)
-	app.changes_source_pick(&state, pane, 4)
+	app.changes_source_pick(&state, pane, 0)
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Repository)
 	testing.expect_value(t, view.source_label, "All agents")
-	testing.expect_value(t, pane.agent.session, "s2")
-	app.changes_source_pick(&state, pane, 8)
+	testing.expect_value(t, pane.agent.session, "s1")
+	app.changes_source_pick(&state, pane, 9)
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Repository)
 }
 

@@ -73,13 +73,13 @@ changes_geometry_puts_the_row_the_overview_and_the_diff_across_the_pane :: proc(
 	testing.expect_value(t, g.diff, render.Rect{0, 32, 888, 568})
 	testing.expect_value(t, g.overview, render.Rect{888, 32, 12, 568})
 	testing.expect_value(t, g.send_bar, render.Rect{})
-	// The panel is 560 wide, hanging from the summary's left edge kept 8 inside the pane, its top 4 under the row.
-	testing.expect_value(t, g.panel.width, f32(560))
-	testing.expect_value(t, g.panel.y, f32(36))
-	testing.expect_value(t, g.panel.x, f32(8))
-	// The strip row sits in the panel: five bars 8 wide, 3 apart, between the step buttons.
+	// The panel is 820 wide and 460 tall, hanging from the summary's left edge kept 8 inside the pane, its top 4
+	// under the row; its source column is 36% of it, at most 290.
+	testing.expect_value(t, g.panel, render.Rect{8, 36, 820, 460})
+	testing.expect_value(t, g.source_column, render.Rect{8, 36, 290, 460})
+	// The strip row sits in the right column: five bars 8 wide, 3 apart, between the step buttons.
 	testing.expect_value(t, g.step_back.width, f32(24))
-	testing.expect(t, g.step_back.x >= g.panel.x && g.step_back.y >= g.panel.y)
+	testing.expect_value(t, g.step_back.x, f32(8 + 290 + 1 + 14))
 	testing.expect_value(t, g.strip_bars, 5)
 	testing.expect_value(t, g.strip.width, f32(5 * 11 - 3))
 	testing.expect_value(t, g.strip.x, g.step_back.x + g.step_back.width + 4)
@@ -88,10 +88,12 @@ changes_geometry_puts_the_row_the_overview_and_the_diff_across_the_pane :: proc(
 	testing.expect(t, g.range_label.width > 0 && g.range_label.height == 24)
 	testing.expect(t, g.range_label.x + g.range_label.width <= g.panel.x + g.panel.width)
 	testing.expect(t, g.turn_title.width > 0 || view.first < 0)
-	testing.expect_value(t, g.turn_row, f32(40))
-	// The turn list hangs under the range label: ten rows at most, five here, plus its padding.
-	top := g.range_label.y + g.range_label.height + 4
-	testing.expect_value(t, g.turn_list, render.Rect{g.range_label.x, top, 320, 5 * 40 + 8})
+	testing.expect_value(t, g.turn_row, f32(28))
+	// The turn rows fill the right column under the strip and the line under it, to 12 above its foot.
+	testing.expect(t, g.turn_list.y >= g.range_label.y + g.range_label.height + 8)
+	testing.expect_value(t, g.turn_list.x, g.step_back.x - 6)
+	testing.expect_value(t, g.turn_list.x + g.turn_list.width, g.panel.x + g.panel.width - 8)
+	testing.expect_value(t, g.turn_list.y + g.turn_list.height, g.panel.y + g.panel.height - 12)
 
 	view.scope = .Uncommitted
 	view.turns = nil
@@ -118,7 +120,7 @@ changes_geometry_puts_the_row_the_overview_and_the_diff_across_the_pane :: proc(
 	view.scope = .Agent
 	view.turns = f.rows[:]
 	double := views.changes_geometry({0, 0, 1800, 1200}, 2, &view, &f.text)
-	testing.expect_value(t, double.turn_row, f32(80))
+	testing.expect_value(t, double.turn_row, f32(56))
 	testing.expect_value(t, double.row.height, f32(64))
 	testing.expect_value(t, double.strip.width, f32(5 * 22 - 6))
 	testing.expect_value(t, double.diff, render.Rect{0, 64, 1776, 1136})
@@ -175,8 +177,8 @@ changes_filter_popover_hangs_under_its_button_and_answers_first :: proc(t: ^test
 	testing.expect_value(t, on_clear, views.Changes_Hit{.Filter_Clear, 0, 0})
 	on_padding := views.changes_hit(g, &view, &state, pad_x, pad_y)
 	testing.expect_value(t, on_padding, views.Changes_Hit{.Filter_Field, -1, 0})
-	// The open popover answers before the turn list under it.
-	state.turn_list_open = true
+	// The open popover answers before the panel under it.
+	state.panel_open = true
 	on_field = views.changes_hit(g, &view, &state, field_x, field_y)
 	testing.expect_value(t, on_field, views.Changes_Hit{.Filter_Field, 0, 0})
 
@@ -339,13 +341,11 @@ changes_geometry_keeps_the_send_bar_under_the_diff :: proc(t: ^testing.T) {
 }
 
 @(test)
-changes_panel_holds_the_hooks_button_under_the_source_chips :: proc(t: ^testing.T) {
+changes_panel_holds_the_hooks_button_under_the_heading :: proc(t: ^testing.T) {
 	f: Changes_Fixture
 	view: views.Changes_View
 	if !fixture_make(t, &f, &view) {return}
 	defer font.system_destroy(f.fonts)
-	labels := [3]string{"Claude Code", "All agents", "Uncommitted changes"}
-	view.sources = labels[:]
 
 	without := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
 	testing.expect_value(t, without.hooks.width, f32(0))
@@ -353,11 +353,9 @@ changes_panel_holds_the_hooks_button_under_the_source_chips :: proc(t: ^testing.
 	offered := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
 	testing.expect(t, offered.hooks.width > 0)
 	testing.expect_value(t, offered.hooks.height, f32(24))
-	// Install turn hooks ends the Source section: under the last chip, in line with the first.
-	chips := offered.source_chips
-	if !testing.expect_value(t, len(chips), 3) {return}
-	testing.expect(t, offered.hooks.y >= chips[2].y + chips[2].height)
-	testing.expect_value(t, offered.hooks.x, chips[0].x)
+	// Install turn hooks sits in the right column under the heading's meta line, in line with the heading.
+	testing.expect(t, offered.hooks.y >= offered.detail_meta.y + offered.detail_meta.height)
+	testing.expect_value(t, offered.hooks.x, offered.detail_title.x)
 	testing.expect(t, offered.hooks.x + offered.hooks.width <= offered.panel.x + offered.panel.width)
 	// The sections below move down by its row.
 	testing.expect(t, offered.step_back.y > without.step_back.y)
@@ -536,10 +534,13 @@ changes_hit_finds_toolbar_parts_headers_and_notice_button :: proc(t: ^testing.T)
 	view.first, view.last = -1, -1
 	g = views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
 
+	// The range label is a plain label: a press on it reaches nothing.
 	label_x, label_y := centre(g.range_label)
 	label := views.changes_hit(g, &view, &state, label_x, label_y)
-	testing.expect_value(t, label, views.Changes_Hit{.Range_Label, 0, 0})
+	testing.expect_value(t, label, views.Changes_Hit{})
 
+	// The open panel spans most of the pane's width; the diff answers under it once it is closed.
+	state.panel_open = false
 	first_header := views.changes_hit(g, &view, &state, g.diff.x + 600, g.diff.y + 5)
 	testing.expect_value(t, first_header, views.Changes_Hit{.File_Header, 0, 0})
 	second := views.changes_hit(g, &view, &state, g.diff.x + 600, g.diff.y + f32(tops[1]) + 4)
@@ -550,6 +551,7 @@ changes_hit_finds_toolbar_parts_headers_and_notice_button :: proc(t: ^testing.T)
 	moved := views.changes_hit(g, &view, &state, g.diff.x + 600, g.diff.y + 5)
 	testing.expect_value(t, moved, views.Changes_Hit{.File_Header, 1, 0})
 	state.diff_scroll = 0
+	state.panel_open = true
 
 	hooks := views.changes_hit(g, &view, &state, g.hooks.x + 3, g.hooks.y + 3)
 	testing.expect_value(t, hooks, views.Changes_Hit{.Hooks, 0, 0})
@@ -566,7 +568,8 @@ changes_hit_finds_toolbar_parts_headers_and_notice_button :: proc(t: ^testing.T)
 	state.panel_open = true
 	outside := views.changes_hit(g, &view, &state, -5, -5)
 	testing.expect_value(t, outside, views.Changes_Hit{})
-
+	// The open panel covers the middle of the diff, where the notice sits.
+	state.panel_open = false
 	view.turns, view.files = nil, nil
 	view.notice = .Recording_Off
 	view.revision += 1
@@ -580,7 +583,7 @@ changes_hit_finds_toolbar_parts_headers_and_notice_button :: proc(t: ^testing.T)
 }
 
 @(test)
-changes_hit_answers_the_open_turn_list_first :: proc(t: ^testing.T) {
+changes_turn_rows_answer_under_the_strip_and_scroll :: proc(t: ^testing.T) {
 	f: Changes_Fixture
 	view: views.Changes_View
 	if !fixture_make(t, &f, &view) {return}
@@ -591,33 +594,33 @@ changes_hit_answers_the_open_turn_list_first :: proc(t: ^testing.T) {
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
 	list := g.turn_list
 	x := list.x + 40
-	third := list.y + 4 + 2 * 40 + 20
+	third := list.y + 2 * 28 + 14
 
-	// Closed, the point belongs to the diff under it.
-	testing.expect(t, views.changes_hit(g, &view, &state, x, third).part != .Turn_List_Row)
-	state.turn_list_open, state.panel_open = true, true
-	testing.expect_value(t, views.changes_hit(g, &view, &state, x, third), views.Changes_Hit{.Turn_List_Row, 2, 0})
-	first := views.changes_hit(g, &view, &state, x, list.y + 4 + 1)
-	testing.expect_value(t, first, views.Changes_Hit{.Turn_List_Row, 0, 0})
-	padding := views.changes_hit(g, &view, &state, x, list.y + 1)
-	testing.expect_value(t, padding, views.Changes_Hit{.Turn_List_Row, -1, 0})
-	// Outside the list the toolbar still answers.
-	label_x, label_y := centre(g.range_label)
-	label := views.changes_hit(g, &view, &state, label_x, label_y)
-	testing.expect_value(t, label, views.Changes_Hit{.Range_Label, 0, 0})
+	// Closed, the point belongs to the diff under it; open, each row answers with its turn.
+	testing.expect(t, views.changes_hit(g, &view, &state, x, third).part != .Turn_Row)
+	state.panel_open = true
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, third), views.Changes_Hit{.Turn_Row, 2, 0})
+	first := views.changes_hit(g, &view, &state, x, list.y + 1)
+	testing.expect_value(t, first, views.Changes_Hit{.Turn_Row, 0, 0})
+	testing.expect_value(t, views.changes_turn_row_rect(g, &state, &view, 1), render.Rect{list.x, list.y + 28, list.width, 28})
+	// Under the last row nothing answers.
+	past := views.changes_hit(g, &view, &state, x, list.y + 5 * 28 + 4)
+	testing.expect_value(t, past, views.Changes_Hit{})
 
-	// A short pane cuts the list, which then scrolls on its own.
+	// A short pane cuts the rows, which then scroll on their own.
 	short := views.changes_geometry({0, 0, 900, 260}, 1, &view, &f.text)
-	short_top := short.range_label.y + short.range_label.height + 4
-	testing.expect_value(t, short.turn_list, render.Rect{short.range_label.x, short_top, 320, 260 - 8 - short_top})
-	limit := 5 * 40 - int(short.turn_list.height - 8)
+	if !testing.expect(t, short.turn_list.height > 0 && short.turn_list.height < 5 * 28) {return}
+	testing.expect_value(t, short.turn_list.y + short.turn_list.height, short.panel.y + short.panel.height - 12)
+	limit := 5 * 28 - int(short.turn_list.height)
 	testing.expect(t, views.changes_scroll_turn_list(&state, short, &view, 10_000))
 	testing.expect_value(t, state.turn_list_scroll, limit)
 	testing.expect(t, !views.changes_scroll_turn_list(&state, short, &view, 1))
-	scrolled := views.changes_hit(short, &view, &state, x, short.turn_list.y + 4 + 1)
-	testing.expect_value(t, scrolled, views.Changes_Hit{.Turn_List_Row, limit / 40, 0})
+	scrolled := views.changes_hit(short, &view, &state, x, short.turn_list.y + 1)
+	testing.expect_value(t, scrolled, views.Changes_Hit{.Turn_Row, limit / 28, 0})
 	bar, visible := views.changes_turn_list_scrollbar(&state, short, &view)
-	testing.expect(t, visible && bar.extent.total == 200)
+	testing.expect(t, visible && bar.extent.total == 5 * 28)
+	// A row scrolled out of view has no rectangle.
+	testing.expect_value(t, views.changes_turn_row_rect(short, &state, &view, 0), render.Rect{})
 
 	testing.expect(t, views.changes_turn_list_reveal(&state, short, &view, 0))
 	testing.expect_value(t, state.turn_list_scroll, 0)

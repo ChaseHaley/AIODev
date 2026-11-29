@@ -941,6 +941,22 @@ turn_worker_shares_what_two_unlinked_worktrees_cannot_tell_apart :: proc(t: ^tes
 	if !testing.expect_value(t, len(linked_query.diff.files), 1) {return}
 	testing.expect_value(t, linked_query.diff.files[0].new_path, "b.txt")
 	testing.expect(t, !linked_query.ambiguous[0])
+	// Each agent names the work tree it changed other than the main one, and the files it changed most.
+	testing.expectf(t, strings.has_suffix(linked_query.main_worktree, "/repo"), "main %q", linked_query.main_worktree)
+	if testing.expect_value(t, len(linked_query.agents), 2) {
+		for agent in linked_query.agents {
+			switch agent.session.pane_key {
+			case KEY_C:
+				testing.expect_value(t, agent.worktree, "")
+				testing.expect_value(t, agent.files, [app.TURN_AGENT_FILES]string{"a.txt", "", ""})
+			case KEY_D:
+				testing.expectf(t, strings.has_suffix(agent.worktree, "/wt-a"), "worktree %q", agent.worktree)
+				testing.expect_value(t, agent.files, [app.TURN_AGENT_FILES]string{"b.txt", "", ""})
+			case:
+				testing.fail_now(t, "an agent no turn belongs to")
+			}
+		}
+	}
 
 	base := worker_now()
 	// Both agents were started in the main work tree and work in the others, which belong to neither.

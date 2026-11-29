@@ -24,9 +24,11 @@ Scroll_Hold_Bar :: enum u8 {
 	Settings_Page,
 	Settings_Strip,
 	Settings_Choices,
-	// An Agent changes pane's file list, turn list and overview strip, named by the hold's content.
+	// An Agent changes pane's file list, its panel's turn rows and source list, and its overview strip, named by
+	// the hold's content.
 	Changes_Choices,
 	Changes_Turn_List,
+	Changes_Sources,
 	Changes_Overview,
 	// The Agent changes diff's bottom scrollbar, along its columns.
 	Changes_H_Scroll,
@@ -95,7 +97,7 @@ scroll_hold_page :: proc(app: ^App, w: ^Window, hold: Scroll_Hold) -> (result: u
 		track := views.Editor_Track.Page
 		if hold.bar == .Settings_Strip {track = .Strip} else if hold.bar == .Settings_Choices {track = .Choices}
 		return views.editor_page(&w.editor, settings_layout(w), track, x, y, hold.side), true
-	case .Changes_Choices, .Changes_Turn_List, .Changes_Overview, .Changes_H_Scroll:
+	case .Changes_Choices, .Changes_Turn_List, .Changes_Sources, .Changes_Overview, .Changes_H_Scroll:
 		return changes_scroll_hold_page(app, w, hold)
 	}
 	return

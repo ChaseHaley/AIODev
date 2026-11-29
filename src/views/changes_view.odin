@@ -47,12 +47,13 @@ Changes_Notice :: enum u8 {
 	No_Changes,
 }
 
-// One turn. `between` is what changed while no agent worked; `live` is a turn still open; `agent` is
-// the index of the turn's agent among the repository's agents in the All agents scope, else -1.
+// One turn. `between` is what changed while no agent worked; `live` is a turn still open; `failed` one
+// that ended with an error; `agent` is the index of the turn's agent among the repository's agents in the
+// All agents scope, else -1. `ago` is when it ended as the panel's turn rows say it ("12m", "Fri").
 Changes_Turn :: struct {
-	title, detail:         string,
+	title, detail, ago:    string,
 	files, added, removed: int,
-	between, live:         bool,
+	between, live, failed: bool,
 	agent:                 int,
 }
 
@@ -117,11 +118,15 @@ Changes_View :: struct {
 	// The folder name of the worktree a git scope shows, and whether it was chosen by following the agent.
 	worktree:    string,
 	following:   bool,
-	// The source chips: one label per agent, then All agents and the git scopes, borrowed from the pane.
-	// `source_current` is the lit one (-1 for none); `source_agent` the pane's own agent among the
-	// repository's agents, which tints the summary's dot (-1 when unknown).
-	sources:      []string,
-	source_current, source_agent: int,
+	// The repository's agents, newest first, as the panel lists them, borrowed from the pane; `agent_rows` the
+	// ones the panel's list shows, in its order (grouped, or the search's matches); `source_search` the search
+	// field over them and `source_highlight` the listed row Up and Down reached (-1 for none). `source_agent`
+	// is the pane's own agent among `agents`, which tints the summary's dot (-1 when unknown).
+	agents:           []Changes_Agent,
+	agent_rows:       []int,
+	source_search:    ^ui.Text_Field,
+	source_highlight: int,
+	source_agent:     int,
 	// The worktree chips of a git scope: "Follow the agent", then one per worktree, borrowed from the pane;
 	// `worktree_current` is the lit one.
 	worktree_labels: []string,
@@ -212,8 +217,8 @@ Changes_Part :: enum u8 {
 	Strip_Bar,
 	Step_Back,
 	Step_Forward,
-	Range_Label,
-	Turn_List_Row,
+	// A row of the turns under the strip, by its index in `turns`.
+	Turn_Row,
 	Line,
 	// A press that picks a line from its number or sign; one on the code text starts a text selection.
 	Gutter,
@@ -267,8 +272,11 @@ Changes_Part :: enum u8 {
 	Label_Menu,
 	Label_Row,
 	Label_Edit,
-	// A chip of the panel's Source and Worktree sections.
-	Source_Chip,
+	// The panel's search field over the agents, a row of its source list (changes_source_rows: All agents, the
+	// listed agents, the git scopes) and its Go to pane button, and a chip of its Worktree section.
+	Source_Search,
+	Source_Row,
+	Go_To_Pane,
 	Worktree_Chip,
 	// The overview strip at the right edge of the diff.
 	Overview,
@@ -276,12 +284,12 @@ Changes_Part :: enum u8 {
 	H_Scroll,
 }
 
-// What a point is over. `index` is the bar or list row for the strip parts; the file for File_Header,
-// Sticky_Header, Diff, Line, Gutter and Hunk_Select (-1 below the last file); the comment for the comment
-// parts; the chip for Source_Chip and Worktree_Chip; the row for Tools_Row (-1 on the menu's padding); the
-// label for Label_Row (-1 on Label_Menu's padding); -1 for Filter_Field on the filter popover's padding;
-// else 0, as for the row's buttons (Fold_Button, Filter_Button, Layout_Button, ...). `line` is the flat
-// line in file `index`.
+// What a point is over. `index` is the bar for the strip parts and the turn for Turn_Row; the file for
+// File_Header, Sticky_Header, Diff, Line, Gutter and Hunk_Select (-1 below the last file); the comment for
+// the comment parts; the source row for Source_Row and the chip for Worktree_Chip; the row for Tools_Row
+// (-1 on the menu's padding); the label for Label_Row (-1 on Label_Menu's padding); -1 for Filter_Field on
+// the filter popover's padding; else 0, as for the row's buttons (Fold_Button, Filter_Button,
+// Layout_Button, ...). `line` is the flat line in file `index`.
 Changes_Hit :: struct {
 	part:  Changes_Part,
 	index: int,
@@ -343,7 +351,7 @@ Changes_State :: struct {
 	diff_scroll:              int,
 	// Fraction of the available code width given to the left cell; zero means centered.
 	split:                    f32,
-	// Strip bars hidden at the left, and the turn list's scroll in pixels.
+	// Strip bars hidden at the left.
 	strip_offset:             int,
 	// The strip's room, turn count and selection at the last draw: when any changes, the draw reveals the
 	// selection again, so a resize or a pane drawn after a tab switch keeps it in view. The room, not the
@@ -351,8 +359,11 @@ Changes_State :: struct {
 	strip_seen_room:          f32,
 	strip_seen_turns:         int,
 	strip_seen_first:         int,
+	// How far the turn rows and the source list are scrolled, in pixels, and their scrollbars' thumbs, held.
 	turn_list_scroll:         int,
-	turn_list_open:           bool,
+	source_scroll:            int,
+	turn_list_bar:            ui.Scroll_Drag,
+	source_bar:               ui.Scroll_Drag,
 	hover, press:             Changes_Hit,
 	// The control whose hover and press `motion` plays: it keeps fading after the pointer leaves.
 	lit:                      Changes_Hit,
@@ -368,7 +379,6 @@ Changes_State :: struct {
 	rows:                     Changes_Rows,
 	// Code text colours raised to `minimum_contrast` per row background, kept while the theme and ratio hold.
 	inks:                     Changes_Inks,
-	turn_list_bar:            ui.Scroll_Drag,
 	// The overview strip's thumb, held: where the pointer grabbed it.
 	overview_drag:            ui.Scroll_Drag,
 }
@@ -386,10 +396,11 @@ changes_state_destroy :: proc(state: ^Changes_State) {
 	state.rows = {}
 }
 
-// Where everything goes, in window pixels. `diff` holds the diff stream or the notice, left of the overview
-// strip. The summary and the buttons sit in the row; the panel, with its chips, hooks button and turn strip,
-// is laid out whether or not it is open, and the strip, its step buttons and the range label are empty in
-// git scopes. The chip slices live in temporary memory, valid until the frame's temporary memory is freed.
+// Where everything goes, in window pixels. `diff` holds the diff stream or the notice, left of the
+// overview strip. The summary and the buttons sit in the row; the panel, with its source list, hooks
+// button, turn strip and turn rows, is laid out whether or not it is open, and the strip, its step
+// buttons, the range label and the turn rows are empty in git scopes. The slices live in temporary memory,
+// valid until the frame's temporary memory is freed.
 Changes_Geometry :: struct {
 	area, row, hooks, diff, notice, notice_button: render.Rect,
 	// The header row: its summary (one hit part), the view buttons and the files button at the right end.
@@ -403,16 +414,24 @@ Changes_Geometry :: struct {
 	// The ⋯ menu under the tools button and its rows; empty without that button.
 	tools_menu:                                     render.Rect,
 	tools_rows:                                     [CHANGES_TOOLS_ROWS]render.Rect,
-	// The panel under the summary, its section captions, the chips of its Source and Worktree sections, and the
-	// line under the strip that names the selected turns.
-	panel:                                          render.Rect,
-	source_caption, worktree_caption, turns_caption, turn_title: render.Rect,
-	source_chips, worktree_chips:                   []render.Rect,
+	// The panel under the summary. Its left column holds the search field, the All agents row, the list of
+	// agents with the items it scrolls over (in temporary memory) and their height, a hairline, and the git
+	// scopes' rows. Its right column holds the source's heading, the meta line with Go to pane, the section
+	// captions, the worktree chips (in temporary memory), the line under the strip that names the selected
+	// turns, and the turn rows.
+	panel, source_column:                          render.Rect,
+	source_search, source_all, source_list, source_rule: render.Rect,
+	source_scopes:                                  [len(CHANGES_GIT_SCOPES)]render.Rect,
+	source_items:                                   []Changes_Source_Item,
+	source_total:                                   f32,
+	detail_title, detail_meta, go_to_pane:          render.Rect,
+	worktree_caption, turns_caption, turn_title:   render.Rect,
+	worktree_chips:                                 []render.Rect,
 	strip, step_back, step_forward, range_label:    render.Rect,
 	// The strip's "+N" markers for older (left) and newer (right) turns it can't show at the offset the
 	// layout was given; empty for a side that hides none.
 	strip_older, strip_newer:                       render.Rect,
-	// Where the turn list goes under the range label while state.turn_list_open; empty without turns.
+	// The turn rows under the strip, `turn_row` tall each; empty in git scopes and without turns.
 	turn_list:                                      render.Rect,
 	// The comments' send bar under the diff; empty without comments.
 	send_bar:                                       render.Rect,
@@ -443,7 +462,7 @@ Changes_Geometry :: struct {
 }
 
 @(private = "file")
-CHANGES_TURN_ROW_HEIGHT :: f32(40)
+CHANGES_TURN_ROW_HEIGHT :: ui.HEIGHT_TOOLBAR
 @(private)
 CHANGES_ROW_HEIGHT :: ui.HEIGHT_STANDARD
 @(private)
@@ -537,7 +556,6 @@ changes_geometry :: proc(
 		g.overview = {g.diff.x + g.diff.width - lane, g.diff.y, lane, g.diff.height}
 		g.diff.width -= lane
 	}
-	if changes_scope_turns(view.scope) {turn_list_place(&g, view)}
 	if view.notice != .None {changes_notice_place(&g, view, text, &body_text)}
 	return g
 }
@@ -718,9 +736,9 @@ changes_scroll_diff :: proc(state: ^Changes_State, g: Changes_Geometry, delta: i
 	return state.diff_scroll != before
 }
 
-// What lies at the point: the open filter popover, ⋯ menu and turn list first, then the open panel, the
-// row and the filter bar, then the overview strip, the diff area and the send bar. Needs the rows of the
-// latest changes_layout.
+// What lies at the point: the open filter popover and ⋯ menu first, then the open panel, the row and the
+// filter bar, then the overview strip, the diff area and the send bar. Needs the rows of the latest
+// changes_layout.
 changes_hit :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, x, y: f32,
 ) -> Changes_Hit {
@@ -743,9 +761,6 @@ changes_hit :: proc(
 		}
 		return {.Tools_Row, -1, 0}
 	}
-	if state.turn_list_open && render.rect_contains(g.turn_list, x, y) {
-		return {.Turn_List_Row, turn_list_row_at(g, state, view, y), 0}
-	}
 	if state.panel_open && render.rect_contains(g.panel, x, y) {return panel_hit(g, view, state, x, y)}
 	if render.rect_contains(g.summary, x, y) {return {.Summary, 0, 0}}
 	if button, ok := changes_row_button_at(g, x, y); ok {
@@ -766,11 +781,11 @@ changes_hit :: proc(
 changes_animated :: proc(hit: Changes_Hit) -> bool {
 	if _, button := changes_row_button_of(hit.part); button {return true}
 	#partial switch hit.part {
-	case .Hooks, .Notice_Button, .File_Header, .File_Edit, .Step_Back, .Step_Forward, .Range_Label, .Hunk_Select,
+	case .Hooks, .Notice_Button, .File_Header, .File_Edit, .Step_Back, .Step_Forward, .Go_To_Pane, .Hunk_Select,
 	     .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
 	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
 	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
-	     .Source_Chip, .Worktree_Chip, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
+	     .Worktree_Chip, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
 	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage:
 		return true
 	}
@@ -872,6 +887,7 @@ changes_draw :: proc(
 		}
 	}
 	state.turn_list_scroll = clamp(state.turn_list_scroll, 0, turn_list_limit(g, view))
+	_ = changes_scroll_sources(state, g, 0)
 	state.diff_scroll = clamp(state.diff_scroll, 0, max(0, state.rows.total - int(g.diff.height)))
 	_ = changes_scroll_columns(state, g, view, 0)
 	g.selection_bar = changes_selection_place(g, view, state, text, mono)
@@ -890,9 +906,6 @@ changes_draw :: proc(
 	panel_spun: bool
 	status, panel_spun = changes_panel_draw(list, text, t, g, view, state, pointer, spin_phase)
 	if status != .Ok {return}
-	listed: bool
-	status, listed = turn_list_draw(list, text, t, g, view, state, pointer, spin_phase)
-	if status != .Ok {return}
 	status = filter_popover_draw(list, text, t, g, view, state, pointer)
-	return status, spinning || panel_spun || listed
+	return status, spinning || panel_spun
 }

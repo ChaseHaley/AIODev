@@ -31,9 +31,11 @@ Changes_Model :: struct {
 	answered:       u64,
 	// The result the view borrows its diff and titles from.
 	content:        Turn_Result,
-	// Parallel to view.turns, whose details are the strings in `details`.
+	// Parallel to view.turns, whose details, titles and ages are the strings in `details`, `titles` and `ages`.
 	row_ids:        []u64,
 	details:        []string,
+	titles:         []string,
+	ages:           []string,
 	// The repository the last turn query found, "" until one answered.
 	repository_key: string,
 	// Paths the user folded; they stay folded whenever a diff shows them again.
@@ -49,11 +51,12 @@ Changes_Model :: struct {
 	// paths, parallel to the labels after the first. Kept here because the view borrows them.
 	worktree_labels: []string,
 	worktree_paths: []string,
-	// The repository's agents from the last result that read them, newest first, owned here so the source
-	// chips keep them while the next read runs.
+	// The repository's agents from the last result that read them, newest first, owned here so the panel keeps
+	// them while the next read runs; parallel to them, what the panel shows of each (views.Changes_Agent,
+	// borrowing their strings); and the ones the panel lists, in its order (changes_sources_list).
 	agents:         []Changes_Agent,
-	// The source chips' labels: one per agent, owned, then the fixed scope labels.
-	sources:        []string,
+	agent_rows:     []views.Changes_Agent,
+	agent_list:     [dynamic]int,
 	// The label of the pane's own agent, which the summary names in the Agent scope.
 	agent_label:    string,
 	// The result's files and what runs parallel to them, borrowed from the result, so the diff filter can
@@ -81,8 +84,8 @@ Changes_Model :: struct {
 	aged:           i64,
 }
 
-// What a press on the turns holds while the pointer moves: a drag across the strip's bars or the turn
-// list's rows extends the selection.
+// What a press on the turns holds while the pointer moves: a drag across the strip's bars or the turn rows
+// extends the selection.
 @(private)
 Changes_Drag :: enum u8 {
 	None,
@@ -134,6 +137,9 @@ Changes_Pane :: struct {
 	filter_savable: bool,
 	// Paths picked from the file list that show despite the filter, until its text changes; owned keys.
 	revealed:   map[string]struct{},
+	// The panel's search field over the agents, and the listed agent Up and Down reached (-1 for none).
+	source_search: ui.Text_Field,
+	source_highlight: int,
 	// The turn a selection extends from, and the turn the keys move; -1 for none.
 	anchor:     int,
 	cursor:     int,
@@ -170,6 +176,7 @@ changes_pane_free :: proc(pane: ^Changes_Pane) {
 	changes_session_delete(&pane.agent)
 	delete(pane.directory)
 	delete(pane.worktree_pick)
+	delete(pane.source_search.bytes)
 	changes_filter_release(pane)
 	free(pane)
 }
@@ -223,7 +230,7 @@ changes_pane_create :: proc(
 	}
 	pane.agent, pane.directory, pane.scope = cloned_agent, cloned_directory, scope
 	pane.side_by_side, pane.model.view.side_by_side = side_by_side, side_by_side
-	pane.anchor, pane.cursor = -1, -1
+	pane.anchor, pane.cursor, pane.source_highlight = -1, -1, -1
 	pane.model.view.first, pane.model.view.last = -1, -1
 	pane.comments.editing, pane.model.view.editing = -1, -1
 	ui.dropdown_init(&pane.dropdown)
@@ -385,9 +392,10 @@ changes_anchor_hit :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect, x, y:
 	return false
 }
 
-// The pane's geometry with its diff rows laid out. The comments' part of the view and the chips' are filled
-// first: they are temporary memory or borrowed from the model, and the rows, the draw and every hit test
-// read them. The code text contrast follows the setting here, so a settings reload shows on the next frame.
+// The pane's geometry with its diff rows laid out. The comments' part of the view and the panel's sources
+// are filled first: they are temporary memory or borrowed from the model, and the rows, the draw and every
+// hit test read them. The code text contrast follows the setting here, so a settings reload shows on the
+// next frame.
 @(require_results)
 changes_geometry_of :: proc(
 	app: ^App,
@@ -408,12 +416,12 @@ changes_geometry_of :: proc(
 	return g
 }
 
-// Points the view at the model's source and worktree labels and says which chip of each is current.
+// Points the view at the model's agents, the pane's search and the worktree labels, and says which worktree
+// chip is current.
 @(private = "file")
 changes_chips_view :: proc(pane: ^Changes_Pane) {
 	model, view := &pane.model, &pane.model.view
-	view.sources, view.source_current = model.sources, changes_source_current(pane)
-	view.source_agent = changes_own_agent(pane)
+	changes_sources_view(pane)
 	view.worktree_labels, view.worktree_current = model.worktree_labels, changes_worktree_current(pane)
 }
 
@@ -476,14 +484,110 @@ changes_list_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	w.dirty = true
 }
 
-// Closes the panel with the turn list that belongs to it.
+// Closes the panel. Its search empties, so the next opening lists every agent again.
 @(private = "file")
 changes_panel_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	state := &pane.state
-	if !state.panel_open && !state.turn_list_open {return}
+	if !state.panel_open {return}
 	state.panel_open = false
-	state.turn_list_open, state.turn_list_bar = false, {}
+	state.turn_list_bar, state.source_bar = {}, {}
+	_ = ui.field_release(&pane.source_search)
+	if len(pane.source_search.bytes) > 0 {
+		_ = ui.field_set(&pane.source_search, "")
+		changes_sources_list(pane)
+	}
+	pane.source_highlight = -1
 	w.dirty = true
+}
+
+// The panel's search changed: the list shows its matches from the top, with the keys' highlight on the first
+// while there is a search.
+@(private = "file")
+changes_search_edited :: proc(w: ^Window, pane: ^Changes_Pane) {
+	changes_sources_list(pane)
+	searching := len(pane.source_search.bytes) > 0
+	pane.source_highlight = searching && len(pane.model.agent_list) > 0 ? 0 : -1
+	pane.state.source_scroll = 0
+	w.dirty = true
+}
+
+// Types into the panel's search.
+@(private = "file")
+changes_search_type :: proc(w: ^Window, pane: ^Changes_Pane, text: string) {
+	if ui.field_text(&pane.source_search, text) == .Edited {changes_search_edited(w, pane)}
+}
+
+// Moves the keys' highlight `step` listed agents down (up when negative), and keeps it in view.
+@(private = "file")
+changes_search_step :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, step: int) {
+	count := len(pane.model.agent_list)
+	if count == 0 {return}
+	from := pane.source_highlight
+	if from < 0 {
+		pane.source_highlight = step > 0 ? 0 : count - 1
+	} else {
+		pane.source_highlight = clamp(from + step, 0, count - 1)
+	}
+	if shown, found := changes_pane_rect(w, pane.id); found {
+		g := changes_geometry_of(app, w, pane, shown)
+		_ = views.changes_source_reveal(&pane.state, g, pane.source_highlight + 1)
+	}
+	w.dirty = true
+}
+
+// Keys while the panel is open. The search field takes typing and its editing keys, except that Left, Right,
+// Home and End step through turns while it is empty; Up and Down move the highlight over the listed agents
+// and Enter picks it; Escape empties the search, then closes the panel. Other keys go on.
+@(private = "file")
+changes_search_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, logical, e: input.Key_Event) -> bool {
+	modifiers := e.modifiers & {.Control, .Shift, .Alt, .Super}
+	empty := len(pane.source_search.bytes) == 0
+	#partial switch logical.key {
+	case .Escape:
+		if modifiers != {} {return false}
+		if empty {
+			changes_panel_close(w, pane)
+		} else {
+			_ = ui.field_set(&pane.source_search, "")
+			changes_search_edited(w, pane)
+		}
+		return true
+	case .Arrow_Up, .Arrow_Down:
+		if modifiers != {} {return false}
+		changes_search_step(app, w, pane, logical.key == .Arrow_Down ? 1 : -1)
+		return true
+	case .Enter, .Numpad_Enter:
+		if modifiers != {} {return false}
+		if pane.source_highlight >= 0 {changes_source_pick(app, pane, pane.source_highlight + 1)}
+		w.dirty = true
+		return true
+	case .Arrow_Left, .Arrow_Right, .Home, .End:
+		if empty {return false}
+	}
+	if e.text != "" && modifiers - {.Shift} == {} {
+		changes_search_type(w, pane, e.text)
+		return true
+	}
+	edit := field_edit_key(app, &pane.source_search, logical)
+	switch edit.change {
+	case .Edited:
+		changes_search_edited(w, pane)
+	case .Moved:
+		w.dirty = true
+	case .None:
+		return false
+	}
+	return true
+}
+
+// Shows the pane the pane's agent runs in, switching window, workspace and tab as a status list's jump does,
+// and closes the panel.
+@(private = "file")
+changes_go_to_pane :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
+	entry := turn_entry_find(app, pane.agent.pane_key) if pane.agent.pane_key != "" else nil
+	if entry == nil {return}
+	changes_panel_close(w, pane)
+	_ = session_show(app, w, entry.id)
 }
 
 // The pane's popovers: each is open alone, so opening one closes the rest.
@@ -496,8 +600,8 @@ Changes_Popover :: enum {
 	Labels,
 }
 
-// Closes the panel with its turn list, the file list, the ⋯ menu, the filter popover and the label menu,
-// except `keep`. Opening a popover keeps itself and closes the others; a new popover is a case here.
+// Closes the panel, the file list, the ⋯ menu, the filter popover and the label menu, except `keep`.
+// Opening a popover keeps itself and closes the others; a new popover is a case here.
 @(private)
 changes_popovers_close :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, keep: Changes_Popover) {
 	if keep != .Panel {changes_panel_close(w, pane)}
@@ -520,7 +624,7 @@ changes_files_open :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 }
 
 // Opens or closes the panel. Opening closes the other popovers, keeps the comment being written as a list
-// opening does, and reads the agents again for the chips.
+// opening does, names the agents again and scrolls the list to the source shown; the search takes the keys.
 @(private = "file")
 changes_panel_set :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, open: bool) {
 	if pane.state.panel_open == open {return}
@@ -532,6 +636,10 @@ changes_panel_set :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, open: bool
 	changes_list_begin(app, pane)
 	_ = changes_sources_refresh(app, pane)
 	pane.state.panel_open = true
+	if shown, found := changes_pane_rect(w, pane.id); found {
+		g := changes_geometry_of(app, w, pane, shown)
+		_ = views.changes_source_reveal(&pane.state, g, views.changes_source_current(&pane.model.view))
+	}
 	w.dirty = true
 }
 
@@ -813,8 +921,8 @@ changes_filter_key :: proc(
 	return chord || modifiers - {.Shift} == {} || e.text != ""
 }
 
-// Typed or pasted text goes to the filter field or the open list's search, else to the comment being
-// written.
+// Typed or pasted text goes to the filter field, the open list's search or the open panel's search, else to
+// the comment being written.
 changes_text :: proc(app: ^App, w: ^Window, text: string) -> bool {
 	pane := changes_focused(app, w)
 	if pane == nil {return false}
@@ -827,10 +935,15 @@ changes_text :: proc(app: ^App, w: ^Window, text: string) -> bool {
 		if ui.dropdown_text(&pane.dropdown, changes_dropdown_choices(pane), text) {w.dirty = true}
 		return true
 	}
+	if pane.state.panel_open {
+		changes_search_type(w, pane, text)
+		return true
+	}
 	return changes_comments_text(app, w, pane, text)
 }
 
-// Selects turn `index`, or with `extend` the run from the anchor to it, and keeps it in the strip.
+// Selects turn `index`, or with `extend` the run from the anchor to it, and keeps it in the strip and the
+// turn rows.
 @(private = "file")
 changes_select :: proc(app: ^App, pane: ^Changes_Pane, g: views.Changes_Geometry, index: int, extend: bool) {
 	view := &pane.model.view
@@ -847,6 +960,7 @@ changes_select :: proc(app: ^App, pane: ^Changes_Pane, g: views.Changes_Geometry
 	view.first, view.last = first, last
 	changes_model_changed(app, pane)
 	_ = views.changes_strip_reveal(&pane.state, g, view)
+	_ = views.changes_turn_list_reveal(&pane.state, g, view, index)
 }
 
 // Steps the selection `step` turns older, or newer when negative.
@@ -897,18 +1011,6 @@ changes_strip_page :: proc(
 	if target := max(0, from - g.strip_bars); target != at {
 		_ = views.changes_scroll_strip(&pane.state, g, view, target - at)
 	}
-}
-
-@(private = "file")
-changes_turn_list_set :: proc(w: ^Window, pane: ^Changes_Pane, g: views.Changes_Geometry, open: bool) {
-	if pane.state.turn_list_open == open {return}
-	pane.state.turn_list_open = open
-	pane.state.turn_list_bar = {}
-	if open {
-		at := pane.cursor >= 0 ? pane.cursor : pane.model.view.first
-		_ = views.changes_turn_list_reveal(&pane.state, g, &pane.model.view, at)
-	}
-	w.dirty = true
 }
 
 // Drives the hover and press fades of every Changes pane in the window.
@@ -1053,18 +1155,11 @@ changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	if pane != nil && found && pane.state.filter_open && changes_filter_key(app, w, pane, key.logical, e) {
 		return
 	}
-	if pane != nil && found && pane.state.turn_list_open && key.logical.key == .Escape {
-		changes_turn_list_set(w, pane, changes_geometry_of(app, w, pane, shown), false)
-		return
-	}
 	if pane != nil && found && pane.state.tools_open && key.logical.key == .Escape {
 		changes_tools_close(w, pane)
 		return
 	}
-	if pane != nil && found && pane.state.panel_open && key.logical.key == .Escape {
-		changes_panel_close(w, pane)
-		return
-	}
+	if pane != nil && found && pane.state.panel_open && changes_search_key(app, w, pane, key.logical, e) {return}
 	// The comment editor's keys come before shortcuts, as the Settings fields' do.
 	if pane != nil && found && changes_comments_key(app, w, pane, e) {return}
 	if key.found && (key.runtime || action_available(app, w, key.action)) {
@@ -1111,7 +1206,8 @@ CHANGES_WHEEL_COLUMNS :: 2
 
 // Rows are the scrolled lines, positive toward the top, as the mouse wheel reports them, and `columns` the
 // scrolled sideways, positive toward the right, as a sideways wheel reports them. Shift and the wheel scroll
-// the code sideways too. Over the open panel only the strip scrolls; the open file list takes the wheel.
+// the code sideways too. Over the open panel its source list, turn rows and strip scroll; the open file list
+// takes the wheel.
 @(require_results)
 changes_wheel :: proc(
 	app: ^App, w: ^Window, x, y: f32, rows, columns: int, modifiers: input.Modifiers,
@@ -1124,12 +1220,15 @@ changes_wheel :: proc(
 	mono := ui.text_mono(&w.ui_text, app.family)
 	delta := -rows * int(mono.line_height)
 	switch {
-	case pane.state.turn_list_open && render.rect_contains(g.turn_list, x, y):
-		if views.changes_scroll_turn_list(&pane.state, g, view, delta) {w.dirty = true}
 	case pane.state.panel_open && render.rect_contains(g.panel, x, y):
-		// Scrolling up shows older bars, which sit to the left.
-		if render.rect_contains(g.strip, x, y) && views.changes_scroll_strip(&pane.state, g, view, -rows) {
-			w.dirty = true
+		switch {
+		case render.rect_contains(g.source_list, x, y):
+			if views.changes_scroll_sources(&pane.state, g, delta) {w.dirty = true}
+		case render.rect_contains(g.turn_list, x, y):
+			if views.changes_scroll_turn_list(&pane.state, g, view, delta) {w.dirty = true}
+		case render.rect_contains(g.strip, x, y):
+			// Scrolling up shows older bars, which sit to the left.
+			if views.changes_scroll_strip(&pane.state, g, view, -rows) {w.dirty = true}
 		}
 	case pane.comments.menu && render.rect_contains(g.selection_bar.menu, x, y):
 		changes_label_menu_step(app, pane, -rows)
@@ -1183,17 +1282,19 @@ changes_leave :: proc(app: ^App, w: ^Window) {
 changes_cursor :: proc(hit: views.Changes_Hit, line_mode: bool) -> platform.Cursor_Shape {
 	if _, button := views.changes_row_button_of(hit.part); button {return .Hand}
 	#partial switch hit.part {
-	case .Hooks, .Notice_Button, .File_Header, .Strip_Bar, .Step_Back, .Step_Forward, .Range_Label,
+	case .Hooks, .Notice_Button, .File_Header, .Strip_Bar, .Step_Back, .Step_Forward, .Source_Row, .Go_To_Pane,
 	     .Hunk_Select, .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
 	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
 	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
-	     .Source_Chip, .Worktree_Chip, .Gutter, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
+	     .Turn_Row, .Worktree_Chip, .Gutter, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
 	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage:
 		return .Hand
-	case .Turn_List_Row, .Tools_Row:
+	case .Tools_Row:
 		if hit.index >= 0 {return .Hand}
 	case .Filter_Pick:
 		return .Hand
+	case .Source_Search:
+		return .Text
 	case .Filter_Field:
 		if hit.index >= 0 {return .Text}
 	case .Comment_Editor:
@@ -1207,7 +1308,7 @@ changes_cursor :: proc(hit: views.Changes_Hit, line_mode: bool) -> platform.Curs
 	return .Arrow
 }
 
-// A held press on the strip or the turn list extends the selection to the bar or row under the pointer.
+// A held press on the strip or the turn rows extends the selection to the bar or row under the pointer.
 @(private = "file")
 changes_drag_turns :: proc(
 	app: ^App,
@@ -1215,7 +1316,7 @@ changes_drag_turns :: proc(
 	g: views.Changes_Geometry,
 	hit: views.Changes_Hit,
 ) {
-	wanted := pane.dragging == .Strip ? views.Changes_Part.Strip_Bar : views.Changes_Part.Turn_List_Row
+	wanted := pane.dragging == .Strip ? views.Changes_Part.Strip_Bar : views.Changes_Part.Turn_Row
 	if hit.part != wanted || hit.index < 0 || hit.index == pane.cursor {return}
 	changes_select(app, pane, g, hit.index, true)
 }
@@ -1278,6 +1379,16 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 		w.dirty = true
 		return
 	}
+	if pane.state.source_bar.active {
+		bar, visible := views.changes_sources_scrollbar(&pane.state, g)
+		if visible && .Left in e.buttons {
+			pane.state.source_scroll = ui.scrollbar_drag(pane.state.source_bar, bar, y)
+		} else {
+			pane.state.source_bar = {}
+		}
+		w.dirty = true
+		return
+	}
 	if pane.state.h_bar.active {
 		bar, visible := views.changes_h_scrollbar(g, view, &pane.state)
 		if visible && .Left in e.buttons {
@@ -1317,6 +1428,19 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 			changes_filter_point(app, w, pane, g, x, false, false)
 		} else {
 			_ = ui.field_release(&pane.filter_editor)
+		}
+		pointer_set(app, w, .Text)
+		return
+	}
+	if pane.source_search.dragging {
+		if .Left in e.buttons {
+			if box, visible := views.changes_source_search_box(g, view, &w.ui_text); visible {
+				if ui.field_pointer(&pane.source_search, ui.field_box_offset(box, x), false, false) != .None {
+					w.dirty = true
+				}
+			}
+		} else {
+			_ = ui.field_release(&pane.source_search)
 		}
 		pointer_set(app, w, .Text)
 		return
@@ -1397,7 +1521,13 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		}
 		return
 	}
-	if state.turn_list_open {
+	if state.panel_open && in_panel {
+		if bar, visible := views.changes_sources_scrollbar(state, g); visible && ui.scrollbar_contains(bar, x, y) {
+			side := ui.scrollbar_side(bar, y)
+			state.source_scroll = ui.scrollbar_press(&state.source_bar, bar, y)
+			if !state.source_bar.active {scroll_hold_begin(app, w, .Changes_Sources, shown.content, x, y, side)}
+			return
+		}
 		if bar, visible := views.changes_turn_list_scrollbar(state, g, view);
 		   visible && ui.scrollbar_contains(bar, x, y) {
 			side := ui.scrollbar_side(bar, y)
@@ -1440,13 +1570,8 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		}
 		return
 	}
-	// A press outside the open turn list only closes it, as a press outside a dropdown does.
-	if state.turn_list_open && hit.part != .Turn_List_Row && hit.part != .Range_Label {
-		changes_turn_list_set(w, pane, g, false)
-		return
-	}
 	// A press outside the open panel, its own summary included, only closes it.
-	if state.panel_open && !in_panel && hit.part != .Turn_List_Row {
+	if state.panel_open && !in_panel {
 		changes_panel_close(w, pane)
 		return
 	}
@@ -1457,8 +1582,15 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		changes_files_open(app, w, pane)
 	case .Tools_Button:
 		changes_tools_open(app, w, pane)
-	case .Source_Chip:
+	case .Source_Search:
+		if box, visible := views.changes_source_search_box(g, view, &w.ui_text); visible {
+			at := ui.field_box_offset(box, x)
+			if ui.field_press(&pane.source_search, at, x, extend, e.time_ns) != .None {w.dirty = true}
+		}
+	case .Source_Row:
 		changes_source_pick(app, pane, hit.index)
+	case .Go_To_Pane:
+		changes_go_to_pane(app, w, pane)
 	case .Worktree_Chip:
 		changes_worktree_pick(app, pane, hit.index)
 	case .Split_Divider:
@@ -1500,9 +1632,7 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		changes_strip_page(app, w, pane, shown, -1)
 	case .Strip_Newer:
 		changes_strip_page(app, w, pane, shown, 1)
-	case .Range_Label:
-		changes_turn_list_set(w, pane, g, !state.turn_list_open)
-	case .Turn_List_Row:
+	case .Turn_Row:
 		if hit.index >= 0 {
 			changes_select(app, pane, g, hit.index, extend)
 			pane.dragging = .Turn_List
@@ -1547,6 +1677,8 @@ changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> b
 		pane := changes_find(app, shown.content.id)
 		if pane == nil {continue}
 		if pane.state.turn_list_bar.active {pane.state.turn_list_bar, cleared = {}, true}
+		if pane.state.source_bar.active {pane.state.source_bar, cleared = {}, true}
+		if ui.field_release(&pane.source_search) {cleared = true}
 		if pane.state.overview_drag.active {pane.state.overview_drag, cleared = {}, true}
 		if pane.state.h_bar.active {pane.state.h_bar, cleared = {}, true}
 		if pane.state.press != {} {pane.state.press, cleared = {}, true}
@@ -1565,8 +1697,9 @@ changes_cancel :: proc(app: ^App, w: ^Window) {
 	_ = changes_release(app, w, {button = .Left})
 }
 
-// One page of a held track press on an Agent changes pane's file list, turn list or overview strip,
-// toward (x, y). `shown` is false once the pane, or the list the press began on, is gone.
+// One page of a held track press on an Agent changes pane's file list, its panel's turn rows or source list,
+// or its overview strip, toward (x, y). `shown` is false once the pane, or the list the press began on, is
+// gone.
 changes_scroll_hold_page :: proc(
 	app: ^App,
 	w: ^Window,
@@ -1588,8 +1721,11 @@ changes_scroll_hold_page :: proc(
 			hold.side,
 		)
 	case .Changes_Turn_List:
-		if !pane.state.turn_list_open {return}
+		if !pane.state.panel_open {return}
 		result = views.changes_turn_list_page(&pane.state, g, &pane.model.view, x, y, hold.side)
+	case .Changes_Sources:
+		if !pane.state.panel_open {return}
+		result = views.changes_sources_page(&pane.state, g, x, y, hold.side)
 	case .Changes_Overview:
 		result = views.changes_overview_page(&pane.state, g, x, y, hold.side)
 		if result == .Paged {_ = views.changes_scroll_diff(&pane.state, g, 0)}
@@ -1605,8 +1741,8 @@ changes_scroll_hold_page :: proc(
 
 // The control a tooltip describes: what a press would reach, as changes_press finds it, or a disabled
 // button, whose tooltip still says what it does. `listed` while the file list is open, which then
-// takes every point; while the filter popover, the ⋯ menu or the turn list is
-// open, a point outside it only closes it, so it names nothing.
+// takes every point; while the filter popover or the ⋯ menu is open, a point outside it only closes it, so
+// it names nothing.
 @(private = "file")
 changes_tooltip_hit :: proc(
 	app: ^App,
@@ -1627,10 +1763,6 @@ changes_tooltip_hit :: proc(
 	if changes_list_open(pane) {return pane, {}, g, true}
 	if state.filter_open && !render.rect_contains(g.filter_popover, x, y) {return}
 	if state.tools_open && !render.rect_contains(g.tools_menu, x, y) {return}
-	if state.turn_list_open && !render.rect_contains(g.turn_list, x, y) &&
-	   !render.rect_contains(g.range_label, x, y) {
-		return
-	}
 	hit = views.changes_hit(g, &pane.model.view, state, x, y)
 	if hit.part != .None {return}
 	switch {
@@ -1685,8 +1817,8 @@ changes_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 		return "Edit in Neovim"
 	case .Tools_Button:
 		return "Layout, fold and filter"
-	case .Source_Chip:
-		if hit.index >= 0 && hit.index < len(view.sources) {return view.sources[hit.index]}
+	case .Source_Row:
+		return views.changes_source_row_label(view, hit.index)
 	case .Worktree_Chip:
 		if hit.index >= 0 && hit.index < len(view.worktree_labels) {return view.worktree_labels[hit.index]}
 	case .Overview:
@@ -1702,11 +1834,9 @@ changes_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 		count, side := older, "older"
 		if hit.part == .Strip_Newer {count, side = newer, "newer"}
 		return fmt.tprintf("%d %s turn%s", count, side, count == 1 ? "" : "s")
-	case .Range_Label:
-		return "Choose turns"
 	case .Strip_Bar:
 		return views.changes_turn_tooltip(view, hit.index, context.temp_allocator)
-	case .Turn_List_Row:
+	case .Turn_Row:
 		if hit.index >= 0 {return views.changes_turn_tooltip(view, hit.index, context.temp_allocator)}
 	case .Filter_Clear, .Filter_Bar_Clear:
 		return "Clear the filter"
@@ -1866,16 +1996,31 @@ when AIO_CONTROL {
 					edit := views.changes_file_edit_button(g, view, &pane.state, i)
 					state_rect(r, changes_report_key("file", i, "edit_rect"), edit)
 				}
-				// The panel's parts exist while it is open: the chips, the hooks button and the turn strip.
+				// The panel's parts exist while it is open: its source rows and search, the hooks button, Go to
+				// pane, the turn strip and the turn rows.
 				if pane.state.panel_open {
 					panel_rect, turn_title_rect = g.panel, g.turn_title
 					if view.hooks_offer {hooks_rect = g.hooks}
 					step_back_rect, step_forward_rect, range_label_rect = g.step_back, g.step_forward, g.range_label
-					for chip, i in g.source_chips {
-						state_rect(r, changes_report_key("source_chip", i, "rect"), chip)
-						state_text(r, changes_report_key("source_chip", i, "label"), view.sources[i])
+					listed := len(view.agent_rows)
+					grouped := len(pane.source_search.bytes) == 0
+					for row in 0 ..< views.changes_source_rows(view) {
+						rect := views.changes_source_row_rect(g, &pane.state, view, row)
+						state_rect(r, changes_report_key("source_row", row, "rect"), rect)
+						state_text(r, changes_report_key("source_row", row, "label"), views.changes_source_row_label(view, row))
+						group := ""
+						if grouped && row >= 1 && row <= listed {group = view.agents[view.agent_rows[row - 1]].caption}
+						state_text(r, changes_report_key("source_row", row, "group"), group)
 					}
-					state_value(r, "changes.source_chip_current", view.source_current)
+					state_value(r, "changes.source_rows", views.changes_source_rows(view))
+					state_value(r, "changes.source_current", views.changes_source_current(view))
+					state_value(r, "changes.source_highlight", pane.source_highlight >= 0 ? pane.source_highlight + 1 : -1)
+					state_rect(r, "changes.source_search_rect", g.source_search)
+					state_rect(r, "changes.go_to_pane_rect", g.go_to_pane)
+					for i in 0 ..< len(view.turns) {
+						rect := views.changes_turn_row_rect(g, &pane.state, view, i)
+						if rect.height > 0 {state_rect(r, changes_report_key("turn_row", i, "rect"), rect)}
+					}
 					for chip, i in g.worktree_chips {
 						state_rect(r, changes_report_key("worktree_chip", i, "rect"), chip)
 						state_text(r, changes_report_key("worktree_chip", i, "label"), view.worktree_labels[i])
@@ -1931,8 +2076,8 @@ when AIO_CONTROL {
 			}
 			range_title = strings.clone(views.changes_range_title(view, title_buffer[:]), context.temp_allocator)
 			for turn, i in view.turns {state_value(r, changes_report_key("turn", i, "live"), turn.live)}
-			for i in 0 ..< min(len(pane.model.agents), len(pane.model.sources)) {
-				state_text(r, changes_report_key("agent", i, "label"), pane.model.sources[i])
+			for agent, i in pane.model.agents {
+				state_text(r, changes_report_key("agent", i, "label"), agent.name)
 			}
 			for file, i in view.files {
 				state_text(r, changes_report_key("file", i, "path"), file.new_path)
@@ -1983,7 +2128,7 @@ when AIO_CONTROL {
 		state_text(r, "changes.detail", pane != nil ? pane.model.view.detail : "")
 		state_value(r, "changes.omitted", pane != nil ? pane.model.view.omitted : 0)
 		state_value(r, "changes.dropdown_open", pane != nil && changes_list_open(pane))
-		state_value(r, "changes.turn_list_open", pane != nil && pane.state.turn_list_open)
+		state_text(r, "changes.source_search", pane != nil ? ui.field_string(&pane.source_search) : "")
 		state_value(r, "changes.files_open", pane != nil && pane.state.files_open)
 		state_value(r, "changes.panel_open", pane != nil && pane.state.panel_open)
 		state_value(r, "changes.tools_open", pane != nil && pane.state.tools_open)
