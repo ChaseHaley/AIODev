@@ -302,7 +302,8 @@ hidden_pane_content_draw :: proc(
 	case .Markdown:
 		_, result = markdown_pane_draw(app, w, pane)
 	case .Changes:
-		_, result = changes_pane_draw(app, w, pane)
+		blinking: bool
+		_, result = changes_pane_draw(app, w, pane, &blinking)
 	case .Web:
 		result = web_pane_draw(app, w, pane)
 	case .Neovim:

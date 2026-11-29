@@ -866,6 +866,39 @@ blobs_read_returns_each_blob_in_order_and_empty_for_none :: proc(t: ^testing.T) 
 	if after_ok {store_expect_same(t, before, after)}
 }
 
+// Whether a recorded side is still the file on disk: the work tree's file hashes to the id recording gave
+// it, through the repository's filters, and nothing is written.
+@(test)
+worktree_hash_is_the_blob_id_of_the_file_through_the_repository_s_filters :: proc(t: ^testing.T) {
+	setup, ok := store_setup(t)
+	if !ok {return}
+	defer store_teardown(&setup)
+	repo := setup.repo
+	base, base_ok := store_git(t, repo, "rev-parse", "HEAD:base.txt")
+	if !base_ok {return}
+	before, snapshot_ok := store_snapshot(t, repo)
+	if !snapshot_ok {return}
+
+	hashed, err := turns.worktree_hash(repo, "base.txt")
+	testing.expect_value(t, err, turns.Error.None)
+	testing.expect_value(t, hashed, base)
+	delete(hashed)
+	missing, missing_error := turns.worktree_hash(repo, "gone/missing.txt")
+	testing.expect_value(t, missing_error, turns.Error.None)
+	testing.expect_value(t, missing, "")
+	after, after_ok := store_snapshot(t, repo)
+	if after_ok {store_expect_same(t, before, after)}
+
+	// With autocrlf a CRLF file is the LF blob git keeps.
+	if _, set := store_git(t, repo, "config", "core.autocrlf", "true"); !set {return}
+	if !store_write(t, repo, "crlf.txt", "x\r\ny\r\n") {return}
+	normalized := store_blob(t, setup, "x\ny\n")
+	crlf, crlf_error := turns.worktree_hash(repo, "crlf.txt")
+	testing.expect_value(t, crlf_error, turns.Error.None)
+	testing.expect_value(t, crlf, normalized)
+	delete(crlf)
+}
+
 @(test)
 an_uncommitted_diff_stops_at_fifty_untracked_files_and_counts_the_rest :: proc(t: ^testing.T) {
 	setup, ok := store_setup(t)

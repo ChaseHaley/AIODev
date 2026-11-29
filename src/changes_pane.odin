@@ -162,6 +162,8 @@ Changes_Pane :: struct {
 	// Where the pointer was at the last move of a text drag, and when the code last scrolled sideways for it.
 	drag_point: [2]f32,
 	edge_tick:  time.Tick,
+	// One file in the pane's own Neovim instead of the diff stream (WORK-550).
+	focus:      Changes_Focus,
 }
 
 // App embeds it; this file owns it, and changes_app_destroy releases it.
@@ -182,7 +184,8 @@ changes_find :: proc(app: ^App, id: u32) -> ^Changes_Pane {
 	return nil
 }
 
-// Frees the pane and its model. The worker is not told: app destroy has stopped it.
+// Frees the pane and its model. The worker is not told: app destroy has stopped it, and its Neovim ends with
+// the other Neovims.
 @(private)
 changes_pane_free :: proc(pane: ^Changes_Pane) {
 	changes_model_destroy(pane)
@@ -195,14 +198,17 @@ changes_pane_free :: proc(pane: ^Changes_Pane) {
 	delete(pane.source_search.bytes)
 	delete(pane.worktree_search.bytes)
 	changes_filter_release(pane)
+	changes_focus_free(&pane.focus)
 	free(pane)
 }
 
-// Tells the worker the pane is gone, then frees it. The worker hears this even for a pane that never
-// watched a worktree, because it also stops live updates for a pane that read turns.
+// Tells the worker the pane is gone, ends its Focus mode's Neovim, then frees it. The worker hears this
+// even for a pane that never watched a worktree, because it also stops live updates for a pane that read
+// turns.
 @(private)
 changes_pane_destroy :: proc(app: ^App, pane: ^Changes_Pane) {
 	if pane.model.watching {changes_model_unwatch(app, pane)} else {turn_worker_view_unwatch(app, pane.id)}
+	if pane.focus.neovim != 0 {neovim_pane_remove(app, pane.focus.neovim)}
 	changes_pane_free(pane)
 }
 
@@ -350,23 +356,9 @@ changes_worktree :: proc(pane: ^Changes_Pane) -> string {
 // Edits shown file `index` in Neovim beside the pane at `node`, at its first changed line (WORK-542).
 @(private = "file")
 changes_edit_file :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, node: layout.Node_Id, index: int) {
-	view := &pane.model.view
-	worktree := changes_worktree(pane)
-	if index < 0 || index >= len(view.files) || worktree == "" {return}
-	file := &view.files[index]
-	line := 0
-	if len(file.hunks) > 0 {
-		hunk := &file.hunks[0]
-		line = int(hunk.new_start)
-		for diff_line in hunk.lines {
-			if diff_line.kind == .Added {
-				line = int(diff_line.new_line)
-				break
-			}
-		}
-	}
-	path := strings.concatenate({worktree, "/", file.new_path}, context.temp_allocator)
-	neovim_edit_beside(app, w, node, path, max(line, 1))
+	path := changes_file_absolute(pane, index)
+	if path == "" {return}
+	neovim_edit_beside(app, w, node, path, changes_first_line(pane.model.view.files[index]))
 }
 
 changes_active :: proc(w: ^Window) -> bool {
@@ -411,7 +403,7 @@ changes_anchor_hit :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect, x, y:
 // The pane's geometry with its diff rows laid out. The comments' part of the view and the panel's sources
 // are filled first: they are temporary memory or borrowed from the model, and the rows, the draw and every
 // hit test read them. The code text contrast follows the setting here, so a settings reload shows on the
-// next frame.
+// next frame. Focus mode has no diff stream, and leaves the rows as the overview laid them out.
 @(require_results)
 changes_geometry_of :: proc(
 	app: ^App,
@@ -425,8 +417,10 @@ changes_geometry_of :: proc(
 	pane.model.view.wrap = app.settings.turns.diff_long_lines == .Wrap
 	pane.model.view.neovim = neovim_installed(app)
 	changes_filter_view(pane)
-	mono := &w.diff_text
+	changes_focus_view(pane)
 	g := views.changes_geometry(pane_body_rect(w, shown), w.scale, &pane.model.view, &w.ui_text, &pane.state)
+	if pane.focus.active {return g}
+	mono := &w.diff_text
 	views.changes_layout(&pane.state, &pane.model.view, &w.ui_text, mono, g.diff.width, w.scale)
 	g.selection_bar = views.changes_selection_place(g, &pane.model.view, &pane.state, &w.ui_text, mono)
 	return g
@@ -495,7 +489,7 @@ changes_list_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 
 // Closes the panel. Its searches empty, so the next opening lists every agent and worktree again, and the
 // keys go to the agents' search.
-@(private = "file")
+@(private)
 changes_panel_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	state := &pane.state
 	if !state.panel_open {return}
@@ -694,7 +688,7 @@ changes_tools_open :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 }
 
 // Runs a header-row button's action, from the button or from its row in the ⋯ menu: the layout toggle, fold
-// all, or the filter popover.
+// all, the filter popover, Select lines, Wrap lines, and Focus mode's file list and toggle.
 @(private = "file")
 changes_row_button_run :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, button: views.Row_Button) {
 	switch button {
@@ -710,6 +704,10 @@ changes_row_button_run :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, butto
 	case .Wrap:
 		value := "scroll" if app.settings.turns.diff_long_lines == .Wrap else "wrap"
 		_ = settings_save_value(app, "turns.diff_long_lines", value, "Could not save the long line setting.")
+	case .Sidebar:
+		changes_focus_sidebar_toggle(app, w, pane)
+	case .Neovim:
+		changes_focus_toggle(app, w, pane)
 	}
 }
 
@@ -777,7 +775,7 @@ changes_list_choose :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: i
 }
 
 // Shows file `choice` of the result at the top of the diff: picked past the filter when it hides the
-// file, unfolded, and scrolled to its header.
+// file, unfolded, and scrolled to its header. In Focus mode Neovim shows it.
 changes_file_pick :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, choice: int) {
 	model, view := &pane.model, &pane.model.view
 	if choice < 0 || choice >= len(model.diff.files) {return}
@@ -792,13 +790,17 @@ changes_file_pick :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, choice: in
 		}
 	}
 	if index < 0 {return}
+	if pane.focus.active {
+		changes_focus_open(app, w, pane, index)
+		return
+	}
 	if index < len(view.collapsed) && view.collapsed[index] {changes_model_fold(model, index)}
 	changes_scroll_to_file(app, w, pane, index)
 }
 
 // Lays the pane out again and scrolls the diff so shown file `index` has its header at the top. Laid out
 // first, so the file's top counts a body just folded or unfolded; then kept within what can scroll.
-@(private = "file")
+@(private)
 changes_scroll_to_file :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
 	w.dirty = true
 	shown, found := changes_pane_rect(w, pane.id)
@@ -875,7 +877,7 @@ changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 		}
 	}
 	top_path := ""
-	if found {
+	if found && !pane.focus.active {
 		_ = changes_geometry_of(app, w, pane, shown)
 		if top := views.changes_top_file(&pane.state, view); top >= 0 && top < len(view.files) {
 			top_path = strings.clone(views.changes_file_path(view.files[top]), context.temp_allocator)
@@ -886,7 +888,7 @@ changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	for path in pane.revealed {delete(path)}
 	clear(&pane.revealed)
 	changes_model_refilter(pane)
-	if found {
+	if found && !pane.focus.active {
 		g := changes_geometry_of(app, w, pane, shown)
 		for file, i in view.files {
 			if top_path == "" || views.changes_file_path(file) != top_path {continue}
@@ -982,6 +984,11 @@ changes_text :: proc(app: ^App, w: ^Window, text: string) -> bool {
 		changes_search_type(w, pane, text)
 		return true
 	}
+	if neovim_focused(app, w) != nil {
+		neovim_text(app, w, text)
+		return true
+	}
+	if pane.focus.active {return true}
 	return changes_comments_text(app, w, pane, text)
 }
 
@@ -1122,13 +1129,15 @@ changes_has_live :: proc(view: ^views.Changes_View) -> bool {
 	return false
 }
 
-// The pane's row, diff and overview strip, or its notice, inside the card. `scrollable` is always false:
-// the overview strip scrolls the diff, so no pane scrollbar belongs beside it.
+// The pane's row, diff and overview strip, or its notice, inside the card; in Focus mode the row, the file
+// list and Neovim. `scrollable` is always false: the overview strip scrolls the diff, so no pane scrollbar
+// belongs beside it. `blinking` is set while Neovim's cursor blinks with the keyboard.
 @(require_results)
 changes_pane_draw :: proc(
 	app: ^App,
 	w: ^Window,
 	shown: layout.Pane_Rect,
+	blinking: ^bool,
 ) -> (
 	scrollable: bool,
 	result: render.Build_Status,
@@ -1138,6 +1147,9 @@ changes_pane_draw :: proc(
 	g := changes_geometry_of(app, w, pane, shown)
 	mono := &w.diff_text
 	view := &pane.model.view
+	if pane.focus.active {
+		if result = changes_focus_draw(app, w, pane, shown, g, blinking); result != .Ok {return false, result}
+	}
 	// status_phase keeps the window repainting while a spinner shows, so the draw's own flag is not needed.
 	phase: f32
 	if changes_has_live(view) {phase = status_phase(app, w, {glyph = .Working, progress = -1})}
@@ -1156,6 +1168,12 @@ changes_pane_draw :: proc(
 
 changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	pane_header_cancel(w)
+	// Focus mode's Neovim takes the keys while no popover of the pane has them, as a Neovim pane does: the
+	// app's shortcuts first, then Neovim.
+	if neovim_focused(app, w) != nil {
+		neovim_key(app, w, e)
+		return
+	}
 	// Alt alone changes how a press picks, so its press and its release redraw the rows' hover. Alt is the one
 	// key whose release the pane sees: every other key's press is suppressed, which drops its release.
 	alt_key := e.key == .Alt_Left || e.key == .Alt_Right
@@ -1202,8 +1220,8 @@ changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 		return
 	}
 	if pane != nil && found && pane.state.panel_open && changes_search_key(app, w, pane, key.logical, e) {return}
-	// The comment editor's keys come before shortcuts, as the Settings fields' do.
-	if pane != nil && found && changes_comments_key(app, w, pane, e) {return}
+	// The comment editor's keys come before shortcuts, as the Settings fields' do. Focus mode has no notes.
+	if pane != nil && found && !pane.focus.active && changes_comments_key(app, w, pane, e) {return}
 	if content_key_command(app, w, e, key) {return}
 	status_inbox_typed(w, e)
 	if pane == nil || !found {return}
@@ -1281,6 +1299,11 @@ changes_wheel :: proc(
 			&pane.dropdown, changes_dropdown_choices(pane), changes_dropdown_anchor(pane, g), rows, w.scale,
 		)
 		w.dirty = true
+	case pane.focus.active:
+		// Neovim takes the wheel over its viewport before this; the file list scrolls by its rows.
+		if render.rect_contains(g.sidebar, x, y) && views.changes_scroll_sidebar(&pane.state, g, view, delta) {
+			w.dirty = true
+		}
 	case:
 		// Shift turns the wheel sideways, as a sideways wheel does: up goes left.
 		sideways := .Shift in modifiers ? columns - rows : columns
@@ -1321,16 +1344,18 @@ changes_leave :: proc(app: ^App, w: ^Window) {
 changes_cursor :: proc(hit: views.Changes_Hit, line_mode: bool) -> platform.Cursor_Shape {
 	if _, button := views.changes_row_button_of(hit.part); button {return .Hand}
 	#partial switch hit.part {
-	case .Hooks, .Notice_Button, .File_Header, .Strip_Bar, .Step_Back, .Step_Forward, .Source_Row, .Go_To_Pane,
-	     .Hunk_Select, .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
-	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
-	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
-	     .Turn_Row, .Worktree_Follow, .Worktree_Row, .Worktree_Other, .Gutter, .Toolbar_Delete,
-	     .Toolbar_Comment, .Toolbar_Label, .Label_Row,
-	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage:
+	case .Hooks, .Notice_Button, .File_Header, .File_Focus, .File_Edit, .Strip_Bar, .Step_Back, .Step_Forward,
+	     .Source_Row, .Go_To_Pane, .Hunk_Select, .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold,
+	     .Editor_Code, .Editor_Block, .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard,
+	     .Filter_Clear, .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button,
+	     .Tools_Button, .Turn_Row, .Worktree_Follow, .Worktree_Row, .Worktree_Other, .Gutter, .Toolbar_Delete,
+	     .Toolbar_Comment, .Toolbar_Label, .Label_Row, .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage,
+	     .Focus_Edit:
 		return .Hand
-	case .Tools_Row:
+	case .Tools_Row, .Sidebar_Row:
 		if hit.index >= 0 {return .Hand}
+	case .Viewport:
+		return .Text
 	case .Filter_Pick:
 		return .Hand
 	case .Source_Search, .Worktree_Search:
@@ -1406,6 +1431,11 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 		pointer_set(app, w, .Arrow)
 		return
 	}
+	// A press in Focus mode's Neovim drags there; neovim_hover follows it.
+	if app.neovim_drag.active && app.neovim_drag.window == w.id {
+		pointer_set(app, w, .Text)
+		return
+	}
 	g := changes_geometry_of(app, w, pane, shown)
 	view := &pane.model.view
 	if pane.state.turn_list_bar.active {
@@ -1434,6 +1464,16 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 			pane.state.worktree_scroll = ui.scrollbar_drag(pane.state.worktree_bar, bar, y)
 		} else {
 			pane.state.worktree_bar = {}
+		}
+		w.dirty = true
+		return
+	}
+	if pane.state.sidebar_bar.active {
+		bar, visible := views.changes_sidebar_scrollbar(&pane.state, g, view)
+		if visible && .Left in e.buttons {
+			pane.state.sidebar_scroll = ui.scrollbar_drag(pane.state.sidebar_bar, bar, y)
+		} else {
+			pane.state.sidebar_bar = {}
 		}
 		w.dirty = true
 		return
@@ -1559,6 +1599,12 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane, shown := changes_under_pointer(app, w, x, y)
 	if shown.content.kind != .Changes {return}
 	pane_focus(app, w, shown.node)
+	// Focus mode's Neovim takes its presses, of every button, while no popover covers it.
+	if np, origin := changes_focus_viewport_at(app, w, shown, x, y); np != nil {
+		neovim_press_at(app, w, np, origin, e)
+		w.dirty = true
+		return
+	}
 	if pane == nil {return}
 	if e.button == .Right {
 		changes_filter_right_press(app, w, pane, shown, x, y)
@@ -1728,6 +1774,16 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		changes_model_fold(&pane.model, hit.index)
 	case .File_Edit:
 		changes_edit_file(app, w, pane, shown.node, hit.index)
+	case .File_Focus, .Sidebar_Row:
+		if hit.index >= 0 {changes_focus_open(app, w, pane, hit.index)}
+	case .Sidebar_Scroll:
+		if bar, visible := views.changes_sidebar_scrollbar(state, g, view); visible {
+			side := ui.scrollbar_side(bar, y)
+			state.sidebar_scroll = ui.scrollbar_press(&state.sidebar_bar, bar, y)
+			if !state.sidebar_bar.active {scroll_hold_begin(app, w, .Changes_Sidebar, shown.content, x, y, side)}
+		}
+	case .Focus_Edit:
+		changes_focus_current_toggle(app, pane)
 	case .Sticky_Header:
 		// The pinned header's file goes to the top, so what its press folds stays under the pointer: the
 		// file's own header, which takes over the pinned one's hover and press.
@@ -1772,6 +1828,8 @@ changes_filter_right_press :: proc(
 }
 
 changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bool {
+	// A press in Focus mode's Neovim ends there, whichever button it was.
+	if app.neovim_drag.active && app.neovim_drag.window == w.id {return neovim_release(app, w, e)}
 	if e.button != .Left {return false}
 	cleared := false
 	if grab, active := w.changes_divider.?; active {
@@ -1792,6 +1850,7 @@ changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> b
 		if ui.field_release(&pane.source_search) {cleared = true}
 		if pane.state.overview_drag.active {pane.state.overview_drag, cleared = {}, true}
 		if pane.state.h_bar.active {pane.state.h_bar, cleared = {}, true}
+		if pane.state.sidebar_bar.active {pane.state.sidebar_bar, cleared = {}, true}
 		if pane.state.press != {} {pane.state.press, cleared = {}, true}
 		if pane.dragging != .None {pane.dragging, cleared = .None, true}
 		if ui.field_release(&pane.filter_editor) {cleared = true}
@@ -1802,14 +1861,17 @@ changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> b
 	return cleared
 }
 
+// Ends whatever the pointer holds on an Agent changes pane: a press, a drag, the overview strip or a drag in
+// Focus mode's Neovim.
 changes_cancel :: proc(app: ^App, w: ^Window) {
 	w.changes_divider_click = {}
+	neovim_cancel(app, w)
 	_ = changes_release(app, w, {button = .Left})
 }
 
 // One page of a held track press on an Agent changes pane's file list, its panel's turn rows or source list,
-// or its overview strip, toward (x, y). `shown` is false once the pane, or the list the press began on, is
-// gone.
+// its overview strip or Focus mode's file list, toward (x, y). `shown` is false once the pane, or the list
+// the press began on, is gone.
 changes_scroll_hold_page :: proc(
 	app: ^App,
 	w: ^Window,
@@ -1844,6 +1906,9 @@ changes_scroll_hold_page :: proc(
 		if result == .Paged {_ = views.changes_scroll_diff(&pane.state, g, 0)}
 	case .Changes_H_Scroll:
 		result = views.changes_h_page(&pane.state, g, &pane.model.view, x, y, hold.side)
+	case .Changes_Sidebar:
+		if !pane.focus.active {return}
+		result = views.changes_sidebar_page(&pane.state, g, &pane.model.view, x, y, hold.side)
 	case .None, .Pane, .Rail, .Palette_Results, .Palette_Choices:
 		return
 	case .Settings_Page, .Settings_Strip, .Settings_Choices:
@@ -1926,8 +1991,15 @@ changes_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 		return "Files in this diff"
 	case .File_Edit:
 		return "Edit in Neovim"
+	case .File_Focus:
+		return "Diff in Neovim"
+	case .Sidebar_Row:
+		// A row whose name or folder is shortened names its full path.
+		if views.changes_sidebar_row_cut(&pane.state, g, view, &w.ui_text, hit.index) {
+			return changes_file_path(view.files[hit.index])
+		}
 	case .Tools_Button:
-		return "Layout, fold and filter"
+		return pane.focus.active ? "Filter, file list and overview" : "Layout, fold and filter"
 	case .Source_Row:
 		return views.changes_source_row_label(view, hit.index)
 	case .Worktree_Row:
@@ -2023,7 +2095,8 @@ changes_shortcut :: proc(app: ^App, w: ^Window, x, y: f32) -> Tooltip_Shortcut {
 	case .Step_Forward:
 		return CHANGES_STEP_KEYS[1]
 	case .Summary:
-		return CHANGES_PANEL_KEY
+		// In Focus mode Ctrl+K is Neovim's.
+		if !pane.focus.active {return CHANGES_PANEL_KEY}
 	case .Toolbar_Delete:
 		return input.Shortcut{.Delete, {}}
 	case .Toolbar_Comment:
@@ -2111,6 +2184,8 @@ when AIO_CONTROL {
 				for i in 0 ..< min(len(view.files), 20) {
 					edit := views.changes_file_edit_button(g, view, &pane.state, i)
 					state_rect(r, changes_report_key("file", i, "edit_rect"), edit)
+					focus := views.changes_file_focus_button(g, view, &pane.state, i)
+					state_rect(r, changes_report_key("file", i, "focus_rect"), focus)
 				}
 				// The panel's parts exist while it is open: its source rows and search, the hooks button, Go to
 				// pane, the turn strip and the turn rows.
@@ -2348,5 +2423,6 @@ when AIO_CONTROL {
 		state_rect(r, "changes.strip_older_rect", strip_older_rect)
 		state_rect(r, "changes.strip_newer_rect", strip_newer_rect)
 		changes_comments_state_report(r, app, w, pane)
+		changes_focus_state_report(r, app, w, pane)
 	}
 }

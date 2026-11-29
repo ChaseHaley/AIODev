@@ -1001,7 +1001,7 @@ pane_draw :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, blinking: ^bool
 		if result != .Ok {return result}
 		scrollbar = drawn
 	case .Changes:
-		drawn, result := changes_pane_draw(app, w, pane)
+		drawn, result := changes_pane_draw(app, w, pane, blinking)
 		if result != .Ok {return result}
 		scrollbar = drawn
 	case .Web:

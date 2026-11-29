@@ -15,13 +15,16 @@ import "cosmos:ui"
 // The view buttons of the row, left to right. Each is also the ⋯ menu row it becomes once the buttons are
 // one, in the same order, so the row's width, placement, hit testing and drawing and the menu all follow
 // this list: a new button is an entry here, its part, its rect in Row_Button_Names and its case in
-// changes_row_button_entry.
+// changes_row_button_entry. Each mode shows its own buttons; the Neovim toggle is last in both, so it stays
+// in place as it switches between them.
 Row_Button :: enum u8 {
 	Layout,
 	Fold,
 	Filter,
 	Select_Lines,
 	Wrap,
+	Sidebar,
+	Neovim,
 }
 
 @(private)
@@ -33,13 +36,15 @@ CHANGES_ROW_BUTTON_PARTS :: [Row_Button]Changes_Part {
 	.Filter       = .Filter_Button,
 	.Select_Lines = .Select_Lines_Button,
 	.Wrap         = .Wrap_Button,
+	.Sidebar      = .Sidebar_Button,
+	.Neovim       = .Neovim_Button,
 }
 
 // The buttons' rects, by name and by button. Both views are the same memory, so a button added to the list
 // needs its name here, which the assert below checks.
 Row_Button_Names :: struct {
 	layout_button, fold_button, filter_button, select_lines_button: render.Rect,
-	wrap_button: render.Rect,
+	wrap_button, sidebar_button, neovim_button:                      render.Rect,
 }
 
 Row_Button_Rects :: struct #raw_union {
@@ -57,14 +62,14 @@ changes_row_button_of :: proc(part: Changes_Part) -> (button: Row_Button, ok: bo
 	return
 }
 
-// What a button shows and does for the view: its icon, its ⋯ menu label and its tooltip, whether it works,
-// and its looks. `lit` is the "on" look of a toggle that is set; `checked` puts a check on its menu row;
-// `dot` marks a set filter; `warn` inks it as a warning; `popover` keeps it lit while the filter popover
-// it opens is.
+// What a button shows and does for the view: its icon, its ⋯ menu label and its tooltip, whether the mode
+// shows it and whether it works, and its looks. `lit` is the "on" look of a toggle that is set; `checked`
+// puts a check on its menu row; `dot` marks a set filter; `warn` inks it as a warning; `popover` keeps it
+// lit while the filter popover it opens is.
 Row_Button_Entry :: struct {
-	icon:                                     ui.Icon,
-	label, tooltip:                           string,
-	enabled, lit, checked, dot, warn, popover: bool,
+	icon:                                            ui.Icon,
+	label, tooltip:                                  string,
+	shown, enabled, lit, checked, dot, warn, popover: bool,
 }
 
 changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row_Button_Entry {
@@ -74,6 +79,7 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 			icon    = .Side_By_Side,
 			label   = "Side-by-side",
 			tooltip = view.side_by_side ? "Unified view" : "Side-by-side view",
+			shown   = !view.focus,
 			enabled = true,
 			lit     = view.side_by_side,
 			checked = view.side_by_side,
@@ -85,6 +91,7 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 			icon = view.any_expanded ? .Collapse_All : .Expand_All,
 			label = label,
 			tooltip = label,
+			shown = !view.focus,
 			enabled = len(view.files) > 0,
 		}
 	case .Filter:
@@ -93,6 +100,7 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 			icon    = .Filter,
 			label   = "Filter files…",
 			tooltip = "Filter files",
+			shown   = true,
 			enabled = true,
 			lit     = set,
 			dot     = set,
@@ -104,6 +112,7 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 			icon    = .Select_Lines,
 			label   = "Select lines",
 			tooltip = view.select_lines ? "Select text" : "Select lines",
+			shown   = !view.focus,
 			enabled = true,
 			lit     = view.select_lines,
 			checked = view.select_lines,
@@ -113,14 +122,44 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 			icon    = .Wrap_Lines,
 			label   = "Wrap lines",
 			tooltip = view.wrap ? "Scroll long lines horizontally" : "Wrap long lines",
+			shown   = !view.focus,
 			enabled = true,
 			lit     = view.wrap,
 			checked = view.wrap,
+		}
+	case .Sidebar:
+		return {
+			icon    = .Layout_Left,
+			label   = "File list",
+			tooltip = view.sidebar ? "Hide the file list" : "Show the file list",
+			shown   = view.focus,
+			enabled = true,
+			lit     = view.sidebar,
+			checked = view.sidebar,
+		}
+	case .Neovim:
+		label := view.focus ? "Back to overview" : "Diff in Neovim"
+		return {
+			icon    = view.focus ? .Collapse : .Expand,
+			label   = label,
+			tooltip = label,
+			shown   = view.focus || view.neovim,
+			enabled = view.focus || changes_focusable_file(view) >= 0,
+			lit     = view.focus,
 		}
 	}
 	return {}
 }
 
+// The first shown file Focus mode can show, -1 for none: a binary file has no text for Neovim.
+changes_focusable_file :: proc(view: ^Changes_View) -> int {
+	for file, i in view.files {
+		if !file.binary {return i}
+	}
+	return -1
+}
+
+// The view button whose rect holds the point, shown or not enabled.
 changes_row_button_at :: proc(g: Changes_Geometry, x, y: f32) -> (button: Row_Button, ok: bool) {
 	for rect, b in g.by_button {
 		if render.rect_contains(rect, x, y) {return b, true}
@@ -259,6 +298,17 @@ summary_width :: proc(t: Row_Texts, scale: f32) -> f32 {
 	return width
 }
 
+// How many view buttons the pane's mode shows.
+@(private = "file")
+row_buttons_shown :: proc(view: ^Changes_View) -> (count: int) {
+	for button in Row_Button {
+		if changes_row_button_entry(view, button).shown {count += 1}
+	}
+	return
+}
+
+// The row's width at `steps`, the summary's part of it and the files button's: the paddings, the summary,
+// the view buttons and the files button.
 @(private = "file")
 row_width :: proc(
 	view: ^Changes_View, text: ^ui.Text, steps: int, scale: f32, range_buf, count_buf: []u8,
@@ -269,7 +319,7 @@ row_width :: proc(
 	t := row_texts(view, text, plan, scale, range_buf, count_buf)
 	summary = math.ceil(summary_width(t, scale))
 	files = math.ceil((2 * ROW_FILES_PAD + ui.ICON_BUTTON + ROW_FILES_GAP) * scale + t.files_width)
-	buttons := plan.buttons ? len(Row_Button) : 1
+	buttons := plan.buttons ? row_buttons_shown(view) : 1
 	button := math.round(ROW_BUTTON * scale)
 	width = (ROW_PAD_LEFT + ROW_SUMMARY_GAP + ROW_FILES_MARGIN + ROW_PAD_RIGHT) * scale + summary + files
 	width += f32(buttons) * button + f32(buttons - 1) * ROW_BUTTON_GAP * scale
@@ -303,6 +353,7 @@ row_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	gap := ROW_BUTTON_GAP * s
 	if steps < 1 {
 		for i := len(Row_Button) - 1; i >= 0; i -= 1 {
+			if !changes_row_button_entry(view, Row_Button(i)).shown {continue}
 			g.by_button[Row_Button(i)] = {cursor, top, button, button}
 			cursor -= gap + button
 		}
@@ -312,14 +363,16 @@ row_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	if g.tools_button.width > 0 {tools_place(g, view, text)}
 }
 
+// The ⋯ menu under the tools button, right-aligned to it and kept inside the pane, with a row for each
+// button the mode shows; the others have no row.
 @(private = "file")
 tools_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	s := g.scale
 	body := ui.text_styled(text, .Body)
 	widest: f32
-	for row in 0 ..< CHANGES_TOOLS_ROWS {
-		label := changes_row_button_entry(view, Row_Button(row)).label
-		widest = max(widest, ui.text_width(&body, label))
+	for button in Row_Button {
+		entry := changes_row_button_entry(view, button)
+		if entry.shown {widest = max(widest, ui.text_width(&body, entry.label))}
 	}
 	pad := ui.OVERLAY_PADDING * s
 	width := math.ceil(widest + 2 * ui.SPACE_3 * s + (ui.ICON_INDICATOR + ui.SPACE_2) * s + 2 * pad)
@@ -330,10 +383,13 @@ tools_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	left := area.x + ui.SPACE_2 * s
 	x := clamp(right - width, left, max(left, area.x + area.width - ui.SPACE_2 * s - width))
 	y := g.row.y + g.row.height + ui.SPACE_1 * s
-	g.tools_menu = {x, y, width, f32(CHANGES_TOOLS_ROWS) * row + 2 * pad}
-	for i in 0 ..< CHANGES_TOOLS_ROWS {
-		g.tools_rows[i] = {x + pad, y + pad + f32(i) * row, width - 2 * pad, row}
+	rows := 0
+	for button in Row_Button {
+		if !changes_row_button_entry(view, button).shown {continue}
+		g.tools_rows[int(button)] = {x + pad, y + pad + f32(rows) * row, width - 2 * pad, row}
+		rows += 1
 	}
+	g.tools_menu = {x, y, width, f32(rows) * row + 2 * pad}
 }
 
 @(private)
@@ -593,6 +649,7 @@ row_draw :: proc(
 	return summary_draw(list, text, theme, g, view, phase)
 }
 
+// The open ⋯ menu, with a row for every view button the mode shows.
 @(private)
 tools_menu_draw :: proc(
 	list: ^render.Draw_List,
@@ -612,6 +669,7 @@ tools_menu_draw :: proc(
 	body := ui.text_styled(text, .Body)
 	for row in 0 ..< CHANGES_TOOLS_ROWS {
 		rect := g.tools_rows[row]
+		if rect.width <= 0 {continue}
 		entry := changes_row_button_entry(view, Row_Button(row))
 		enabled := entry.enabled
 		hit := Changes_Hit{.Tools_Row, row, 0}

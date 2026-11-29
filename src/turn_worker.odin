@@ -110,6 +110,31 @@ Job_Watch_Root :: struct {
 	directory: string,
 }
 
+// How a Job_Sides tells whether the after side is the work tree's file.
+Sides_Disk :: enum u8 {
+	// It is, while the file exists: a diff against the work tree.
+	Always,
+	// Only while the file's blob id is the after side's.
+	Compare,
+}
+
+// Reads one file's two sides for the Neovim diff of an Agent changes pane's Focus mode (WORK-550).
+Job_Sides :: struct {
+	pane:        u32,
+	request:     u64,
+	// The pane's folder: a turn scope's blobs are in its repository's store.
+	directory:   string,
+	turn_scope:  bool,
+	// The work tree the file is in, and its path there with '/' separators.
+	worktree:    string,
+	path:        string,
+	before:      turns.Oid,
+	after:       turns.Oid,
+	disk:        Sides_Disk,
+	// The before side's text is wanted; false keeps the one the pane shows.
+	read_before: bool,
+}
+
 Turn_Job :: union {
 	Job_Begin,
 	Job_Edit,
@@ -123,6 +148,7 @@ Turn_Job :: union {
 	Job_Stop,
 	Job_Delete_All,
 	Job_Watch_Root,
+	Job_Sides,
 }
 
 // One recorded segment, or an open turn, as the turn list shows it. Only a turn with a changed file has a
@@ -199,6 +225,9 @@ Result_Query :: struct {
 	main_worktree: string,
 	// Parallel to diff.files; see tw_highlights.
 	highlights: []syntax.File_Lines,
+	// Parallel to diff.files: the work tree each file is in and its path there, which the diff's paths
+	// leave out while every change is in one work tree.
+	places:     []Turn_Place,
 	memory:     ^Turn_Memory,
 }
 
@@ -257,6 +286,24 @@ Result_Counts :: struct {
 	allocator: mem.Allocator,
 }
 
+// Where a file of a diff is: its work tree and its path there.
+Turn_Place :: struct {
+	worktree, path: string,
+}
+
+// One file's two sides for the Neovim diff (Job_Sides). Everything in it lives in `memory`.
+Result_Sides :: struct {
+	pane:    u32,
+	request: u64,
+	error:   turns.Error,
+	// The before side's text, when it was asked for.
+	before:  string,
+	// The after side is the work tree's file; otherwise `after` is its text.
+	on_disk: bool,
+	after:   string,
+	memory:  ^Turn_Memory,
+}
+
 // The repository keys where an open turn's changes may have changed since the last answer.
 Result_Live :: struct {
 	repositories: []string,
@@ -295,6 +342,7 @@ Turn_Result :: union {
 	Result_Live,
 	Result_Deleted,
 	Result_Failure,
+	Result_Sides,
 }
 
 // The worker looks at its view watches this often when no job arrives.
@@ -656,18 +704,21 @@ tw_job_urgent :: proc(job: Turn_Job) -> bool {
 	return urgent
 }
 
-// The pane a read answers. A pane shows one answer at a time.
+// The pane a read answers, and whether it reads a file's sides for its Neovim diff rather than its view. A
+// pane shows one answer of each at a time.
 @(private = "file")
-tw_job_reader :: proc(job: Turn_Job) -> (pane: u32, ok: bool) {
+tw_job_reader :: proc(job: Turn_Job) -> (pane: u32, sides: bool, ok: bool) {
 	switch j in job {
 	case Job_Query:
-		return j.pane, true
+		return j.pane, false, true
 	case Job_Plain:
-		return j.pane, true
+		return j.pane, false, true
+	case Job_Sides:
+		return j.pane, true, true
 	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_View_Watch, Job_View_Unwatch,
 	     Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root:
 	}
-	return 0, false
+	return 0, false, false
 }
 
 // Copies the job, strings and slices included, so callers may pass temporary memory. False when the
@@ -684,9 +735,10 @@ turn_worker_post :: proc(worker: ^Turn_Worker, job: Turn_Job) -> bool {
 		tw_job_free(&copied, worker.allocator)
 		return false
 	}
-	if pane, reads := tw_job_reader(copied); reads {
+	if pane, sides, reads := tw_job_reader(copied); reads {
 		for &queued in worker.jobs {
-			if queued_pane, same := tw_job_reader(queued); !same || queued_pane != pane {continue}
+			queued_pane, queued_sides, same := tw_job_reader(queued)
+			if !same || queued_pane != pane || queued_sides != sides {continue}
 			tw_job_free(&queued, worker.allocator)
 			queued = copied
 			sync.cond_signal(&worker.cond)
@@ -741,6 +793,8 @@ turn_result_destroy :: proc(result: ^Turn_Result) {
 	case Result_Query:
 		tw_memory_free(value.memory)
 	case Result_Plain:
+		tw_memory_free(value.memory)
+	case Result_Sides:
 		tw_memory_free(value.memory)
 	case Result_Saved:
 		for key in value.repositories {delete(key, value.allocator)}
@@ -892,6 +946,21 @@ tw_job_dup :: proc(job: Turn_Job, allocator: mem.Allocator) -> (dup: Turn_Job, o
 		c: Job_Watch_Root
 		c.directory = tw_dup(j.directory, allocator) or_return
 		return c, true
+	case Job_Sides:
+		c := Job_Sides {
+			pane        = j.pane,
+			request     = j.request,
+			turn_scope  = j.turn_scope,
+			disk        = j.disk,
+			read_before = j.read_before,
+		}
+		defer if !ok {tw_job_free_sides(&c, allocator)}
+		c.directory = tw_dup(j.directory, allocator) or_return
+		c.worktree = tw_dup(j.worktree, allocator) or_return
+		c.path = tw_dup(j.path, allocator) or_return
+		c.before = tw_dup(j.before, allocator) or_return
+		c.after = tw_dup(j.after, allocator) or_return
+		return c, true
 	case Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All:
 		return j, true
 	}
@@ -945,6 +1014,15 @@ tw_job_free_plain :: proc(job: ^Job_Plain, allocator: mem.Allocator) {
 }
 
 @(private = "file")
+tw_job_free_sides :: proc(job: ^Job_Sides, allocator: mem.Allocator) {
+	delete(job.directory, allocator)
+	delete(job.worktree, allocator)
+	delete(job.path, allocator)
+	delete(job.before, allocator)
+	delete(job.after, allocator)
+}
+
+@(private = "file")
 tw_job_free :: proc(job: ^Turn_Job, allocator: mem.Allocator) {
 	switch &j in job^ {
 	case Job_Begin:
@@ -963,6 +1041,8 @@ tw_job_free :: proc(job: ^Turn_Job, allocator: mem.Allocator) {
 		delete(j.directory, allocator)
 	case Job_Watch_Root:
 		delete(j.directory, allocator)
+	case Job_Sides:
+		tw_job_free_sides(&j, allocator)
 	case Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All:
 	}
 	job^ = nil
@@ -1128,6 +1208,8 @@ tw_run :: proc(state: ^Tw_State, job: Turn_Job) {
 		tw_delete_all(state)
 	case Job_Watch_Root:
 		tw_watch_root(state, j)
+	case Job_Sides:
+		tw_sides(state, j)
 	}
 }
 
@@ -3336,20 +3418,82 @@ tw_query_fill :: proc(
 	// A file is marked when the entry of either of its paths is, which a rename pairs up.
 	marks := make(map[string]bool, len(entries), temp)
 	uncertain := make(map[string]bool, len(entries), temp)
+	entry_of := make(map[string]int, len(entries), temp)
 	for entry, i in entries {
 		marks[entry.path] = composed[i].marked
 		uncertain[entry.path] = composed[i].ambiguous
+		entry_of[entry.path] = i
 	}
 	marked, marked_error := make([]bool, len(diff.files), arena)
 	ambiguous, ambiguous_error := make([]bool, len(diff.files), arena)
-	if marked_error != nil || ambiguous_error != nil {return .Out_Of_Memory}
+	places, places_error := make([]Turn_Place, len(diff.files), arena)
+	if marked_error != nil || ambiguous_error != nil || places_error != nil {return .Out_Of_Memory}
 	for file, i in diff.files {
 		marked[i] = marks[file.new_path] || marks[file.old_path]
 		ambiguous[i] = uncertain[file.new_path] || uncertain[file.old_path]
+		path := file.status == .Deleted || file.new_path == "" ? file.old_path : file.new_path
+		if at, found := entry_of[path]; found {
+			places[i].worktree = tw_copy(sides[at].worktree, arena) or_return
+			places[i].path = tw_copy(sides[at].path, arena) or_return
+		}
 	}
 	result.marked = marked
 	result.ambiguous = ambiguous
+	result.places = places
 	result.highlights = tw_highlights(state, diff, {store = &store.store}, arena)
+	return .None
+}
+
+@(private = "file")
+tw_sides :: proc(state: ^Tw_State, job: Job_Sides) {
+	result := Result_Sides {
+		pane    = job.pane,
+		request = job.request,
+	}
+	memory := tw_memory_make(state.allocator)
+	if memory == nil {
+		result.error = .Out_Of_Memory
+	} else {
+		result.memory = memory
+		result.error = tw_sides_fill(state, job, &result, vmem.arena_allocator(&memory.arena))
+	}
+	tw_post(state, result)
+}
+
+// Whether the after side is the work tree's file, and the texts the Neovim diff needs: the before side
+// when asked, and the after side when it is not that file. A turn scope's blobs are read from the store,
+// whose alternates reach the user's objects; a git scope's from the user's repository.
+@(private = "file")
+tw_sides_fill :: proc(
+	state: ^Tw_State,
+	job: Job_Sides,
+	result: ^Result_Sides,
+	arena: mem.Allocator,
+) -> turns.Error {
+	temp := context.temp_allocator
+	switch job.disk {
+	case .Always:
+		full, join_error := strings.join({job.worktree, job.path}, "/", temp)
+		if join_error != nil {return .Out_Of_Memory}
+		result.on_disk = os.is_file(full)
+	case .Compare:
+		if job.after != "" {
+			hashed := turns.worktree_hash(job.worktree, job.path, temp, state.cancel) or_return
+			result.on_disk = hashed == job.after
+		}
+	}
+	oids := [2]turns.Oid{job.read_before ? job.before : "", result.on_disk ? "" : job.after}
+	if oids[0] == "" && oids[1] == "" {return .None}
+	contents: []string
+	if job.turn_scope {
+		repository := turns.repository_find(job.directory, temp, state.cancel) or_return
+		store := tw_store_existing(state, repository.key)
+		if store == nil {return .Failed}
+		contents = turns.blobs_read(store.store, oids[:], arena, state.cancel) or_return
+	} else {
+		contents = turns.repository_blobs_read(job.worktree, oids[:], arena, state.cancel) or_return
+	}
+	result.before, result.after = contents[0], contents[1]
 	return .None
 }
 

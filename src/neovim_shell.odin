@@ -201,12 +201,26 @@ neovim_unsaved_buffers :: proc(pane: ^Neovim_Pane) -> int {
 	return pane.client.unsaved
 }
 
+// A running Neovim with buffers it would ask about before quitting: a Neovim pane's, or the Neovim of an
+// Agent changes pane's Focus mode.
 @(private, require_results)
 neovim_unsaved :: proc(app: ^App, content: layout.Content) -> bool {
-	if content.kind != .Neovim {return false}
-	return neovim_unsaved_buffers(neovim_find(app, content.id)) > 0
+	return neovim_unsaved_buffers(neovim_of_content(app, content)) > 0
 }
 
+// The Neovim a pane's content runs: a Neovim pane's, or an Agent changes pane's for its Focus mode.
+@(private = "file", require_results)
+neovim_of_content :: proc(app: ^App, content: layout.Content) -> ^Neovim_Pane {
+	#partial switch content.kind {
+	case .Neovim:
+		return neovim_find(app, content.id)
+	case .Changes:
+		return changes_focus_neovim(app, content.id)
+	}
+	return nil
+}
+
+// Whether a pane of `tree` shows a Neovim with unsaved buffers.
 @(private, require_results)
 neovim_unsaved_in :: proc(app: ^App, tree: ^layout.Layout) -> bool {
 	for i in 0 ..< len(tree.nodes) {
@@ -222,9 +236,9 @@ workspace_has_unsaved :: proc(app: ^App, workspace: ^Workspace) -> bool {
 	return false
 }
 
-// A Neovim pane with unsaved buffers does not close at once: Neovim asks about them, as `:confirm qa`
-// does, in the pane, which takes the focus where its tab shows, and the pane closes once Neovim quits.
-// True while the close waits on that question.
+// A pane whose Neovim has unsaved buffers does not close at once: Neovim asks about them, as `:confirm qa`
+// does, in the pane, which takes the focus where its tab shows, and the pane closes once Neovim quits. An
+// Agent changes pane shows its Focus mode for the question. True while the close waits on it.
 @(require_results)
 neovim_close_deferred :: proc(
 	app: ^App,
@@ -234,13 +248,14 @@ neovim_close_deferred :: proc(
 ) -> bool {
 	if tab_index < 0 || tab_index >= len(workspace.tabs) {return false}
 	content, is_pane := layout.pane_content(&workspace.tabs[tab_index].tree, node)
-	if !is_pane || content.kind != .Neovim {return false}
-	pane := neovim_find(app, content.id)
+	if !is_pane {return false}
+	pane := neovim_of_content(app, content)
 	if pane == nil || !pane.started || pane.exited {return false}
 	if !pane.closing && neovim_unsaved_buffers(pane) == 0 {return false}
 	if !pane.closing {
 		if neovim.quit_confirm(&pane.client) != .None {return false}
 		pane.closing = true
+		if content.kind == .Changes {changes_focus_reveal(app, content.id)}
 	}
 	for w in app.windows {
 		if w.workspace == workspace && workspace.selected == tab_index {

@@ -30,6 +30,9 @@ import "cosmos:host"
 
 NEOVIM_PROGRAM :: "nvim"
 
+// The variable a Neovim that serves an Agent changes pane's diff is started with.
+NEOVIM_DIFF_ROLE :: "AIODEV_ROLE=diff"
+
 // How often panes no layout shows any more are let go, ending their Neovim.
 @(private)
 NEOVIM_SWEEP :: 500 * time.Millisecond
@@ -85,6 +88,8 @@ Neovim_Drag :: struct {
 	pane:   u32,
 	button: neovim.Mouse_Button,
 	cell:   [2]int,
+	// Where the pane's grid is drawn, which the drag's cells are counted from.
+	origin: [2]f32,
 	active: bool,
 }
 
@@ -120,6 +125,9 @@ Neovim_Pane :: struct {
 	wheel_remainder: [2]f32,
 	// Opened specifically to view/edit a Markdown file (AIODEV_ROLE=markdown; :q closes the pane).
 	markdown_pane: bool,
+	// The Agent changes pane whose Focus mode shows this Neovim (WORK-550), 0 for a pane of the layout. It
+	// runs as long as that pane, has no program status or title of its own, and diffs one file at a time.
+	host:      u32,
 }
 
 @(require_results)
@@ -157,17 +165,19 @@ neovim_app_destroy :: proc(state: ^Neovim_App) {
 }
 
 // A pane that opens `file` (none for an empty buffer) at 1-based `line` (0 for Neovim's choice), in
-// `directory`. Neovim starts once the pane is laid out.
+// `directory`. Neovim starts once the pane is laid out. `changes_host` is the Agent changes pane whose Focus
+// mode it serves, 0 for a pane of the layout.
 @(require_results)
 neovim_pane_create :: proc(
 	app: ^App,
 	file, directory: string,
 	line := 0,
 	markdown_pane := false,
+	changes_host: u32 = 0,
 ) -> ^Neovim_Pane {
 	pane, err := new(Neovim_Pane)
 	if err != nil {return nil}
-	pane.line = line
+	pane.line, pane.host = line, changes_host
 	pane.markdown_pane = markdown_pane
 	file_error, directory_error: runtime.Allocator_Error
 	pane.file, file_error = strings.clone(file)
@@ -210,7 +220,8 @@ neovim_pane_remove :: proc(app: ^App, id: u32) {
 
 // What Neovim inherits beyond AIODev's own environment, as a shell in a pane does: the `aio` beside this
 // AIODev first on PATH and named by AIODEV_CLI, the pane's id, the instance name, and the theme record
-// D-105 reads.
+// D-105 reads. A Neovim that serves an Agent changes pane's diff also gets AIODEV_ROLE=diff, so an init.lua
+// can skip what belongs to a Neovim of its own, such as a dashboard or a restored session.
 @(private = "file")
 neovim_environment :: proc(app: ^App, pane: ^Neovim_Pane) -> []string {
 	variables := make([dynamic]pty.Env_Var, 0, 6, context.temp_allocator)
@@ -227,6 +238,7 @@ neovim_environment :: proc(app: ^App, pane: ^Neovim_Pane) -> []string {
 	if pane.markdown_pane {
 		append(&environment, "AIODEV_ROLE=markdown")
 	}
+	if pane.host != 0 {append(&environment, NEOVIM_DIFF_ROLE)}
 	return environment[:]
 }
 
@@ -245,11 +257,13 @@ neovim_pane_start :: proc(app: ^App, pane: ^Neovim_Pane, columns, rows: int) {
 		env           = neovim_environment(app, pane),
 		columns       = columns,
 		rows          = rows,
-		rich_markdown = app.settings.neovim.rich_markdown,
+		// A diff's Markdown stays Neovim's own text, so both sides line up.
+		rich_markdown = app.settings.neovim.rich_markdown && pane.host == 0,
 	}
 	app.neovim_signal.waker = host.waker_platform(&app.platform)
 	switch neovim.start(&pane.client, options, host.signal_waker(&app.neovim_signal)) {
 	case .None:
+		if pane.host != 0 && neovim.diff_attach(&pane.client) != .None {neovim_lost(app)}
 		return
 	case .Not_Found:
 		pane.message = "nvim is not on PATH, so Neovim cannot start here."
@@ -315,6 +329,8 @@ neovim_tick :: proc(app: ^App) {
 		pane := app.neovim_panes[i]
 		if pane.pending && time.tick_diff(pane.opened, now) >= NEOVIM_TAKE_WAIT {neovim_take_pane(app, pane)}
 		if pane.pending || neovim_shown_anywhere(app, pane.id) {continue}
+		// A Focus mode's Neovim goes with its Agent changes pane.
+		if pane.host != 0 && changes_find(app, pane.host) != nil {continue}
 		neovim_pane_release(app, app.neovim_panes[i])
 		ordered_remove(&app.neovim_panes, i)
 	}
@@ -338,6 +354,10 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) -> (status_changed: bool
 	polled := neovim.poll(&pane.client)
 	if pane.pending {
 		neovim_pending_poll(app, pane, polled)
+		return
+	}
+	if pane.host != 0 {
+		changes_focus_polled(app, pane, polled)
 		return
 	}
 	content := layout.Content{.Neovim, pane.id}
@@ -471,7 +491,29 @@ neovim_pane_draw :: proc(
 		return
 	}
 	focused := pane_has_keyboard(app, w, rect)
-	owner := terminal_caret_owner(rect.content)
+	box := pane_box(w.metrics, rect.rect, neovim_insets(app, w))
+	clip := render.Rect{rect.rect.x, rect.rect.y, rect.rect.width, rect.rect.height}
+	held := pane_cursor_held_elsewhere(app, w, rect)
+	return neovim_screen_draw(app, w, pane, box.origin, clip, focused, held, terminal_caret_owner(rect.content))
+}
+
+// Draws a running Neovim's screen with its grid at `origin`, clipped to `clip` with the pane's corners.
+// `focused` gives the cursor the keyboard's look, which the caret `owner` then holds; `held` hides it while
+// the palette or the find bar has the keyboard.
+@(private)
+neovim_screen_draw :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Neovim_Pane,
+	origin: [2]f32,
+	clip: render.Rect,
+	focused, held: bool,
+	owner: ui.Caret_Owner,
+) -> (
+	frame: term_view.Neovim_Frame,
+	result: render.Build_Status,
+) {
+	frame.background = app.theme.pane
 	minimum_contrast := f32(1)
 	if app.settings.active_theme.terminal_light {
 		minimum_contrast = f32(app.settings.terminal.minimum_contrast)
@@ -480,7 +522,7 @@ neovim_pane_draw :: proc(
 		family           = app.family,
 		focused          = focused,
 		cursor_visible   = host.blink_visible(w.cursor_blink),
-		cursor_hidden    = focused ? ui.caret_holds(&w.carets, owner) : pane_cursor_held_elsewhere(app, w, rect),
+		cursor_hidden    = focused ? ui.caret_holds(&w.carets, owner) : held,
 		cursor_color     = colour.rgba(app.settings.colors.cursor),
 		cursor_text      = colour.rgba(app.settings.colors.cursor_text),
 		minimum_contrast = minimum_contrast,
@@ -503,14 +545,13 @@ neovim_pane_draw :: proc(
 			softness = popover.softness * w.scale,
 		}
 	}
-	box := neovim_box(app, w, rect)
-	clip := render.Rect{rect.rect.x, rect.rect.y, rect.rect.width, rect.rect.height}
 	if render.push_layer(&w.list, clip, window_pane_radius(app, w)) != .None {return}
 	md_ctx := Neovim_Draw_Ctx{app = app, w = w, pane = pane}
 	hook := neovim_markdown_hook(&md_ctx)
-	hook.window_drawn = neovim_scrollbar_hook_draw
+	// The bars take presses where the layout puts a pane's windows; a Focus mode's Neovim takes its own.
+	if pane.host == 0 {hook.window_drawn = neovim_scrollbar_hook_draw}
 	frame, result = term_view.neovim_build(&pane.view, &pane.client, app.fonts, &app.cache, &w.list,
-		box.origin, w.metrics, style, w.frame, hook)
+		origin, w.metrics, style, w.frame, hook)
 	moving := term_view.neovim_cursor_animating(&pane.view) || neovim_pane_scrolling(pane) ||
 		term_view.neovim_moves_animating(&pane.view)
 	if moving && !w.frame.resuming {w.frame_moved = true}
@@ -651,9 +692,19 @@ control_neovim_open :: proc(
 	return {}
 }
 
+// --- Focus ---
+
+// A Neovim pane hears the pane's focus, and so does the Neovim of an Agent changes pane in Focus mode.
 neovim_focus_changed :: proc(app: ^App, content: layout.Content, focused: bool) {
-	if content.kind != .Neovim {return}
-	pane := neovim_find(app, content.id)
+	pane: ^Neovim_Pane
+	#partial switch content.kind {
+	case .Neovim:
+		pane = neovim_find(app, content.id)
+	case .Changes:
+		if changes := changes_find(app, content.id); changes != nil && changes.focus.active {
+			pane = changes_focus_neovim(app, content.id)
+		}
+	}
 	if pane == nil || !pane.started || pane.exited {return}
 	if neovim.set_focus(&pane.client, focused) != .None {neovim_lost(app)}
 }
@@ -663,17 +714,29 @@ neovim_active :: proc(w: ^Window) -> bool {
 	return ok && content.kind == .Neovim
 }
 
+// The running Neovim the window's typing goes to: the focused Neovim pane's, or the Neovim of the focused
+// Agent changes pane while its Focus mode has the keyboard.
 @(require_results)
 neovim_focused :: proc(app: ^App, w: ^Window) -> ^Neovim_Pane {
-	if !neovim_active(w) {return nil}
-	content, _ := window_focused_content(w)
-	pane := neovim_find(app, content.id)
+	content, ok := window_focused_content(w)
+	if !ok {return nil}
+	pane: ^Neovim_Pane
+	#partial switch content.kind {
+	case .Neovim:
+		pane = neovim_find(app, content.id)
+	case .Changes:
+		if changes := changes_find(app, content.id); changes != nil && changes_focus_typing(changes) {
+			pane = changes_focus_neovim(app, content.id)
+		}
+	}
 	if pane == nil || !pane.started || pane.exited {return nil}
 	return pane
 }
 
-// Keys for the focused Neovim pane. As in a terminal, the app's shortcuts come first and the leader
-// pressed twice passes a key past them.
+// --- Keyboard ---
+
+// Keys for the focused Neovim pane, or for the Neovim of an Agent changes pane's Focus mode. As in a
+// terminal, the app's shortcuts come first and the leader pressed twice passes a key past them.
 neovim_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	key, consumed := content_key_prelude(app, w, e, true)
 	if consumed {return}
@@ -758,30 +821,33 @@ neovim_window_viewport :: proc(w: ^Window, grid: ^neovim.Grid_View, rect: render
 	return {rect.x, rect.y + f32(top) * ch, rect.width, f32(rows) * ch}
 }
 
-// The Neovim pane under (x, y) and the grid cell there, clamped to the grid; ok is false off a Neovim
-// pane's body.
+// The Neovim under (x, y) and the grid cell there, clamped to the grid: a Neovim pane's body, or the
+// Neovim an Agent changes pane's Focus mode shows there. ok is false anywhere else.
 @(private = "file")
 neovim_cell_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (pane: ^Neovim_Pane, cell: [2]int, ok: bool) {
 	hit, found := layout.hit_test(w.panes[:], x, y)
-	if !found || hit.content.kind != .Neovim || y < pane_body_rect(w, hit).y {return}
-	pane = neovim_find(app, hit.content.id)
+	if !found {return}
+	origin: [2]f32
+	#partial switch hit.content.kind {
+	case .Neovim:
+		if y < pane_body_rect(w, hit).y {return}
+		pane = neovim_find(app, hit.content.id)
+		origin = pane_box(w.metrics, hit.rect, neovim_insets(app, w)).origin
+	case .Changes:
+		pane, origin = changes_focus_viewport_at(app, w, hit, x, y)
+	}
 	if pane == nil {return}
-	return pane, neovim_cell_of(app, w, pane, hit, x, y), true
+	return pane, neovim_cell(app, w, pane, origin, x, y), true
 }
 
-@(private = "file")
-neovim_cell_of :: proc(
-	app: ^App,
-	w: ^Window,
-	pane: ^Neovim_Pane,
-	shown: layout.Pane_Rect,
-	x, y: f32,
-) -> [2]int {
-	box := neovim_box(app, w, shown)
+// The cell at (x, y) of a Neovim whose grid is drawn at `origin`, clamped to its grid; a point over a float
+// rich Markdown moved is taken back to where Neovim has that float.
+@(private)
+neovim_cell :: proc(app: ^App, w: ^Window, pane: ^Neovim_Pane, origin: [2]f32, x, y: f32) -> [2]int {
 	s := &pane.client.screen
-	px, py := neovim_md_unmap_float_point(app, w, pane, box.origin, x, y)
-	column := int(math.floor((px - box.origin.x) / w.metrics.cell_width))
-	row := int(math.floor((py - box.origin.y) / w.metrics.cell_height))
+	px, py := neovim_md_unmap_float_point(app, w, pane, origin, x, y)
+	column := int(math.floor((px - origin.x) / w.metrics.cell_width))
+	row := int(math.floor((py - origin.y) / w.metrics.cell_height))
 	return {clamp(column, 0, max(s.columns - 1, 0)), clamp(row, 0, max(s.rows - 1, 0))}
 }
 
@@ -828,13 +894,10 @@ neovim_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mous
 			drag^ = {}
 			return
 		}
-		for shown in w.panes {
-			if shown.content != {.Neovim, drag.pane} {continue}
-			cell := neovim_cell_of(app, w, pane, shown, f32(e.x), f32(e.y))
-			if cell != drag.cell {
-				drag.cell = cell
-				neovim_mouse(app, pane, drag.button, .Drag, e.modifiers, cell)
-			}
+		cell := neovim_cell(app, w, pane, drag.origin, f32(e.x), f32(e.y))
+		if cell != drag.cell {
+			drag.cell = cell
+			neovim_mouse(app, pane, drag.button, .Drag, e.modifiers, cell)
 		}
 		return
 	}
@@ -869,9 +932,17 @@ neovim_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		if window, on_bar := neovim_scrollbar_at(app, w, shown, x, y);
 		   on_bar && pane_scrollbar_press(app, w, shown, x, y, window) {return}
 	}
-	pane, cell, ok := neovim_cell_at(app, w, x, y)
-	if !ok {return}
+	pane := neovim_find(app, shown.content.id)
+	if pane == nil || y < pane_body_rect(w, shown).y {return}
 	if neovim_md_press(app, w, pane, shown, e) {return}
+	neovim_press_at(app, w, pane, pane_box(w.metrics, shown.rect, neovim_insets(app, w)).origin, e)
+}
+
+// A press on a Neovim whose grid is drawn at `origin`; its drags and its release follow it there.
+@(private)
+neovim_press_at :: proc(
+	app: ^App, w: ^Window, pane: ^Neovim_Pane, origin: [2]f32, e: input.Mouse_Button_Event,
+) {
 	button: neovim.Mouse_Button
 	#partial switch e.button {
 	case .Left:
@@ -883,7 +954,15 @@ neovim_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	case:
 		return
 	}
-	app.neovim_drag = {window = w.id, pane = pane.id, button = button, cell = cell, active = true}
+	cell := neovim_cell(app, w, pane, origin, f32(e.x), f32(e.y))
+	app.neovim_drag = {
+		window = w.id,
+		pane   = pane.id,
+		button = button,
+		cell   = cell,
+		origin = origin,
+		active = true,
+	}
 	neovim_mouse(app, pane, button, .Press, e.modifiers, cell)
 }
 
@@ -935,15 +1014,38 @@ neovim_wheel :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect, e: input.Mo
 	return true
 }
 
-// Advances the smooth scroll of every Neovim pane w shows, windows and rich-Markdown pages; true while
+// The Neovim a shown pane draws: a Neovim pane's, or the Neovim of an Agent changes pane in Focus mode;
+// nil for any other pane.
+@(private)
+neovim_shown :: proc(app: ^App, shown: layout.Pane_Rect) -> ^Neovim_Pane {
+	#partial switch shown.content.kind {
+	case .Neovim:
+		return neovim_find(app, shown.content.id)
+	case .Changes:
+		if changes := changes_find(app, shown.content.id); changes != nil && changes.focus.active {
+			return changes_focus_neovim(app, shown.content.id)
+		}
+	}
+	return nil
+}
+
+// Whether the Neovim `shown` draws takes the window's typing, so its cursor moves as a focused one's.
+@(private)
+neovim_shown_keyboard :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect) -> bool {
+	if !pane_has_keyboard(app, w, shown) {return false}
+	if shown.content.kind != .Changes {return true}
+	changes := changes_find(app, shown.content.id)
+	return changes != nil && changes_focus_typing(changes)
+}
+
+// Advances the smooth scroll of every Neovim w shows, windows and rich-Markdown pages; true while
 // text still travels.
 neovim_scroll_motion :: proc(app: ^App, w: ^Window, frame: render.Frame_Time) -> bool {
 	duration := time.Duration(app.settings.neovim.scroll_duration) * time.Millisecond
 	enabled := app.animations && app.settings.neovim.smooth_scroll && window_drawable(w)
 	moved := false
-	for pane in w.panes {
-		if pane.content.kind != .Neovim {continue}
-		if np := neovim_find(app, pane.content.id); np != nil {
+	for shown in w.panes {
+		if np := neovim_shown(app, shown); np != nil {
 			if term_view.neovim_scroll_animate(&np.view, frame, duration, enabled) {moved = true}
 			if neovim_md_glide_animate(np, frame, duration, enabled) {moved = true}
 		}
@@ -959,22 +1061,19 @@ neovim_pane_scrolling :: proc(pane: ^Neovim_Pane) -> bool {
 
 neovim_scrolls_animating :: proc(app: ^App, w: ^Window) -> bool {
 	if !window_drawable(w) {return false}
-	for pane in w.panes {
-		if pane.content.kind != .Neovim {continue}
-		if np := neovim_find(app, pane.content.id); np != nil && neovim_pane_scrolling(np) {return true}
+	for shown in w.panes {
+		if np := neovim_shown(app, shown); np != nil && neovim_pane_scrolling(np) {return true}
 	}
 	return false
 }
 
-// Advances the slide of every window and float of every Neovim pane w shows; true while one still
-// moves.
+// Advances the slide of every window and float of every Neovim w shows; true while one still moves.
 neovim_move_motion :: proc(app: ^App, w: ^Window, frame: render.Frame_Time) -> bool {
 	duration := time.Duration(app.settings.neovim.move_duration) * time.Millisecond
 	enabled := app.animations && app.settings.neovim.animate_moves && window_drawable(w)
 	moved := false
-	for pane in w.panes {
-		if pane.content.kind != .Neovim {continue}
-		if np := neovim_find(app, pane.content.id); np != nil {
+	for shown in w.panes {
+		if np := neovim_shown(app, shown); np != nil {
 			moved ||= term_view.neovim_moves_animate(&np.view, frame, duration, enabled)
 		}
 	}
@@ -983,11 +1082,8 @@ neovim_move_motion :: proc(app: ^App, w: ^Window, frame: render.Frame_Time) -> b
 
 neovim_moves_animating :: proc(app: ^App, w: ^Window) -> bool {
 	if !window_drawable(w) {return false}
-	for pane in w.panes {
-		if pane.content.kind != .Neovim {continue}
-		if np := neovim_find(app, pane.content.id); np != nil && term_view.neovim_moves_animating(&np.view) {
-			return true
-		}
+	for shown in w.panes {
+		if np := neovim_shown(app, shown); np != nil && term_view.neovim_moves_animating(&np.view) {return true}
 	}
 	return false
 }
@@ -1035,8 +1131,9 @@ when AIO_CONTROL {
 		state_value(r, "neovim.scrollbars", count)
 	}
 
-	// One pane's keys under `prefix`; a nil pane reports a blank one.
-	@(private = "file")
+	// One pane's keys under `prefix`; a nil pane reports a blank one. A Focus mode's Neovim names its
+	// Agent changes pane (`host`) and what its diff last reported (`diff.*`).
+	@(private)
 	neovim_pane_state :: proc(r: ^State_Report, prefix: string, pane: ^Neovim_Pane) {
 		blank: Neovim_Pane
 		p := pane != nil ? pane : &blank
@@ -1069,10 +1166,19 @@ when AIO_CONTROL {
 		for mw in p.client.markdown.windows {if mw.enabled {rich_windows += 1}}
 		state_value(r, state_key("%s.markdown_windows", prefix), rich_windows)
 		state_word(r, state_key("%s.markdown_mode", prefix), p.client.markdown.mode)
+		state_value(r, state_key("%s.host", prefix), p.host)
+		d := &p.client.diff
+		state_value(r, state_key("%s.diff.reports", prefix), d.reports)
+		state_text(r, state_key("%s.diff.after", prefix), d.after)
+		state_value(r, state_key("%s.diff.snapshot", prefix), d.snapshot)
+		state_value(r, state_key("%s.diff.windows", prefix), d.windows)
+		state_value(r, state_key("%s.diff.changed_before", prefix), d.changed_before)
+		state_value(r, state_key("%s.diff.changed_after", prefix), d.changed_after)
+		state_text(r, state_key("%s.diff.format", prefix), d.format)
 	}
 
 	// Screen row y as the grids compose it, trailing spaces trimmed.
-	@(private = "file")
+	@(private)
 	neovim_row_text :: proc(client: ^neovim.Client, y: int) -> string {
 		s := &client.screen
 		out := strings.builder_make(context.temp_allocator)

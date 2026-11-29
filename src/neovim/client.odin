@@ -298,6 +298,8 @@ Client :: struct {
 	status: [dynamic]u8,
 	// Rich Markdown buffer mirrors and per-window state (WORK-685).
 	markdown: Markdown_State,
+	// What the Neovim of an Agent changes pane's Focus mode last reported about its diff (WORK-550).
+	diff: Diff_State,
 	// Redraw handlers set these; receive resets them and returns them.
 	events: Poll,
 	fault: Error,
@@ -441,6 +443,8 @@ destroy :: proc(c: ^Client) {
 	delete(c.buffer, c.allocator)
 	delete(c.status)
 	markdown_state_destroy(c)
+	delete(c.diff.after, c.allocator)
+	delete(c.diff.format, c.allocator)
 	delete(c.pool, c.allocator)
 	delete(c.views, c.allocator)
 	delete(c.screen.highlights, c.allocator)
@@ -657,6 +661,8 @@ notification_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		markdown_align_handle(c, r)
 	case "aiodev_md_floats":
 		markdown_floats_handle(c, r)
+	case "aiodev_diff":
+		diff_report(c, r)
 	case "nvim_error_event":
 		params, params_error := msgpack_read(r)
 		if params_error != .None || params.kind != .Array || params.count != 2 {return}

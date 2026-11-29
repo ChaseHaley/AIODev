@@ -785,9 +785,21 @@ file_edit_rect :: proc(view: ^Changes_View, f: ^tr.Diff_File, head: render.Rect,
 	return {head.x + head.width - ui.SPACE_1 * scale - size, head.y, size, size}
 }
 
-// File `file`'s Edit in Neovim button where the diff now draws its header; empty while the header is
-// scrolled out of the diff, or for a file with none. Needs the rows of the latest changes_layout.
-changes_file_edit_button :: proc(
+// The Diff in Neovim button, left of the Edit in Neovim button or in its place; empty without Neovim or
+// for a binary file, which has no text for Neovim.
+@(private = "file")
+file_focus_rect :: proc(view: ^Changes_View, f: ^tr.Diff_File, head: render.Rect, scale: f32) -> render.Rect {
+	if !view.neovim || f.binary {return {}}
+	size := head.height
+	right := head.x + head.width - ui.SPACE_1 * scale
+	if edit := file_edit_rect(view, f, head, scale); edit.width > 0 {right = edit.x}
+	return {right - size, head.y, size, size}
+}
+
+// Where the diff now draws file `file`'s header; empty while it is scrolled out of the diff. Needs the rows
+// of the latest changes_layout.
+@(private = "file")
+file_head_rect :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, file: int,
 ) -> render.Rect {
 	rows := &state.rows
@@ -796,7 +808,26 @@ changes_file_edit_button :: proc(
 	top := g.diff.y - f32(state.diff_scroll) + f32(rows.tops[file])
 	if top + f32(rows.header) <= g.diff.y || top >= g.diff.y + g.diff.height {return {}}
 	band := diff_band(g)
-	return file_edit_rect(view, &view.files[file], {band.x, top, band.width, f32(rows.header)}, g.scale)
+	return {band.x, top, band.width, f32(rows.header)}
+}
+
+// File `file`'s Edit in Neovim button where the diff now draws its header; empty while the header is
+// scrolled out of the diff, or for a file with none.
+changes_file_edit_button :: proc(
+	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, file: int,
+) -> render.Rect {
+	head := file_head_rect(g, view, state, file)
+	if head.width <= 0 {return {}}
+	return file_edit_rect(view, &view.files[file], head, g.scale)
+}
+
+// File `file`'s Diff in Neovim button, as changes_file_edit_button finds its Edit in Neovim button.
+changes_file_focus_button :: proc(
+	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, file: int,
+) -> render.Rect {
+	head := file_head_rect(g, view, state, file)
+	if head.width <= 0 {return {}}
+	return file_focus_rect(view, &view.files[file], head, g.scale)
 }
 
 @(private = "file")
@@ -860,6 +891,9 @@ changes_diff_hit :: proc(
 			if render.rect_contains(file_edit_rect(view, &view.files[sticky], head, g.scale), x, y) {
 				return {.File_Edit, sticky, 0}
 			}
+			if render.rect_contains(file_focus_rect(view, &view.files[sticky], head, g.scale), x, y) {
+				return {.File_Focus, sticky, 0}
+			}
 			return {.Sticky_Header, sticky, 0}
 		}
 	}
@@ -870,6 +904,9 @@ changes_diff_hit :: proc(
 	if at < rows.tops[file] + rows.header {
 		if render.rect_contains(changes_file_edit_button(g, view, state, file), x, y) {
 			return {.File_Edit, file, 0}
+		}
+		if render.rect_contains(changes_file_focus_button(g, view, state, file), x, y) {
+			return {.File_Focus, file, 0}
 		}
 		return {.File_Header, file, 0}
 	}
@@ -1645,6 +1682,13 @@ paint_header :: proc(p: ^Diff_Paint, i: int, head: render.Rect, part: Changes_Pa
 			p.list, t, edit, .Pencil, edit_hover, edit_press, s, p.pointer, ui.ICON_INDICATOR, ui.RADIUS_CONTROL,
 		) != .None {return .Ok}
 		right = edit.x - ui.SPACE_1 * s
+	}
+	if focus := file_focus_rect(p.view, f, head, s); focus.width > 0 {
+		focus_hover, focus_press := changes_lit(p.state, {.File_Focus, i, 0})
+		if ui.icon_button_draw(
+			p.list, t, focus, .Expand, focus_hover, focus_press, s, p.pointer, ui.ICON_INDICATOR, ui.RADIUS_CONTROL,
+		) != .None {return .Ok}
+		right = focus.x - ui.SPACE_1 * s
 	}
 	if !f.binary {
 		left, r := stats_draw(p.list, p.small, t, right, small_baseline, f.added, f.removed, s)

@@ -2817,6 +2817,117 @@ shows_text :: proc(c: ^neovim.Client, data: rawptr) -> bool {
 	return false
 }
 
+// ---- the diff of an Agent changes pane's Focus mode (WORK-550) --------------------------------------
+
+Diff_Wait :: struct {
+	// The report count to pass, and what the latest report must show.
+	after:          int,
+	windows:        int,
+	changed_before: int,
+	changed_after:  int,
+}
+
+diff_reported :: proc(c: ^neovim.Client, data: rawptr) -> bool {
+	want := (^Diff_Wait)(data)
+	d := c.diff
+	return d.reports > want.after && d.windows == want.windows && d.changed_before == want.changed_before &&
+		d.changed_after == want.changed_after
+}
+
+file_has :: proc(c: ^neovim.Client, data: rawptr) -> bool {
+	want := (^[2]string)(data)
+	content, error := os.read_entire_file(want[0], context.temp_allocator)
+	return error == nil && strings.contains(string(content), want[1])
+}
+
+// The before side is a read-only scratch buffer beside the work tree's file, in Neovim's diff mode, and
+// a CRLF file diffs against either a CRLF blob or the LF one git's autocrlf keeps without marking every
+// line. The work tree's file is edited and written in place, a snapshot after side takes no edit, and an
+// unmodified file is reloaded when it changes on disk.
+@(test)
+real_neovim_diff_shows_the_work_tree_file_beside_its_before_side :: proc(t: ^testing.T) {
+	directory, directory_error := os.make_directory_temp("", "aio nvim diff *", context.allocator)
+	if !testing.expect_value(t, directory_error, nil) {return}
+	defer delete(directory)
+	defer os.remove_all(directory)
+	path := fmt.tprintf("%s/a.txt", directory)
+	if !testing.expect_value(t, os.write_entire_file(path, "one\r\ntwo\r\nthree\r\n"), nil) {return}
+
+	c: neovim.Client
+	defer neovim.destroy(&c)
+	error := start_nvim(&c, 100, 20)
+	if error == .Not_Found {
+		log.info("nvim is not on PATH; skipping the real Neovim diff test")
+		return
+	}
+	if !testing.expect_value(t, error, neovim.Error.None) {return}
+	if !testing.expect(t, wait_until(&c, nil, screen_at_100), "no window grid") {return}
+	testing.expect_value(t, neovim.diff_attach(&c), neovim.Error.None)
+
+	show := neovim.Diff_Show{path = "a.txt", before = "one\r\ntwo\r\n", file = path, line = 1}
+	testing.expect_value(t, neovim.diff_show(&c, show), neovim.Error.None)
+	want := Diff_Wait{after = 0, windows = 2, changed_before = 0, changed_after = 1}
+	if !testing.expectf(t, wait_until(&c, &want, diff_reported), "CRLF before: %v", c.diff) {return}
+	testing.expect(t, !c.diff.snapshot, "the work tree's file was shown as a snapshot")
+	testing.expect_value(t, c.diff.format, "dos")
+	testing.expect(t, strings.has_suffix(c.diff.after, "a.txt"), c.diff.after)
+	testing.expect_value(t, len(windows_of(&c)), 2)
+
+	show.before = "one\ntwo\n"
+	testing.expect_value(t, neovim.diff_show(&c, show), neovim.Error.None)
+	want.after = c.diff.reports
+	if !testing.expectf(t, wait_until(&c, &want, diff_reported), "LF before: %v", c.diff) {return}
+
+	// The cursor is in the work tree's file: an added line is written to disk and the diff marks it.
+	testing.expect_value(t, neovim.input(&c, "Gofour<Esc>:w<CR>"), neovim.Error.None)
+	written := [2]string{path, "three\r\nfour\r\n"}
+	if !testing.expect(t, wait_until(&c, &written, file_has), "the edit was not written in CRLF") {return}
+	want = {after = want.after, windows = 2, changed_before = 0, changed_after = 2}
+	if !testing.expectf(t, wait_until(&c, &want, diff_reported), "after the write: %v", c.diff) {return}
+
+	// Changed on disk while unmodified, the file is reloaded.
+	time.sleep(20 * time.Millisecond)
+	if !testing.expect_value(t, os.write_entire_file(path, "one\r\ntwo\r\n"), nil) {return}
+	testing.expect_value(t, neovim.diff_checktime(&c), neovim.Error.None)
+	want = {after = c.diff.reports, windows = 2, changed_before = 0, changed_after = 0}
+	if !testing.expectf(t, wait_until(&c, &want, diff_reported), "after the reload: %v", c.diff) {return}
+
+	// A snapshot after side is read-only: Neovim refuses an edit, and nothing is unsaved.
+	snapshot := neovim.Diff_Show {
+		path   = "b.lua",
+		before = "local x = 1\n",
+		after  = "local x = 1\nreturn x\n",
+		line   = 1,
+	}
+	testing.expect_value(t, neovim.diff_show(&c, snapshot), neovim.Error.None)
+	want = {after = c.diff.reports, windows = 2, changed_before = 0, changed_after = 1}
+	if !testing.expectf(t, wait_until(&c, &want, diff_reported), "snapshot: %v", c.diff) {return}
+	testing.expect(t, c.diff.snapshot, "the snapshot was reported as the work tree's file")
+	testing.expect_value(t, c.diff.after, "aiodev://after/b.lua")
+	// Both scratch buffers are read-only, without a swap file, with the file's filetype and Treesitter.
+	buffers :: ":lua local b, a = vim.fn.bufnr('aiodev://before/b.lua'), vim.fn.bufnr('aiodev://after/b.lua'); " +
+		"local ts = vim.treesitter.highlighter.active; print('scratch', ts[b] ~= nil, ts[a] ~= nil, " +
+		"vim.bo[b].filetype, vim.bo[b].buftype, vim.bo[b].modifiable, vim.bo[b].swapfile)<CR>"
+	testing.expect_value(t, neovim.input(&c, buffers), neovim.Error.None)
+	scratch := "scratch true true lua nofile false false"
+	if !testing.expectf(t, wait_until(&c, &scratch, shows_text), "no %q row: %q", scratch, row_text(&c, 19)) {return}
+	testing.expect_value(t, neovim.input(&c, "ggdd"), neovim.Error.None)
+	if !testing.expect(t, wait_until(&c, nil, refuses_edit), "the snapshot took an edit") {return}
+	testing.expect_value(t, c.unsaved, 0)
+	nvim_exits(t, &c)
+}
+
+screen_at_100 :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	return c.screen.columns == 100 && len(windows_of(c)) >= 1
+}
+
+refuses_edit :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	for y in 0 ..< c.screen.rows {
+		if strings.contains(row_text(c, y), "E21") {return true}
+	}
+	return false
+}
+
 buffer_is_unnamed :: proc(c: ^neovim.Client, _: rawptr) -> bool {
 	return c.buffer == ""
 }

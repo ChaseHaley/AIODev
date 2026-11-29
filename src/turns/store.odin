@@ -488,6 +488,29 @@ hash_one :: proc(
 	return git_clone(line, allocator)
 }
 
+// The blob id the work tree's file at `path` (relative to `worktree`) would get, through the
+// repository's own filters as recording uses them, without writing it anywhere; "" when there is no such
+// file or git cannot read it.
+@(require_results)
+worktree_hash :: proc(
+	worktree, path: string,
+	allocator := context.allocator,
+	cancel: ^Git_Cancel = nil,
+) -> (
+	oid: Oid,
+	err: Error,
+) {
+	full := git_join_path(context.temp_allocator, worktree, path) or_return
+	if !os.is_file(full) {return "", .None}
+	args := [?]string{"hash-object", "--", path}
+	output := git_run(args[:], {cwd = worktree, cancel = cancel}, context.allocator) or_return
+	defer git_output_destroy(&output, context.allocator)
+	if output.code != 0 {return "", .None}
+	line := strings.trim_space(string(output.stdout))
+	if line == "" || !oid_valid(line) {return "", .None}
+	return git_clone(line, allocator)
+}
+
 // Keeps the blobs `oids` (the "" ones are skipped) under the ref of segment `id`, so they survive until
 // the segment is dropped. The blobs go into a flat tree whose entry names are their ids, and the ref
 // points at that tree. Packing the ref copies the blobs borrowed from the user's repository into the

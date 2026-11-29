@@ -894,7 +894,7 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 		pane_id, request = r.pane, r.request
 	case Result_Plain:
 		pane_id, request = r.pane, r.request
-	case nil, Result_Counts, Result_Saved, Result_Live, Result_Deleted, Result_Failure:
+	case nil, Result_Counts, Result_Saved, Result_Live, Result_Deleted, Result_Failure, Result_Sides:
 		return
 	}
 	pane := changes_find(app, pane_id)
@@ -918,11 +918,13 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 			turn_worker_view_watch(app, pane.id, r.worktree)
 			changes_text_set(&model.watched, r.worktree)
 		}
-	case nil, Result_Counts, Result_Dirty, Result_Saved, Result_Live, Result_Deleted, Result_Failure:
+	case nil, Result_Counts, Result_Dirty, Result_Saved, Result_Live, Result_Deleted, Result_Failure,
+	     Result_Sides:
 	}
 	changes_comments_reanchor(pane)
 	changes_list_refilter(pane, kept, highlighted)
 	changes_reveal(app, pane)
+	changes_focus_sync(app, pane)
 	mark_all_dirty(app)
 }
 

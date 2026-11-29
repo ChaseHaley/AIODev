@@ -19,9 +19,11 @@ changes_row_has_the_summary_at_the_left_and_its_buttons_at_the_right :: proc(t: 
 	state: views.Changes_State
 	defer views.changes_state_destroy(&state)
 
+	// The Neovim toggle shows only with Neovim on PATH.
+	view.neovim = true
 	g := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
-	// A wide pane takes no step: the summary and all five buttons show.
+	// A wide pane takes no step: the summary and all six buttons show.
 	testing.expect_value(t, g.row_steps, 0)
 	testing.expect_value(t, g.tools_button, render.Rect{})
 	// A 32 tall row across the whole pane at its top, the diff under it.
@@ -33,16 +35,20 @@ changes_row_has_the_summary_at_the_left_and_its_buttons_at_the_right :: proc(t: 
 	testing.expect_value(t, g.summary.height, f32(24))
 	testing.expect(t, g.summary.x + g.summary.width < 450)
 	// At the right end: the files button 4 from the edge, 24 tall, with the 16 DIP icon, a gap and the count
-	// in it; 8 before it wrap, select lines, filter, fold and layout 22 wide and 2 apart.
+	// in it; 8 before it the Neovim toggle, then wrap, select lines, filter, fold and layout, 22 wide and 2
+	// apart.
 	testing.expect_value(t, g.files_button.y, f32(4))
 	testing.expect_value(t, g.files_button.height, f32(24))
 	testing.expect_value(t, g.files_button.x + g.files_button.width, f32(896))
 	testing.expect(t, g.files_button.width > 2 * 8 + 16 + 4)
-	testing.expect_value(t, g.wrap_button, render.Rect{g.files_button.x - 8 - 22, 5, 22, 22})
+	testing.expect_value(t, g.neovim_button, render.Rect{g.files_button.x - 8 - 22, 5, 22, 22})
+	testing.expect_value(t, g.wrap_button, render.Rect{g.neovim_button.x - 2 - 22, 5, 22, 22})
 	testing.expect_value(t, g.select_lines_button, render.Rect{g.wrap_button.x - 2 - 22, 5, 22, 22})
 	testing.expect_value(t, g.filter_button, render.Rect{g.select_lines_button.x - 2 - 22, 5, 22, 22})
 	testing.expect_value(t, g.fold_button, render.Rect{g.filter_button.x - 2 - 22, 5, 22, 22})
 	testing.expect_value(t, g.layout_button, render.Rect{g.fold_button.x - 2 - 22, 5, 22, 22})
+	// The file list's toggle belongs to Focus mode.
+	testing.expect_value(t, g.sidebar_button, render.Rect{})
 	// The room between the summary and the buttons stays empty.
 	testing.expect(t, g.layout_button.x - (g.summary.x + g.summary.width) > 100)
 
@@ -59,13 +65,17 @@ changes_row_has_the_summary_at_the_left_and_its_buttons_at_the_right :: proc(t: 
 	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Select_Lines_Button, 0, 0})
 	x, y = middle(g.wrap_button)
 	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Wrap_Button, 0, 0})
+	x, y = middle(g.neovim_button)
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Neovim_Button, 0, 0})
 	x, y = middle(g.files_button)
 	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{.Files_Button, 0, 0})
-	// Folding needs files.
+	// Folding needs files, and so does Focus mode.
 	view.files = nil
 	view.revision += 1
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
 	x, y = middle(g.fold_button)
+	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{})
+	x, y = middle(g.neovim_button)
 	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{})
 	x, y = middle(g.files_button)
 	testing.expect_value(t, views.changes_hit(g, &view, &state, x, y), views.Changes_Hit{})
@@ -79,7 +89,8 @@ changes_row_has_the_summary_at_the_left_and_its_buttons_at_the_right :: proc(t: 
 	testing.expect_value(t, git.row_steps, 0)
 	testing.expect(t, git.layout_button.x < git.fold_button.x && git.fold_button.x < git.filter_button.x)
 	testing.expect(t, git.filter_button.x < git.select_lines_button.x)
-	testing.expect(t, git.select_lines_button.x < git.wrap_button.x && git.wrap_button.x < git.files_button.x)
+	testing.expect(t, git.select_lines_button.x < git.wrap_button.x && git.wrap_button.x < git.neovim_button.x)
+	testing.expect(t, git.neovim_button.x < git.files_button.x)
 
 	// At twice the scale every DIP doubles.
 	view.scope, view.turns = .Agent, f.rows[:]
@@ -102,6 +113,7 @@ ladder_check :: proc(t: ^testing.T, f: ^Changes_Fixture, view: ^views.Changes_Vi
 	state: views.Changes_State
 	defer views.changes_state_destroy(&state)
 	steps := 0
+	view.neovim = true
 	previous: views.Changes_Geometry
 	wide_files := views.changes_geometry({0, 0, 1400, 600}, 1, view, &f.text).files_button
 	reached: [6]bool
@@ -120,7 +132,7 @@ ladder_check :: proc(t: ^testing.T, f: ^Changes_Fixture, view: ^views.Changes_Vi
 		}
 		if g.row_steps == 0 {
 			testing.expect(t, g.layout_button.width > 0 && g.fold_button.width > 0 && g.filter_button.width > 0)
-			testing.expect(t, g.select_lines_button.width > 0 && g.wrap_button.width > 0)
+			testing.expect(t, g.select_lines_button.width > 0 && g.wrap_button.width > 0 && g.neovim_button.width > 0)
 			testing.expect_value(t, g.tools_button, render.Rect{})
 		} else {
 			testing.expect_value(t, g.layout_button, render.Rect{})
@@ -128,6 +140,7 @@ ladder_check :: proc(t: ^testing.T, f: ^Changes_Fixture, view: ^views.Changes_Vi
 			testing.expect_value(t, g.filter_button, render.Rect{})
 			testing.expect_value(t, g.select_lines_button, render.Rect{})
 			testing.expect_value(t, g.wrap_button, render.Rect{})
+			testing.expect_value(t, g.neovim_button, render.Rect{})
 			testing.expect(t, g.tools_button.width > 0)
 		}
 		testing.expect(t, g.files_button.width > 0)
@@ -205,6 +218,7 @@ changes_tools_menu_hangs_under_the_collapsed_button_and_answers_first :: proc(t:
 	defer font.system_destroy(f.fonts)
 	state: views.Changes_State
 	defer views.changes_state_destroy(&state)
+	view.neovim = true
 
 	// The wide row has no menu.
 	wide := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
@@ -215,16 +229,22 @@ changes_tools_menu_hangs_under_the_collapsed_button_and_answers_first :: proc(t:
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
 	testing.expect_value(t, g.tools_button.width, f32(22))
 	testing.expect_value(t, g.files_button.x, g.tools_button.x + 22 + 8)
-	// Five 32 DIP rows under the button, right-aligned to it and inside the pane.
+	// A 32 DIP row under the button for each of the overview's six buttons, right-aligned to it and inside the
+	// pane; Focus mode's file list toggle has none.
 	menu := g.tools_menu
 	testing.expect_value(t, menu.y, g.row.y + g.row.height + 4)
-	testing.expect_value(t, menu.height, f32(5 * 32 + 8))
+	testing.expect_value(t, menu.height, f32(6 * 32 + 8))
 	testing.expect(t, menu.x >= 8 && menu.x + menu.width <= 260 - 8)
-	for row, i in g.tools_rows {
+	testing.expect_value(t, g.tools_rows[int(views.Row_Button.Sidebar)], render.Rect{})
+	shown := 0
+	for row in g.tools_rows {
+		if row.width <= 0 {continue}
 		testing.expect_value(t, row.height, f32(32))
-		testing.expect_value(t, row.y, menu.y + 4 + f32(i) * 32)
+		testing.expect_value(t, row.y, menu.y + 4 + f32(shown) * 32)
 		testing.expect(t, row.x >= menu.x && row.x + row.width <= menu.x + menu.width)
+		shown += 1
 	}
+	testing.expect_value(t, shown, 6)
 
 	// Closed, the menu answers nothing; open, its rows answer in order and its padding answers itself.
 	x, y := middle(g.tools_rows[2])
@@ -632,12 +652,13 @@ changes_draw_paints_the_row_the_panel_the_menu_and_the_overview :: proc(t: ^test
 	testing.expect(t, on_all >= 10)
 	testing.expect(t, on_turn >= 6)
 
-	// The ⋯ menu paints every row when the header is collapsed.
+	// The ⋯ menu paints every row it has when the header is collapsed.
 	state.panel_open, state.tools_open = false, true
 	narrow := views.changes_geometry({0, 0, 260, 600}, 1, &view, &f.text, &state)
 	views.changes_layout(&state, &view, &f.text, &f.mono, narrow.diff.width, 1)
 	if !draw_into(t, &f, &list, &view, &state, narrow) {return}
-	for row, i in narrow.tools_rows {
+	for row in narrow.tools_rows {
+		if row.width <= 0 {continue}
 		text := 0
 		for glyph in list.glyphs {
 			y := glyph.rect.y + glyph.rect.height / 2
@@ -646,7 +667,6 @@ changes_draw_paints_the_row_the_panel_the_menu_and_the_overview :: proc(t: ^test
 			}
 		}
 		testing.expect(t, text > 0)
-		_ = i
 	}
 	state.tools_open = false
 

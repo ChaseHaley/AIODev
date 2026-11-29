@@ -30,8 +30,9 @@ Scroll_Hold_Bar :: enum u8 {
 	Changes_Sources,
 	Changes_Worktrees,
 	Changes_Overview,
-	// The Agent changes diff's bottom scrollbar, along its columns.
+	// The Agent changes diff's bottom scrollbar, along its columns, and Focus mode's file list.
 	Changes_H_Scroll,
+	Changes_Sidebar,
 }
 
 Scroll_Hold :: struct {
@@ -99,7 +100,7 @@ scroll_hold_page :: proc(app: ^App, w: ^Window, hold: Scroll_Hold) -> (result: u
 		if hold.bar == .Settings_Strip {track = .Strip} else if hold.bar == .Settings_Choices {track = .Choices}
 		return views.editor_page(&w.editor, settings_layout(w), track, x, y, hold.side), true
 	case .Changes_Choices, .Changes_Turn_List, .Changes_Sources, .Changes_Worktrees, .Changes_Overview,
-	     .Changes_H_Scroll:
+	     .Changes_H_Scroll, .Changes_Sidebar:
 		return changes_scroll_hold_page(app, w, hold)
 	}
 	return

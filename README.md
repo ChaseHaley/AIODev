@@ -123,6 +123,19 @@ the generated colorscheme. To name another, add `theme.custom.ID.neovim = name` 
 `"neovim": { "plugin": "owner/repository", "colorscheme": "name" }` to a theme file (`plugin` is
 optional). The name `aiodev` picks the generated colorscheme. Theme files hold data only, never Lua.
 
+## Neovim in Agent changes
+
+Agent changes can show one changed file at a time in a Neovim of its own, the version before it on the
+left and the file on the right in Neovim's diff mode: press Diff in Neovim on a file's header, or the
+toggle at the right of the header row. The right side is the file itself whenever it is, so it edits,
+saves and has your language servers as any file does. That Neovim runs your `init.lua` with
+`AIODEV_ROLE=diff`, so a config can leave out what belongs to a Neovim of its own, such as a start
+screen or a restored session:
+
+```lua
+if vim.env.AIODEV_ROLE ~= "diff" then require("persistence").setup() end
+```
+
 ## Build from source
 
 Requirements:

@@ -204,6 +204,21 @@ Changes_View :: struct {
 	filter_on_labels: string,
 	// Some shown file is expanded, so the fold button collapses every file rather than expanding them.
 	any_expanded: bool,
+	// Focus mode (WORK-550): the pane shows one file in its own Neovim instead of the diff stream, beside the
+	// shown files' list while `sidebar` is on. `focus_file` is the shown file Neovim has, -1 when it has none
+	// of them; `focus_note` says why its after side is read-only, or that the work tree's file took the
+	// read-only side's place ("" for neither), and `focus_action` is the label of the bar's button that
+	// switches between the two ("" for none).
+	focus:          bool,
+	sidebar:        bool,
+	focus_file:     int,
+	focus_note:     string,
+	focus_action:   string,
+	// The file list's rows, parallel to the result's files, and each shown file's index among them
+	// (parallel to `files`), borrowed from the pane; `rows_serial` changes whenever they do.
+	file_rows:      []ui.Dropdown_Row,
+	file_index:     []int,
+	rows_serial:    int,
 	// Bumps whenever the content changes, so the cached row layout refreshes.
 	revision:    u64,
 }
@@ -213,6 +228,9 @@ Changes_Part :: enum u8 {
 	Hooks,
 	Notice_Button,
 	File_Header,
+	// A file header's Diff in Neovim button, which opens the file in Focus mode, and its Edit in Neovim
+	// button.
+	File_Focus,
 	File_Edit,
 	Diff,
 	Strip_Bar,
@@ -279,6 +297,15 @@ Changes_Part :: enum u8 {
 	Overview,
 	// The scrollbar along the diff's bottom edge, which scrolls the code sideways.
 	H_Scroll,
+	// Focus mode: a row of the file list at the left and its scrollbar, the button that opens the work
+	// tree's file in place of a read-only snapshot, and Neovim's rectangle.
+	Sidebar_Row,
+	Sidebar_Scroll,
+	Focus_Edit,
+	Viewport,
+	// The row's file list and Focus mode toggles.
+	Sidebar_Button,
+	Neovim_Button,
 }
 
 // What a point is over. `index` is the bar for the strip parts and the turn for Turn_Row; the file for
@@ -372,6 +399,10 @@ Changes_State :: struct {
 	inks:                     Changes_Inks,
 	// The overview strip's thumb, held: where the pointer grabbed it.
 	overview_drag:            ui.Scroll_Drag,
+	// Focus mode's file list: its scroll in pixels, its scrollbar while held, and its rows' measures.
+	sidebar_scroll:           int,
+	sidebar_bar:              ui.Scroll_Drag,
+	sidebar_metrics:          ui.Dropdown_Metrics,
 }
 
 changes_state_destroy :: proc(state: ^Changes_State) {
@@ -443,6 +474,11 @@ Changes_Geometry :: struct {
 	// The strip's room before any marker takes some: it changes only with the pane and the panel.
 	strip_room:                                     f32,
 	strip_bars:                                     int,
+	// Focus mode: the file list at the left (empty while hidden or the pane is too narrow), its rows' height,
+	// the bar over Neovim that says its after side is read-only with the button that opens the work tree's
+	// file, and the rectangle Neovim draws in.
+	sidebar, focus_bar, focus_edit, viewport:       render.Rect,
+	sidebar_row:                                    f32,
 }
 
 @(private = "file")
@@ -531,6 +567,11 @@ changes_geometry :: proc(
 	}
 	body.height = max(0, area.y + area.height - body.y)
 	if g.filter_button.width > 0 || g.tools_button.width > 0 {filter_popover_place(&g, view, text)}
+	// Focus mode puts the file list and Neovim where the diff stream goes, and has no notes to send.
+	if view.focus {
+		focus_place(&g, view, text, body)
+		return g
+	}
 	send := min(changes_send_bar_height(view, s), body.height)
 	g.diff = {body.x, body.y, body.width, body.height - send}
 	if send > 0 {g.send_bar = {body.x, body.y + body.height - send, body.width, send}}
@@ -753,6 +794,7 @@ changes_hit :: proc(
 		return changes_files_listed(view) ? {.Files_Button, 0, 0} : {}
 	}
 	if render.rect_contains(g.filter_bar_clear, x, y) {return {.Filter_Bar_Clear, 0, 0}}
+	if view.focus {return focus_hit(g, view, state, x, y)}
 	if render.rect_contains(g.notice_button, x, y) {return {.Notice_Button, 0, 0}}
 	if render.rect_contains(g.overview, x, y) {return {.Overview, 0, 0}}
 	return changes_diff_hit(g, view, state, x, y)
@@ -762,12 +804,12 @@ changes_hit :: proc(
 changes_animated :: proc(hit: Changes_Hit) -> bool {
 	if _, button := changes_row_button_of(hit.part); button {return true}
 	#partial switch hit.part {
-	case .Hooks, .Notice_Button, .File_Header, .File_Edit, .Step_Back, .Step_Forward, .Go_To_Pane, .Hunk_Select,
-	     .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
+	case .Hooks, .Notice_Button, .File_Header, .File_Focus, .File_Edit, .Step_Back, .Step_Forward, .Go_To_Pane,
+	     .Hunk_Select, .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
 	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
 	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
 	     .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
-	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage:
+	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage, .Sidebar_Row, .Focus_Edit:
 		return true
 	}
 	return false
@@ -840,7 +882,8 @@ notice_draw :: proc(
 }
 
 // Draws the pane. `spin_phase` places the working spinner of a live turn; `spinning` reports that one
-// was drawn, so the caller keeps frames coming while it turns.
+// was drawn, so the caller keeps frames coming while it turns. In Focus mode the caller has drawn Neovim
+// in g.viewport first, and this draws the file list, the bar over Neovim, the row and the popovers.
 changes_draw :: proc(
 	list: ^render.Draw_List,
 	text, mono: ^ui.Text,
@@ -869,18 +912,25 @@ changes_draw :: proc(
 	state.turn_list_scroll = clamp(state.turn_list_scroll, 0, turn_list_limit(g, view))
 	_ = changes_scroll_sources(state, g, 0)
 	_ = changes_scroll_worktrees(state, g, 0)
-	state.diff_scroll = clamp(state.diff_scroll, 0, max(0, state.rows.total - int(g.diff.height)))
-	_ = changes_scroll_columns(state, g, view, 0)
-	g.selection_bar = changes_selection_place(g, view, state, text, mono)
 	rule := render.Rect{g.row.x, g.row.y + g.row.height - scale, g.row.width, scale}
-	ui.draw_rect(list, {rect = rule, color = t.border})
-	if status = filter_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
-	if view.notice != .None {
-		if status = notice_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+	if view.focus {
+		ui.draw_rect(list, {rect = rule, color = t.border})
+		if status = filter_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+		if status = focus_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+	} else {
+		// Focus mode leaves the diff's scroll and selection alone, so the overview comes back as it was.
+		state.diff_scroll = clamp(state.diff_scroll, 0, max(0, state.rows.total - int(g.diff.height)))
+		_ = changes_scroll_columns(state, g, view, 0)
+		g.selection_bar = changes_selection_place(g, view, state, text, mono)
+		ui.draw_rect(list, {rect = rule, color = t.border})
+		if status = filter_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+		if view.notice != .None {
+			if status = notice_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+		}
+		if status = diff_draw(list, text, mono, t, g, view, state, pointer); status != .Ok {return}
+		if status = changes_send_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+		overview_draw(list, t, g, view, state, pointer)
 	}
-	if status = diff_draw(list, text, mono, t, g, view, state, pointer); status != .Ok {return}
-	if status = changes_send_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
-	overview_draw(list, t, g, view, state, pointer)
 	status, spinning = row_draw(list, text, t, g, view, state, pointer, spin_phase)
 	if status != .Ok {return}
 	if status = tools_menu_draw(list, text, t, g, view, state, pointer); status != .Ok {return}

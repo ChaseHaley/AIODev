@@ -820,6 +820,9 @@ turn_results :: proc(app: ^App) {
 		case Result_Query, Result_Plain:
 			// The model owns both from here.
 			changes_model_result(app, result)
+		case Result_Sides:
+			// The pane's focus owns it from here.
+			changes_focus_sides(app, result)
 		case Result_Dirty:
 			changes_model_result(app, result)
 			turn_result_destroy(&result)
