@@ -125,6 +125,7 @@ pane_move_to_new_tab :: proc(app: ^App, w: ^Window) -> ^Window {
 		tab       = selected_tab(host.workspace),
 		place     = .New_Tab,
 		target    = layout.INVALID_NODE,
+		index     = len(host.workspace.tabs),
 	}
 	return pane_step_drop(app, w, host, drop) ? host : nil
 }

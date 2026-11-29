@@ -17,8 +17,9 @@ tab_window_source_allows :: proc(workspace: ^Workspace) -> bool {
 	return marked && kept
 }
 
-// Tabs another window's drag would add here: its tabs open a gap at `slot`, and a ghost shows them landing.
-// A count of 0 is no gap. tab_incoming_set is the only writer, driven by the dragging window's destination.
+// Tabs another window's drag would add here, or a new tab a pane drag would make: the tabs open a gap at
+// `slot`, and a ghost shows them landing. A count of 0 is no gap. tab_incoming_set is the only writer,
+// driven by the dragging window's destination.
 Tab_Incoming :: struct {
 	source:      input.Window_Id,
 	count, slot: int,
@@ -45,7 +46,7 @@ tab_drop_slot :: proc(app: ^App, w: ^Window, incoming: int, x, y: f32) -> int {
 }
 
 // Where arriving tabs would rest before tab `slot`, or after the last tab.
-@(private = "file")
+@(private)
 tab_incoming_place :: proc(app: ^App, w: ^Window, slot: int) -> Tab_Place {
 	layout := tab_layout(app, w, w.tabs_horizontal)
 	if slot >= 0 && slot < len(layout.places) {return layout.places[slot]}
@@ -273,9 +274,14 @@ tab_drag_outline :: proc(app: ^App, w: ^Window) {
 }
 
 // The arriving tabs in the gap they would take. With no tabs on screen, the content takes an outline instead.
+// A pane drag's gap holds its own drop outline (drop_outline_draw).
 @(private = "file")
 tab_incoming_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	incoming := w.tab_incoming
+	source := window_find(app, incoming.source)
+	if source == nil {return .Ok}
+	_, carry := tab_drag_state(source)
+	if carry == nil {return .Ok}
 	r, clip: render.Rect
 	if w.tabs_horizontal && !pane_fill_active(w) {
 		bar := window_tab_bar(app, w)
@@ -306,10 +312,6 @@ tab_incoming_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 		   {rect = r, color = app.theme.accent, radius = radius, stroke = 2 * w.scale},
 	   ) !=
 	   .None {return .Ok}
-	source := window_find(app, incoming.source)
-	if source == nil {return .Ok}
-	_, carry := tab_drag_state(source)
-	if carry == nil {return .Ok}
 	label := incoming.count == 1 ? carry.grabbed.title : fmt.tprintf("%d tabs", incoming.count)
 	text := ui.text_styled(&w.ui_text, .Strong)
 	padding := ui.SPACE_2 * w.scale

@@ -203,8 +203,10 @@ tab_presentation_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) ->
 	if !tab_presentation_animating(w) {w.folding = 0}
 	changed = ui.motion_update(&w.tab_incoming.ghost, frame) || changed
 	if selected := w.workspace.selected; selected >= 0 && selected < len(layout.places) {
+		// The underline stays under its tab as a gap opens before it.
+		gap := selected >= w.tab_incoming.slot ? w.tab_incoming.count : 0
 		place := layout.places[selected]
-		tab_strip_underline_aim(&w.tab_strip, place.slot, place.offset, animate)
+		tab_strip_underline_aim(&w.tab_strip, place.slot + f32(gap), place.offset, animate)
 	}
 	hovered: Maybe(u32)
 	if tab, on_tab := w.tab_hover.(Tab_Chrome_Tab); on_tab && w.tabs_horizontal {hovered = tab.id}

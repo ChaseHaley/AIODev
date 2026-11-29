@@ -24,8 +24,8 @@ window_tab_bar :: proc(app: ^App, w: ^Window) -> views.Tab_Bar {
 	return bar
 }
 
-// The strip as the tabs will rest.
-window_tab_bar_rest :: proc(app: ^App, w: ^Window) -> views.Tab_Bar {
+// The strip as the tabs will rest, with room for `incoming` tabs a drag offers, by default those it does.
+window_tab_bar_rest :: proc(app: ^App, w: ^Window, incoming := -1) -> views.Tab_Bar {
 	if w.workspace == nil {return {}}
 	left := workspace_button_width(app, w)
 	layout := tab_layout(app, w, true)
@@ -34,7 +34,7 @@ window_tab_bar_rest :: proc(app: ^App, w: ^Window) -> views.Tab_Bar {
 		max(0, f32(w.width) - window_caption_reserve(w) - left),
 		w.scale,
 		len(w.workspace.tabs),
-		w.tab_incoming.count,
+		incoming < 0 ? w.tab_incoming.count : incoming,
 		layout.slots,
 		layout.chips * w.scale,
 	)

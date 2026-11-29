@@ -254,11 +254,11 @@ pane_drop_commit :: proc(
 	content, is_pane := layout.pane_content(&grab.source.tree, grab.node)
 	if !is_pane {return false}
 	if drop.place == .New_Tab {
-		if !window_linked(source_window) {return pane_to_tab(app, w, grab.source, grab.node, span)}
+		if !window_linked(source_window) {return pane_to_tab(app, w, grab.source, grab.node, span, drop.index)}
 		if pane_span_root(&grab.source.tree, grab.node, span) != grab.node {return false}
 		if window_linked(w) || !pane_link_reconcile(app, source_window) {return false}
 		home, linked := pane_link_home(app, content)
-		return linked && pane_to_tab(app, w, home.tab, home.node)
+		return linked && pane_to_tab(app, w, home.tab, home.node, at = drop.index)
 	}
 	if !pane_drop_crosses_link(source_window, w) {
 		op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop, span)
@@ -448,8 +448,8 @@ pane_content_can_join :: proc(content: layout.Content, destination: ^Workspace, 
 	return !workspace_content_outside_tab(destination, content, source)
 }
 
-// Dropping a tab's root on New Tab in its own workspace moves that tab to the end; so does dropping a tab or
-// place that is all its app tab holds.
+// Dropping a tab's root on New Tab in its own workspace moves that tab; so does dropping a tab or place that
+// is all its app tab holds.
 pane_to_tab_reorders :: proc(
 	app: ^App,
 	w: ^Window,
@@ -462,7 +462,8 @@ pane_to_tab_reorders :: proc(
 }
 
 // Moves the pane at `node` of `source`, or the tab or place `span` carries with it, to a new tab of w, which
-// keeps its arrangement.
+// keeps its arrangement, before tab `at`, or last for -1. The new tab joins the group of the tabs either side
+// of it, as tabs dropped from another window do.
 @(require_results)
 pane_to_tab :: proc(
 	app: ^App,
@@ -470,25 +471,29 @@ pane_to_tab :: proc(
 	source: ^Tab,
 	node: layout.Node_Id,
 	span := Pane_Span.Pane,
+	at := -1,
 ) -> bool {
 	source_workspace := pane_source_workspace(app, source)
 	if source_workspace == nil || int(node) >= len(source.tree.nodes) {return false}
+	workspace := w.workspace
+	slot := at < 0 ? len(workspace.tabs) : min(at, len(workspace.tabs))
 	if pane_to_tab_reorders(app, w, source, node, span) {
-		for tab, index in w.workspace.tabs {
+		for tab, index in workspace.tabs {
 			if tab != source {continue}
-			tab_move(app, w, index, len(w.workspace.tabs) - 1)
-			tab_select(app, w, len(w.workspace.tabs) - 1)
+			to := slot > index ? slot - 1 : slot
+			tab_move(app, w, index, to)
+			tab_groups_settle(workspace, workspace.tabs[to:to + 1])
+			tab_select(app, w, to)
 			return true
 		}
 		return false
 	}
 	content, valid := layout.pane_content(&source.tree, node)
 	if !valid {return false}
-	destination_workspace := w.workspace
-	if !pane_content_can_join(content, destination_workspace, source) {return false}
+	if !pane_content_can_join(content, workspace, source) {return false}
 	panes := [?]layout.Pane_Rect{{content = content, rect = window_content_area(app, w)}}
 	if !pane_minimum_allows(app, w, panes[:], nil, notify_failure = true) {return false}
-	tab, reserved := tab_record_reserve(w.workspace)
+	tab, reserved := tab_record_reserve(workspace)
 	if !reserved {
 		notify(app, .Error, "Could not create a tab. The pane was preserved.")
 		return false
@@ -508,7 +513,10 @@ pane_to_tab :: proc(
 		return false
 	}
 	tab.tree = tree
-	tab_record_commit(app, w.workspace, tab)
+	tab_record_commit(app, workspace, tab, slot)
+	for other in app.windows {if other.workspace == workspace {tab_strip_insert(&other.tab_strip, slot, 1)}}
+	if slot <= workspace.selected && len(workspace.tabs) > 1 {workspace.selected += 1}
+	tab_groups_settle(workspace, workspace.tabs[slot:slot + 1])
 	pane_move_finish(app, move, tab)
 	return true
 }

@@ -32,11 +32,19 @@ pane_drag_press :: proc(
 	drag_press(w, x, y, Pane_Grab{selected_tab(w.workspace), node}, Pane_Hold{offset, span, block})
 }
 
-// Whether a pane drag carries its pane alone, which can tear off or go to another workspace; a carried tab
-// or place keeps its panes together, and marked tabs stay together.
+// Whether a pane drag carries its pane alone, which can go to another workspace; a carried tab or place
+// keeps its panes together, and marked tabs stay together.
 @(private)
 pane_carry_alone :: proc(carry: ^Pane_Carry) -> bool {
 	return !carry.block && pane_span_root(&carry.source.tree, carry.node, carry.span) == carry.node
+}
+
+// Whether a pane drag from w can tear what it carries off into a window of its own: its pane, or the tab or
+// place it carries with its arrangement and the marked tabs that follow, which never leave a linked window.
+@(private)
+pane_carry_tears_off :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry) -> bool {
+	if pane_carry_alone(carry) {return pane_window_source_can_lose(app, carry.source, carry.node)}
+	return !window_linked(w) && pane_window_source_can_lose(app, carry.source, carry.node, carry.span)
 }
 
 // The active pane drag in w, or nil.
@@ -130,7 +138,7 @@ pane_drop_preview :: proc(
 		if !drop.reorders_tab && !pane_minimum_allows(app, w, panes[:], nil, notify_failure = false) {
 			return {}, .Too_Small
 		}
-		return pane_new_tab_ghost(app, w), .Fits
+		return pane_tab_gap_rect(app, w, drop.index), .Fits
 	case .Swap:
 		// Tabs and places trade only as panes do, one for one.
 		if pane_span_root(&grab.source.tree, grab.node, span) != grab.node {return {}, .Refused}
@@ -165,6 +173,28 @@ pane_new_tab_ghost :: proc(app: ^App, w: ^Window) -> layout.Rect {
 		r.y + inset,
 		max(0, min(180 * w.scale, r.width) - 2 * inset),
 		max(0, r.height - 2 * inset),
+	}
+}
+
+// The tab a pane dropped among the window's tabs becomes: the gap its drag opens before tab `slot`, a tile
+// of the strip or a row of the rail.
+@(private)
+pane_tab_gap_rect :: proc(app: ^App, w: ^Window, slot: int) -> layout.Rect {
+	place := tab_incoming_place(app, w, slot)
+	if w.tabs_horizontal {
+		bar := window_tab_bar_rest(app, w, incoming = 1)
+		x := bar.x + place.slot * bar.tab_width + place.offset * w.scale
+		return layout.Rect(views.tab_tile_rect(bar, x, bar.tab_width, 0, w.scale))
+	}
+	rail, built := rail_current_layout(w)
+	if !built {return {}}
+	first := views.rail_row_rect(rail, 0)
+	inset := 2 * w.scale
+	return {
+		first.x + inset,
+		first.y + place.slot * rail.row_height + inset,
+		max(0, first.width - 2 * inset),
+		max(0, rail.row_height - 2 * inset),
 	}
 }
 
@@ -263,7 +293,7 @@ pane_drag_outside :: proc(
 	next: Pane_Destination
 	place_strip_drag_back(app, w)
 	if swap {
-	} else if pane_carry_alone(carry) && pane_window_source_can_lose(app, carry.source, carry.node) {
+	} else if pane_carry_tears_off(app, w, carry) {
 		next = Drop_Tear_Off{}
 		_ = tear_off_preview_ensure(app, a, true)
 	} else {
@@ -296,7 +326,7 @@ pane_drag_target_move :: proc(
 	   pane_workspace_drag_move(app, source_window, w, x, y, swap) {
 		return true
 	}
-	tabs := pane_drop_tabs(app, w, x, y, swap)
+	tabs := pane_drop_tabs(app, w, x, y, swap, slots = true)
 	pane_drag_hover(app, source_window, carry, w, tabs.destination, tabs.on_tab, swap,
 		host.clock_now(&app.clock))
 	own := tabs.destination == carry.source
@@ -337,16 +367,21 @@ Drop_Tabs :: struct {
 	over_rail:   bool,
 	// A floating window covers the rail and the tiling's edge bands: a drop over it lands on its panes.
 	over_float:  bool,
-	// The strip's New tab zone, or the rail's New tab row.
+	// The strip's New tab zone, the rail's New tab row, or for a pane drag the room between two tabs.
 	new_tab:     bool,
+	// Where that new tab goes in the window's tab order.
+	slot:        int,
 }
 
-// A header drag and files dragged in from Explorer find their drop through this and pane_drop_place.
+// A header drag and files dragged in from Explorer find their drop through this and pane_drop_place. With
+// `slots`, a pane drag's, the strip or rail offers the room between its tabs as well as the tabs themselves
+// (pane_tab_zone).
 @(private, require_results)
-pane_drop_tabs :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> Drop_Tabs {
+pane_drop_tabs :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool, slots := false) -> Drop_Tabs {
 	tabs := Drop_Tabs {
 		destination = selected_tab(w.workspace),
 		on_tab      = -1,
+		slot        = len(w.workspace.tabs),
 	}
 	rail_new_tab := false
 	if w.tabs_horizontal {
@@ -372,7 +407,52 @@ pane_drop_tabs :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool) -> Drop_Tab
 		(w.tabs_horizontal
 				? views.tab_drop_hit(window_tab_bar(app, w), f32(w.width), w.scale, x, y)
 				: tabs.over_rail && rail_new_tab)
+	if !slots || swap || tabs.over_float || window_linked(w) {return tabs}
+	if on_tab, slot, over := pane_tab_zone(app, w, x, y); over {
+		tabs.on_tab, tabs.new_tab = on_tab, on_tab < 0
+		tabs.destination = on_tab >= 0 ? w.workspace.tabs[on_tab] : selected_tab(w.workspace)
+		if on_tab < 0 {tabs.slot = slot}
+	}
 	return tabs
+}
+
+// Where a pane dropped on w's tabs at x, y lands among them, judged from where they rest without a gap, so
+// the gap a new tab opens never changes the judgement: the middle half of a tab is that tab, `on_tab`, and
+// its outer quarters, a group's chip and the room after the tabs a new tab before tab `slot`, as a dragged
+// tab would go. False off the strip and the rail.
+@(private = "file", require_results)
+pane_tab_zone :: proc(app: ^App, w: ^Window, x, y: f32) -> (on_tab, slot: int, over: bool) {
+	position, unit, scale: f32
+	tabs: Tab_Layout
+	if w.tabs_horizontal {
+		bar := window_tab_bar_rest(app, w, incoming = 0)
+		if bar.tab_width <= 0 || y < 0 || y >= bar.height || x < bar.x {return -1, -1, false}
+		if x >= bar.end && !views.tab_drop_hit(bar, f32(w.width), w.scale, x, y) {return -1, -1, false}
+		position, unit, scale = x - bar.x, bar.tab_width, w.scale
+		tabs = tab_layout(app, w, true)
+	} else {
+		area := rail_area(w)
+		if !rail_visible(w) || x < area.x || x >= area.x + area.width || y < area.y {return -1, -1, false}
+		rail, built := rail_current_layout(w)
+		if !built || rail.row_height <= 0 {return -1, -1, false}
+		position, unit = y - views.rail_row_rect(rail, 0).y, rail.row_height
+		tabs = tab_layout(nil, w, false)
+	}
+	for place, i in tabs.places {
+		at := (position - place.slot * unit - place.offset * scale) / unit
+		// A folded group's tabs take no room: the room past its chip is after them.
+		if !tab_shown(w.workspace, i) {
+			if at < 0 {return -1, i, true}
+			continue
+		}
+		switch {
+		case at < 0.25:
+			return -1, i, true
+		case at < 0.75:
+			return i, -1, true
+		}
+	}
+	return -1, len(tabs.places), true
 }
 
 // Where a pane dropped at x, y lands, before its fit is judged: New tab on that zone, beside the focused
@@ -460,7 +540,7 @@ pane_drop_place :: proc(
 	// Each place keeps only the fields it uses, so the same place compares equal wherever the pointer is.
 	switch {
 	case tabs.new_tab:
-		return Pane_Drop{w.id, destination, .New_Tab, layout.INVALID_NODE, .Left, .Fits, false, 0}
+		return Pane_Drop{w.id, destination, .New_Tab, layout.INVALID_NODE, .Left, .Fits, false, tabs.slot}
 	case target == layout.INVALID_NODE:
 		return nil
 	case swap:
@@ -560,14 +640,20 @@ pane_drag_release :: proc(app: ^App, w: ^Window) -> bool {
 		pane_workspace_drag_release(app, w, a, destination)
 		return true
 	case Drop_Tear_Off:
-		_, ready := a.preview.(Preview_Ready)
-		if ready && tear_off_commit(app, w, a) {
+		ready, prepared := a.preview.(Preview_Ready)
+		// The other marked tabs of a carried tab follow it into the new window, as into any other drop.
+		carried, _ := layout.pane_content(&carry.source.tree, carry.node)
+		block, before := place_strip_block(w, carried)
+		if prepared && tear_off_commit(app, w, a) {
+			if preview := window_find(app, ready.window); preview != nil {
+				place_strip_carry_block(app, w, carry.source, preview, carried, block, before)
+			}
 			drag_free(app, a)
 			return true
 		}
 		drag_let_go(app, w, a)
 		pane_drag_restore(app, w, carry)
-		if ready {notify(app, .Error, "Could not move the pane. The source was preserved.")}
+		if prepared {notify(app, .Error, "Could not move the pane. The source was preserved.")}
 		return true
 	case nil:
 		drag_let_go(app, w, a)
@@ -680,7 +766,7 @@ pane_drag_animate :: proc(app: ^App, w: ^Window, enabled: bool, frame: ui.Frame_
 pane_drag_label :: proc(drop: Pane_Drop, opening := false) -> string {
 	switch drop.place {
 	case .New_Tab:
-		if drop.reorders_tab {return "Move tab to end"}
+		if drop.reorders_tab {return "Move tab here"}
 		return "+ New tab"
 	case .Swap:
 		return "Swap panes"

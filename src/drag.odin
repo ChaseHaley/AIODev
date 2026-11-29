@@ -408,13 +408,30 @@ drag_end :: proc(w: ^Window) -> Drag {
 	return d
 }
 
-// The only change of an active pane drag's destination.
+// The only change of an active pane drag's destination: a new tab among a window's tabs opens their gap,
+// and leaving it closes the gap.
 pane_drag_retarget :: proc(app: ^App, w: ^Window, a: ^Drag_Active, next: Pane_Destination) {
+	carry := &a.carry.(Pane_Carry)
+	if gap, was := pane_drop_gap(carry.destination); was {
+		if now, still := pane_drop_gap(next); !still || now.window != gap.window {
+			tab_incoming_set(app, gap.window, {})
+		}
+	}
+	if gap, is := pane_drop_gap(next); is {
+		tab_incoming_set(app, gap.window, {source = w.id, count = 1, slot = gap.index})
+	}
 	next_held: Maybe(Drop_Workspace_Dropdown)
 	if held, holds := next.(Drop_Workspace_Dropdown); holds {next_held = held}
 	_, tear_off := next.(Drop_Tear_Off)
 	drag_destination_leave(app, w, a, next_held, tear_off)
-	(&a.carry.(Pane_Carry)).destination = next
+	carry.destination = next
+}
+
+// The drop of a pane drag that makes a new tab, which opens a gap among its window's tabs.
+@(private = "file")
+pane_drop_gap :: proc(destination: Pane_Destination) -> (Pane_Drop, bool) {
+	drop, placed := destination.(Pane_Drop)
+	return drop, placed && drop.place == .New_Tab
 }
 
 // The only change of an active tab drag's destination: the window offered the tabs opens its gap, and one
@@ -518,7 +535,11 @@ when AIO_CONTROL {
 					root = drop.place == .Edge
 					new_tab = drop.place == .New_Tab
 					place = drop.place
-					if drop.place == .Join || drop.place == .Reorder {index = drop.index}
+					switch drop.place {
+					case .Join, .Reorder, .New_Tab:
+						index = drop.index
+					case .Beside, .Edge, .Swap, .Region:
+					}
 					if drop.target != layout.INVALID_NODE {target = state_key("%d", drop.target)}
 				}
 				window = carry.visit.window
@@ -571,7 +592,7 @@ tear_off_preview_ensure :: proc(app: ^App, a: ^Drag_Active, report: bool) -> ^Wi
 	message: string
 	switch c in a.carry {
 	case Pane_Carry:
-		preview = pane_window_preview_create(app, c.source, c.node)
+		preview = pane_window_preview_create(app, c.source, c.node, c.span)
 		message = "Could not prepare a new window. The pane was preserved."
 	case Tab_Carry:
 		preview = tab_window_preview_create(app, c.grabbed)
@@ -606,7 +627,7 @@ tear_off_commit :: proc(app: ^App, w: ^Window, a: ^Drag_Active) -> bool {
 	moved := false
 	switch c in a.carry {
 	case Pane_Carry:
-		moved = pane_to_window(app, w, c.source, c.node, preview.id)
+		moved = pane_to_window(app, w, c.source, c.node, preview.id, c.span)
 	case Tab_Carry:
 		moved = tabs_to_window(app, w, preview)
 	}

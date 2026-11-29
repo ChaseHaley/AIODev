@@ -39,5 +39,5 @@ pane_drag_label_names_each_drop :: proc(t: ^testing.T) {
 	new_tab := app.Pane_Drop{tab = &destination, place = .New_Tab}
 	testing.expect_value(t, app.pane_drag_label(new_tab), "+ New tab")
 	new_tab.reorders_tab = true
-	testing.expect_value(t, app.pane_drag_label(new_tab), "Move tab to end")
+	testing.expect_value(t, app.pane_drag_label(new_tab), "Move tab here")
 }
