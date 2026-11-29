@@ -162,3 +162,25 @@ profile.order = default, cmd
 	testing.expect_value(t, app.focused_session(s, w).profile_id, "default")
 	testing.expect_value(t, app.session_find(s, first).profile_id, "default")
 }
+
+// New tab in group adds a tab to the selected tab's group, and outside a group opens a plain tab rather
+// than failing.
+@(test)
+new_tab_in_group_opens_a_plain_tab_outside_a_group :: proc(t: ^testing.T) {
+	f: Profile_Fixture
+	defer profile_fixture_destroy(t, &f)
+	if !profile_fixture_create(t, &f, "new-tab-in-group", "profile.default.command = cmd.exe\n") {return}
+	s, w := &f.state, f.state.windows[0]
+	workspace := w.workspace
+	app.run_action(s, w, .New_Tab_In_Group)
+	if !testing.expect_value(t, len(workspace.tabs), 2) {return}
+	testing.expect_value(t, workspace.selected, 1)
+	testing.expect_value(t, workspace.tabs[1].group, 0)
+	app.run_action(s, w, .New_Tab_Group)
+	group := workspace.tabs[1].group
+	if !testing.expect(t, group != 0) {return}
+	app.run_action(s, w, .New_Tab_In_Group)
+	if !testing.expect_value(t, len(workspace.tabs), 3) {return}
+	testing.expect_value(t, workspace.selected, 2)
+	testing.expect_value(t, workspace.tabs[2].group, group)
+}

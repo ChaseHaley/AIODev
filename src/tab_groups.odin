@@ -480,6 +480,11 @@ tab_group_command :: proc(
 		return {}
 	}
 	group := tab_group_of(workspace, index)
+	if group == nil && action == .New_Tab_In_Group {
+		// Outside a group it opens a plain tab, so the command always gives a new tab.
+		tab_new(app, w)
+		return {}
+	}
 	if group == nil {return outcome_failure(.Failed, "the tab is not in a group")}
 	id := group.id
 	#partial switch action {
