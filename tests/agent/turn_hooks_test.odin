@@ -188,3 +188,27 @@ turn_payload_keeps_a_long_prompt_whole :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, len(p.prompt), 5000)
 }
+
+@(test)
+shell_tool_payload_reads_cwd_and_tool_workdir :: proc(t: ^testing.T) {
+	claude_in := `{"session_id":"c1","cwd":"C:\\work","tool_name":"Bash","tool_input":{"command":"git status"}}`
+	p, ok := agent.turn_payload(.Claude, .Tool_Start, transmute([]u8)string(claude_in))
+	defer agent.turn_payload_destroy(&p)
+	testing.expect(t, ok && !p.skip)
+	testing.expect_value(t, p.session, "c1")
+	testing.expect_value(t, p.cwd, `C:\work`)
+	testing.expect_value(t, len(p.paths), 0)
+
+	codex_in := `{"session_id":"x1","cwd":"C:\\work","tool_input":{"workdir":"..\\wt-a"}}`
+	q, q_ok := agent.turn_payload(.Codex, .Tool_Start, transmute([]u8)string(codex_in))
+	defer agent.turn_payload_destroy(&q)
+	testing.expect(t, q_ok && !q.skip)
+	testing.expect_value(t, q.cwd, "C:/wt-a")
+
+	agy_in := `{"conversationId":"a1","cwd":"C:\\work","toolCall":{"name":"run_command","args":{"Cwd":"C:\\wt-b"}}}`
+	r, r_ok := agent.turn_payload(.Agy, .Tool_End, transmute([]u8)string(agy_in))
+	defer agent.turn_payload_destroy(&r)
+	testing.expect(t, r_ok && !r.skip)
+	testing.expect_value(t, r.session, "a1")
+	testing.expect_value(t, r.cwd, "C:/wt-b")
+}

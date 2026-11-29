@@ -46,6 +46,14 @@ Job_Edit :: struct {
 	title:    string,
 }
 
+// A shell tool call starting (PreToolUse) or ending (PostToolUse) in an open turn (WORK-698).
+Job_Tool :: struct {
+	pane_key:  string,
+	directory: string,
+	started:   bool,
+	ack:       string,
+}
+
 Job_End :: struct {
 	pane_key:     string,
 	session:      turns.Session,
@@ -107,6 +115,7 @@ Job_Watch_Root :: struct {
 Turn_Job :: union {
 	Job_Begin,
 	Job_Edit,
+	Job_Tool,
 	Job_End,
 	Job_Query,
 	Job_Plain,
@@ -300,7 +309,10 @@ Tw_Open :: struct {
 	started:    i64,
 	title:      string,
 	// The line counts of its changes so far, per repository.
-	measures:   [dynamic]Tw_Measure,
+	measures:        [dynamic]Tw_Measure,
+	// Active shell-tool calls from PreToolUse/PostToolUse hooks, and when the last one ended (Unix ms).
+	active_tools:    int,
+	last_tool_ended: i64,
 }
 
 // An open turn's changes in one repository, counted when they last changed.
@@ -337,7 +349,13 @@ Tw_Link :: struct {
 	worktree: string,
 	// When the link was last seen, to tell the most recent.
 	stamp:    u64,
+	// True when proven by a hook edit, active tool cwd or transcript; false for the pane's starting folder.
+	strong:   bool,
 }
+
+// How long after PostToolUse a turn still counts as active for late file-watcher drains (WORK-698).
+@(private)
+TW_TOOL_SETTLE_MS :: i64(500)
 
 // An open turn's presence in one root: what it changed there and what hooks named as theirs.
 @(private)
@@ -576,7 +594,7 @@ turn_worker_destroy :: proc(worker: ^Turn_Worker) {
 @(private = "file")
 tw_job_urgent :: proc(job: Turn_Job) -> bool {
 	#partial switch _ in job {
-	case Job_Begin, Job_Edit, Job_End, Job_Stop, Job_Delete_All, Job_Watch_Root:
+	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_Stop, Job_Delete_All, Job_Watch_Root:
 		return true
 	}
 	return false
@@ -773,6 +791,13 @@ tw_job_dup :: proc(job: Turn_Job, allocator: mem.Allocator) -> (dup: Turn_Job, o
 		c.ack = tw_dup(j.ack, allocator) or_return
 		c.title = tw_dup(j.title, allocator) or_return
 		return c, true
+	case Job_Tool:
+		c := Job_Tool{started = j.started}
+		defer if !ok {tw_job_free_tool(&c, allocator)}
+		c.pane_key = tw_dup(j.pane_key, allocator) or_return
+		c.directory = tw_dup(j.directory, allocator) or_return
+		c.ack = tw_dup(j.ack, allocator) or_return
+		return c, true
 	case Job_End:
 		c := Job_End {
 			started      = j.started,
@@ -848,6 +873,13 @@ tw_job_free_edit :: proc(job: ^Job_Edit, allocator: mem.Allocator) {
 }
 
 @(private = "file")
+tw_job_free_tool :: proc(job: ^Job_Tool, allocator: mem.Allocator) {
+	delete(job.pane_key, allocator)
+	delete(job.directory, allocator)
+	delete(job.ack, allocator)
+}
+
+@(private = "file")
 tw_job_free_end :: proc(job: ^Job_End, allocator: mem.Allocator) {
 	delete(job.pane_key, allocator)
 	tw_session_free(&job.session, allocator)
@@ -875,6 +907,8 @@ tw_job_free :: proc(job: ^Turn_Job, allocator: mem.Allocator) {
 		tw_job_free_begin(&j, allocator)
 	case Job_Edit:
 		tw_job_free_edit(&j, allocator)
+	case Job_Tool:
+		tw_job_free_tool(&j, allocator)
 	case Job_End:
 		tw_job_free_end(&j, allocator)
 	case Job_Query:
@@ -940,7 +974,7 @@ tw_main :: proc(t: ^thread.Thread) {
 			sync.atomic_store(&worker.cancel.flag, false)
 			for &queued in remaining {
 				#partial switch _ in queued {
-				case Job_Begin, Job_Edit, Job_End:
+				case Job_Begin, Job_Edit, Job_Tool, Job_End:
 					tw_run(state, queued)
 				}
 				tw_job_free(&queued, worker.allocator)
@@ -1018,6 +1052,8 @@ tw_run :: proc(state: ^Tw_State, job: Turn_Job) {
 		tw_begin(state, j)
 	case Job_Edit:
 		tw_edit(state, j)
+	case Job_Tool:
+		tw_tool(state, j)
 	case Job_End:
 		tw_end(state, j)
 	case Job_Query:
@@ -2341,8 +2377,10 @@ tw_drain_paths :: proc(state: ^Tw_State, root: ^Tw_Root, candidates: []string) -
 }
 
 // Gives one change to whoever made it, in this order: the open turns a hook named the path for; the open
-// turns whose sessions work in this work tree (several: each, shared, since the change may be another's);
-// the only open turn of the repository, or every one of them, shared; else Between.
+// turns whose sessions work in this work tree (ignoring a weak startup link once a session has a strong
+// link to another work tree of the same repository); the only open turn of the repository, or every one of
+// them; else Between. When more than one open turn matches the work-tree or repository tier and at least
+// one has an active shell tool (or one that just ended), attribution narrows to those active turns.
 @(private = "file")
 tw_attribute :: proc(state: ^Tw_State, root: ^Tw_Root, path: string, before, after: turns.Oid) -> bool {
 	allocator := state.allocator
@@ -2359,29 +2397,37 @@ tw_attribute :: proc(state: ^Tw_State, root: ^Tw_Root, path: string, before, aft
 		}
 		return true
 	}
-	worktree := root.repository.worktree
-	linked := 0
-	for presence in root.presences {
-		if tw_linked(state, presence.open, worktree) {linked += 1}
-	}
-	if linked > 0 {
-		for presence in root.presences {
-			if !tw_linked(state, presence.open, worktree) {continue}
-			tw_net_merge(&presence.changes, path, before, after, linked > 1, stamp, allocator) or_return
-		}
-		return true
-	}
 	if len(root.presences) == 0 {
 		// A turn that is beginning started before its job could run: what was written since is its, not
 		// Between's. It takes the changes once it is in the root.
+		worktree := root.repository.worktree
 		claim := state.claim_since * i64(time.Millisecond)
 		if state.claim_since != 0 && tw_written_after(worktree, path, claim) {
 			return tw_net_merge(&root.claimed, path, before, after, false, stamp, allocator)
 		}
 		return tw_net_merge(&root.pending, path, before, after, false, stamp, allocator)
 	}
-	shared := len(root.presences) > 1
+	worktree := root.repository.worktree
+	repo_key := root.repository.key
+	candidates := make([dynamic]^Tw_Presence, 0, len(root.presences), context.temp_allocator)
 	for presence in root.presences {
+		if tw_linked_for_attribute(state, presence.open, repo_key, worktree) {
+			append(&candidates, presence)
+		}
+	}
+	if len(candidates) == 0 {
+		for presence in root.presences {append(&candidates, presence)}
+	}
+	if len(candidates) > 1 {
+		now := tw_now_ms()
+		active := make([dynamic]^Tw_Presence, 0, len(candidates), context.temp_allocator)
+		for presence in candidates {
+			if tw_open_active(presence.open, now) {append(&active, presence)}
+		}
+		if len(active) > 0 {candidates = active}
+	}
+	shared := len(candidates) > 1
+	for presence in candidates {
 		tw_net_merge(&presence.changes, path, before, after, shared, stamp, allocator) or_return
 	}
 	return true
@@ -2512,15 +2558,64 @@ tw_linked :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
 	return false
 }
 
-// Notes that the turn's session works in the work tree. Links last until recording stops.
 @(private = "file")
-tw_link :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
+tw_linked_strong :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
+	key := tw_session_key(open.session)
+	if key == "" {key = open.pane_key}
+	for link in state.links {
+		if link.key == key && link.strong && strings.equal_fold(link.worktree, worktree) {return true}
+	}
+	return false
+}
+
+@(private = "file")
+tw_worktree_in_repo :: proc(state: ^Tw_State, repo_key, worktree: string) -> bool {
+	for root in state.roots {
+		if root.repository.key == repo_key && strings.equal_fold(root.repository.worktree, worktree) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+tw_linked_elsewhere_strong :: proc(state: ^Tw_State, open: ^Tw_Open, repo_key, worktree: string) -> bool {
+	key := tw_session_key(open.session)
+	if key == "" {key = open.pane_key}
+	for link in state.links {
+		if link.key != key || !link.strong || strings.equal_fold(link.worktree, worktree) {continue}
+		if tw_worktree_in_repo(state, repo_key, link.worktree) {return true}
+	}
+	return false
+}
+
+// Whether `open` counts as working in `worktree` for attribution: a strong link always counts; a weak
+// startup link counts only while the session has no strong link to another work tree of the same repo.
+@(private = "file")
+tw_linked_for_attribute :: proc(state: ^Tw_State, open: ^Tw_Open, repo_key, worktree: string) -> bool {
+	if tw_linked_strong(state, open, worktree) {return true}
+	if !tw_linked(state, open, worktree) {return false}
+	return !tw_linked_elsewhere_strong(state, open, repo_key, worktree)
+}
+
+// Whether `open` is running a shell tool or finished one within TW_TOOL_SETTLE_MS.
+@(private = "file")
+tw_open_active :: proc(open: ^Tw_Open, now: i64) -> bool {
+	if open.active_tools > 0 {return true}
+	return open.last_tool_ended != 0 && now - open.last_tool_ended <= TW_TOOL_SETTLE_MS
+}
+
+// Notes that the turn's session works in the work tree. Links last until recording stops; a strong link
+// (hook edit, tool cwd or transcript) upgrades an existing weak startup link and never downgrades.
+@(private = "file")
+tw_link :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string, strong: bool) -> bool {
 	key := tw_session_key(open.session)
 	if key == "" {key = open.pane_key}
 	state.stamp += 1
 	for &link in state.links {
 		if link.key == key && strings.equal_fold(link.worktree, worktree) {
 			link.stamp = state.stamp
+			link.strong = link.strong || strong
 			return true
 		}
 	}
@@ -2528,7 +2623,7 @@ tw_link :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
 	key_copy, key_ok := tw_dup(key, allocator)
 	worktree_copy, worktree_ok := tw_dup(worktree, allocator)
 	if key_ok && worktree_ok {
-		link := Tw_Link{key_copy, worktree_copy, state.stamp}
+		link := Tw_Link{key_copy, worktree_copy, state.stamp, strong}
 		if _, append_error := append(&state.links, link); append_error == nil {
 			return true
 		}
@@ -2613,7 +2708,7 @@ tw_links_read :: proc(state: ^Tw_State) {
 				if !under && !strings.equal_fold(worktree, inside) {continue}
 				if target == nil || len(worktree) > len(target.repository.worktree) {target = root}
 			}
-			if target != nil && !tw_link(state, open, target.repository.worktree) {
+			if target != nil && !tw_link(state, open, target.repository.worktree, true) {
 				log.error("linking a session to a work tree failed: out of memory")
 			}
 		}
@@ -2697,7 +2792,7 @@ tw_attach_directory :: proc(
 	tw_note(failure, find_error)
 	if root == nil {return}
 	tw_attach_family(state, open, root, now, saved, failure)
-	if !tw_link(state, open, root.repository.worktree) {tw_note(failure, .Out_Of_Memory)}
+	if !tw_link(state, open, root.repository.worktree, false) {tw_note(failure, .Out_Of_Memory)}
 }
 
 // Makes the turn open in the repository of a file a hook named, notes the file as the turn's, and links
@@ -2730,7 +2825,7 @@ tw_attach_path :: proc(
 	if presence != nil && !tw_presence_name(presence, relative, state.allocator) {
 		tw_note(failure, .Out_Of_Memory)
 	}
-	if !tw_link(state, open, root.repository.worktree) {tw_note(failure, .Out_Of_Memory)}
+	if !tw_link(state, open, root.repository.worktree, true) {tw_note(failure, .Out_Of_Memory)}
 }
 
 // Keeps the newest title a turn has been given; an empty one says nothing new.
@@ -2847,6 +2942,38 @@ tw_edit :: proc(state: ^Tw_State, job: Job_Edit) {
 	if tw_open_title(state, open, job.title) {tw_live_post(state, tw_open_keys(state, open))}
 	tw_saved_post(state, saved[:])
 	tw_failed(state, failure, "edit")
+}
+
+@(private = "file")
+tw_tool :: proc(state: ^Tw_State, job: Job_Tool) {
+	defer tw_ack(job.ack)
+	open := tw_open_find(state, job.pane_key)
+	if open == nil {return}
+	saved := make([dynamic]string, context.temp_allocator)
+	failure: turns.Error
+	now := tw_now_ms()
+	// Drain queued watch events before changing active_tools so pre-tool and in-tool writes stay bracketed.
+	for root in state.roots {
+		if tw_presence_find(root, open) != nil {
+			tw_note(&failure, tw_drain(state, root, false))
+		}
+	}
+	if job.started {
+		open.active_tools += 1
+		if job.directory != "" {
+			root, find_error := tw_root_for_directory(state, job.directory, true)
+			tw_note(&failure, find_error)
+			if root != nil {
+				tw_attach_family(state, open, root, now, &saved, &failure)
+				if !tw_link(state, open, root.repository.worktree, true) {tw_note(&failure, .Out_Of_Memory)}
+			}
+		}
+	} else {
+		if open.active_tools > 0 {open.active_tools -= 1}
+		open.last_tool_ended = now
+	}
+	tw_saved_post(state, saved[:])
+	tw_failed(state, failure, "tool")
 }
 
 // A change with when it was taken in, so a segment can end with the latest.

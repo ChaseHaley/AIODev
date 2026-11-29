@@ -19,6 +19,10 @@ import "core:strings"
 
 // agy's file editing tools, as the matcher of its edit hook's PreToolUse group.
 AGY_EDIT_MATCHER :: "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content"
+// Shell command tools whose PreToolUse/PostToolUse hooks mark a turn active in its working tree (WORK-698).
+CLAUDE_SHELL_MATCHER :: "Bash"
+CODEX_SHELL_MATCHER :: "shell|exec_command|Bash"
+AGY_SHELL_MATCHER :: "run_command"
 
 // A prompt can be large and the hook reads all of it; the app keeps only a title's worth.
 PAYLOAD_LIMIT :: 1024 * 1024
@@ -112,6 +116,28 @@ turn_payload :: proc(
 			append(&paths, absolute)
 		}
 		p.paths = paths[:]
+	case .Tool_Start, .Tool_End:
+		// A shell tool that names its own working directory (Codex workdir, agy Cwd) overrides the session cwd.
+		tool_cwd := ""
+		switch harness {
+		case .Codex:
+			if tool_input, has_input := root["tool_input"].(json.Object); has_input {
+				tool_cwd = payload_string(tool_input, "workdir")
+			}
+		case .Agy:
+			if call, has_call := root["toolCall"].(json.Object); has_call {
+				if args, has_args := call["args"].(json.Object); has_args {
+					tool_cwd = payload_string(args, "Cwd")
+				}
+			}
+		case .Claude, .None, .Omp:
+		}
+		if tool_cwd != "" {
+			resolved, made := absolute_path(cwd, tool_cwd, allocator)
+			if !made {return p, false}
+			delete(p.cwd, allocator)
+			p.cwd = resolved
+		}
 	}
 	return p, true
 }

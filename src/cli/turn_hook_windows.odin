@@ -37,7 +37,7 @@ turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 	harness := len(args) == 2 ? agent.harness_named(args[0]) : .None
 	kind, kind_named := turn_hook_kind(len(args) == 2 ? args[1] : "")
 	if harness != .Claude && harness != .Codex && harness != .Agy || !kind_named {
-		fmt.eprintln("aio: turn-hook takes claude, codex or agy, then prompt, stop or edit")
+		fmt.eprintln("aio: turn-hook takes claude, codex or agy, then prompt, stop, edit, tool-start or tool-end")
 		return .Ok
 	}
 	directory, in_pane := os.lookup_env(turns.TURNS_VARIABLE, context.temp_allocator)
@@ -76,7 +76,7 @@ turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 	path, path_error := filepath.join({inbox, name}, context.temp_allocator)
 	if path_error != nil {return .Ok}
 	if !event_write(inbox, path, text) {return .Ok}
-	if kind == .Stop {return .Ok}
+	if kind == .Stop || kind == .Tool_End {return .Ok}
 	started := time.tick_now()
 	for os.exists(path) && time.tick_since(started) < TURN_HOOK_WAIT {time.sleep(TURN_HOOK_POLL)}
 	return .Ok
@@ -91,6 +91,10 @@ turn_hook_kind :: proc(word: string) -> (turns.Hook_Kind, bool) {
 		return .Stop, true
 	case "edit":
 		return .Edit, true
+	case "tool-start":
+		return .Tool_Start, true
+	case "tool-end":
+		return .Tool_End, true
 	}
 	return .Prompt, false
 }

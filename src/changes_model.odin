@@ -40,9 +40,9 @@ Changes_Hooks :: enum u8 {
 	Missing,
 }
 
-// The three events the turn hooks install, as they follow `turn-hook <harness>` in the command.
+// The five events the turn hooks install, as they follow `turn-hook <harness>` in the command.
 @(private = "file")
-HOOK_EVENTS :: [?]string{"prompt", "stop", "edit"}
+HOOK_EVENTS :: [?]string{"prompt", "stop", "edit", "tool-start", "tool-end"}
 
 // Whether a harness settings directory that exists lacks any of the turn hooks. A directory that does
 // not exist is a harness the user does not run, so it offers nothing.

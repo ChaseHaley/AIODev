@@ -12,6 +12,8 @@ Hook_Kind :: enum u8 {
 	Prompt,
 	Stop,
 	Edit,
+	Tool_Start,
+	Tool_End,
 }
 
 Hook_Event :: struct {
@@ -44,9 +46,11 @@ HOOK_KEY_LENGTH :: 32
 
 @(private, rodata)
 HOOK_KIND_NAMES := [Hook_Kind]string {
-	.Prompt = "prompt",
-	.Stop   = "stop",
-	.Edit   = "edit",
+	.Prompt     = "prompt",
+	.Stop       = "stop",
+	.Edit       = "edit",
+	.Tool_Start = "tool-start",
+	.Tool_End   = "tool-end",
 }
 
 // The wire shape; the kind is a word so the files stay readable.

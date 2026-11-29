@@ -724,6 +724,14 @@ turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.
 		`"Stop":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude stop"}]}],` +
 		`"PreToolUse":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude edit"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(settings, body), nil)
+	testing.expect(t, app.changes_hooks_missing(claude, missing, missing), "missing shell tool hooks still offers install")
+	body =
+		`{"hooks":{"UserPromptSubmit":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude prompt"}]}],` +
+		`"Stop":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude stop"}]}],` +
+		`"PreToolUse":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude edit"}]},` +
+		`{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude tool-start"}]}],` +
+		`"PostToolUse":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude tool-end"}]}]}}`
+	testing.expect_value(t, os.write_entire_file(settings, body), nil)
 	testing.expect(t, !app.changes_hooks_missing(claude, missing, missing))
 
 	if !testing.expect_value(t, os.make_directory(codex), nil) {return}
@@ -733,7 +741,9 @@ turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.
 	testing.expect(t, app.changes_hooks_missing(claude, codex, missing), "each harness needs its own commands")
 	codex_body := `{"hooks":{"a":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex prompt"}]}],` +
 		`"b":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex stop"}]}],` +
-		`"c":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex edit"}]}]}}`
+		`"c":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex edit"}]},` +
+		`{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex tool-start"}]}],` +
+		`"d":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex tool-end"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(hooks, codex_body), nil)
 	testing.expect(t, !app.changes_hooks_missing(claude, codex, missing))
 
@@ -743,7 +753,9 @@ turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.
 	agy_hooks := strings.concatenate({agy, "/hooks.json"}, context.temp_allocator)
 	agy_body := `{"aiodev":{"PreInvocation":[{"command":"\"C:/aio.exe\" turn-hook agy prompt"}],` +
 		`"Stop":[{"command":"\"C:/aio.exe\" turn-hook agy stop"}],` +
-		`"PreToolUse":[{"matcher":"edit_file","hooks":[{"command":"\"C:/aio.exe\" turn-hook agy edit"}]}]}}`
+		`"PreToolUse":[{"matcher":"edit_file","hooks":[{"command":"\"C:/aio.exe\" turn-hook agy edit"}]},` +
+		`{"matcher":"run_command","hooks":[{"command":"\"C:/aio.exe\" turn-hook agy tool-start"}]}],` +
+		`"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"\"C:/aio.exe\" turn-hook agy tool-end"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(agy_hooks, agy_body), nil)
 	testing.expect(t, !app.changes_hooks_missing(claude, codex, agy))
 }

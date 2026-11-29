@@ -1599,3 +1599,122 @@ turn_worker_lists_only_turns_that_changed_a_file :: proc(t: ^testing.T) {
 	if testing.expect_value(t, len(old.agents), 1) {testing.expect_value(t, old.agents[0].session.pane_key, KEY_A)}
 	testing.expect_value(t, len(old.diff.files), 1)
 }
+
+@(test)
+turn_worker_demotes_startup_link_once_agent_works_in_another_worktree :: proc(t: ^testing.T) {
+	f: Worker_Fixture
+	defer worker_stop(&f)
+	if !worker_start(t, &f) {return}
+	wt_a, a_ok := worker_worktree(t, &f, "wt-a")
+	if !a_ok {return}
+
+	// Both agents start in main (weak startup links). Agent A proves it works in wt-a via an edit hook,
+	// so its weak link to main no longer contests Agent B's unhooked edit in main.
+	base := worker_now()
+	if !worker_begin_in(t, &f, KEY_A, f.repo, base) {return}
+	if !worker_begin_in(t, &f, KEY_B, f.repo, base) {return}
+	wt_file := fmt.tprintf("%s/a.txt", wt_a)
+	if !worker_post(t, &f, app.Job_Edit{pane_key = KEY_A, paths = {wt_file}}) || !worker_idle(t, &f) {return}
+	if !worker_write_at(t, wt_file, "one\ntwo\nthree\nfrom a\n") {return}
+	if !worker_write(t, &f, "b.txt", "alpha\nbeta\nfrom b\n") {return}
+	worker_settle(&f)
+	end_a, end_a_ok := worker_end(t, &f, KEY_A, base, max(base + 1000, worker_now()), "Agent A")
+	if !end_a_ok {return}
+	defer worker_release(end_a)
+	end_b, end_b_ok := worker_end(t, &f, KEY_B, base, max(base + 1000, worker_now()), "Agent B")
+	if !end_b_ok {return}
+	defer worker_release(end_b)
+
+	qa, qa_ok := worker_query(t, &f, f.repo, KEY_A, true, nil)
+	if !qa_ok {return}
+	defer worker_release(qa)
+	if testing.expect_value(t, len(qa.diff.files), 1) {
+		testing.expect_value(t, qa.diff.files[0].new_path, "a.txt")
+		testing.expect(t, !qa.ambiguous[0], "Agent A's worktree edit is not ambiguous")
+	}
+
+	qb, qb_ok := worker_query(t, &f, f.repo, KEY_B, true, nil)
+	if !qb_ok {return}
+	defer worker_release(qb)
+	if testing.expect_value(t, len(qb.diff.files), 1) {
+		testing.expect_value(t, qb.diff.files[0].new_path, "b.txt")
+		testing.expect(t, !qb.ambiguous[0], "Agent B's main edit is not contested by Agent A's startup link")
+	}
+}
+
+@(test)
+turn_worker_narrows_attribution_to_active_shell_tool :: proc(t: ^testing.T) {
+	f: Worker_Fixture
+	defer worker_stop(&f)
+	if !worker_start(t, &f) {return}
+
+	// Both agents work in main. Only Agent A has an active shell tool when a.txt changes.
+	base := worker_now()
+	if !worker_begin_in(t, &f, KEY_A, f.repo, base) {return}
+	if !worker_begin_in(t, &f, KEY_B, f.repo, base) {return}
+	if !worker_post(t, &f, app.Job_Tool{pane_key = KEY_A, directory = f.repo, started = true}) || !worker_idle(t, &f) {
+		return
+	}
+	if !worker_write(t, &f, "a.txt", "one\ntwo\nthree\nshell a\n") {return}
+	worker_settle(&f)
+	if !worker_post(t, &f, app.Job_Tool{pane_key = KEY_A, directory = f.repo, started = false}) || !worker_idle(t, &f) {
+		return
+	}
+	end_a, end_a_ok := worker_end(t, &f, KEY_A, base, max(base + 1000, worker_now()), "Shell A")
+	if !end_a_ok {return}
+	defer worker_release(end_a)
+	idle_b := app.Job_End {
+		pane_key = KEY_B,
+		session  = worker_session(KEY_B),
+		started  = base,
+		ended    = max(base + 1000, worker_now()),
+	}
+	if !worker_post(t, &f, idle_b) || !worker_idle(t, &f) {return}
+
+	qa, qa_ok := worker_query(t, &f, f.repo, KEY_A, true, nil)
+	if !qa_ok {return}
+	defer worker_release(qa)
+	if testing.expect_value(t, len(qa.diff.files), 1) {
+		testing.expect_value(t, qa.diff.files[0].new_path, "a.txt")
+		testing.expect(t, !qa.ambiguous[0], "only Agent A had an active shell tool")
+	}
+	qb, qb_ok := worker_query(t, &f, f.repo, KEY_B, true, nil)
+	if !qb_ok {return}
+	defer worker_release(qb)
+	testing.expect_value(t, len(qb.rows), 0)
+
+	// When both agents have an active shell tool concurrently, the write stays ambiguous.
+	later := worker_now() + 2000
+	if !worker_begin_in(t, &f, KEY_A, f.repo, later) {return}
+	if !worker_begin_in(t, &f, KEY_B, f.repo, later) {return}
+	if !worker_post(t, &f, app.Job_Tool{pane_key = KEY_A, directory = f.repo, started = true}) || !worker_idle(t, &f) {
+		return
+	}
+	if !worker_post(t, &f, app.Job_Tool{pane_key = KEY_B, directory = f.repo, started = true}) || !worker_idle(t, &f) {
+		return
+	}
+	if !worker_write(t, &f, "b.txt", "alpha\nbeta\nboth active\n") {return}
+	worker_settle(&f)
+	if !worker_post(t, &f, app.Job_Tool{pane_key = KEY_A, directory = f.repo, started = false}) || !worker_idle(t, &f) {
+		return
+	}
+	if !worker_post(t, &f, app.Job_Tool{pane_key = KEY_B, directory = f.repo, started = false}) || !worker_idle(t, &f) {
+		return
+	}
+	end_a2, end_a2_ok := worker_end(t, &f, KEY_A, later, max(later + 1000, worker_now()), "Both A")
+	if !end_a2_ok {return}
+	defer worker_release(end_a2)
+	end_b2, end_b2_ok := worker_end(t, &f, KEY_B, later, max(later + 1000, worker_now()), "Both B")
+	if !end_b2_ok {return}
+	defer worker_release(end_b2)
+
+	for key in ([?]string{KEY_A, KEY_B}) {
+		q, q_ok := worker_query(t, &f, f.repo, key, true, nil)
+		if !q_ok {return}
+		defer worker_release(q)
+		if testing.expect_value(t, len(q.diff.files), 1) {
+			testing.expect_value(t, q.diff.files[0].new_path, "b.txt")
+			testing.expect(t, q.ambiguous[0], "both agents had active shell tools")
+		}
+	}
+}

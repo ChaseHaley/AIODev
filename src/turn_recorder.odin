@@ -650,6 +650,16 @@ turn_inbox_handle :: proc(app: ^App, path: string, size: i64) {
 		} else {
 			turn_inbox_remove(path)
 		}
+	case .Tool_Start:
+		job := Job_Tool{pane_key = pane.key, directory = event.cwd, started = true, ack = path}
+		if turn_post(app, job) {
+			turn_inbox_claim(rec, path)
+		} else {
+			turn_inbox_remove(path)
+		}
+	case .Tool_End:
+		turn_inbox_remove(path)
+		_ = turn_post(app, Job_Tool{pane_key = pane.key, directory = event.cwd, started = false})
 	case .Stop:
 		turn_inbox_remove(path)
 		_ = turn_signal(app, pane, entry, .Stop, "", "", "")

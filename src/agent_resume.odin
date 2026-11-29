@@ -429,6 +429,8 @@ agent_turn_hooks_install :: proc(app: ^App) {
 			{"UserPromptSubmit", "", fmt.tprintf("%s prompt", claude_command)},
 			{"Stop", "", fmt.tprintf("%s stop", claude_command)},
 			{"PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", fmt.tprintf("%s edit", claude_command)},
+			{"PreToolUse", agent.CLAUDE_SHELL_MATCHER, fmt.tprintf("%s tool-start", claude_command)},
+			{"PostToolUse", agent.CLAUDE_SHELL_MATCHER, fmt.tprintf("%s tool-end", claude_command)},
 		},
 	)
 	codex := hook_install_file(
@@ -439,6 +441,8 @@ agent_turn_hooks_install :: proc(app: ^App) {
 			{"UserPromptSubmit", "", fmt.tprintf("%s prompt", codex_command)},
 			{"Stop", "", fmt.tprintf("%s stop", codex_command)},
 			{"PreToolUse", "apply_patch", fmt.tprintf("%s edit", codex_command)},
+			{"PreToolUse", agent.CODEX_SHELL_MATCHER, fmt.tprintf("%s tool-start", codex_command)},
+			{"PostToolUse", agent.CODEX_SHELL_MATCHER, fmt.tprintf("%s tool-end", codex_command)},
 		},
 	)
 	agy := hook_install_file(
@@ -449,6 +453,8 @@ agent_turn_hooks_install :: proc(app: ^App) {
 			{"PreInvocation", "", fmt.tprintf("%s prompt", agy_command)},
 			{"Stop", "", fmt.tprintf("%s stop", agy_command)},
 			{"PreToolUse", agent.AGY_EDIT_MATCHER, fmt.tprintf("%s edit", agy_command)},
+			{"PreToolUse", agent.AGY_SHELL_MATCHER, fmt.tprintf("%s tool-start", agy_command)},
+			{"PostToolUse", agent.AGY_SHELL_MATCHER, fmt.tprintf("%s tool-end", agy_command)},
 		},
 	)
 	hook_install_notify(app, claude, codex, agy)
