@@ -43,7 +43,67 @@ control_view :: proc(app: ^App) -> Outcome {
 		windows = windows[:],
 		workspaces = workspaces[:],
 		panes = pane_reports(app, nil),
+		contents = view_content_reports(app),
 	})}
+}
+
+// Every pane that is not a terminal, in workspace and tab order, and what it shows.
+@(private = "file")
+view_content_reports :: proc(app: ^App) -> []cli_protocol.View_Content_Report {
+	reports := make([dynamic]cli_protocol.View_Content_Report, context.temp_allocator)
+	for workspace in app.workspaces {
+		if workspace.provisional {continue}
+		w := window_for_workspace(app, workspace)
+		placer := pane_placer_make(app, w)
+		walk := workspace_other_panes(app, workspace)
+		for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
+			content := pane.content
+			report := cli_protocol.View_Content_Report {
+				kind           = CONTENT_POLICY[content.kind].word,
+				id             = content.id,
+				workspace      = workspace.id,
+				workspace_name = workspace.name,
+				tab            = pane.tab + 1,
+				title          = content_title(app, content),
+				focused        = pane_report_focused(app, w, workspace, pane),
+				hidden         = layout.pane_hidden(&workspace.tabs[pane.tab].tree, pane.node),
+				rect           = pane_placer_rect(&placer, workspace, pane),
+			}
+			switch content.kind {
+			case .Terminal, .Settings:
+			case .Markdown:
+				if markdown := markdown_find(app, content.id); markdown != nil {
+					report.file, report.directory = markdown.path, markdown.directory
+					report.editing = markdown_editing(markdown)
+				}
+			case .Changes:
+				if changes := changes_find(app, content.id); changes != nil {
+					report.directory = changes.directory
+					report.scope = changes_scope_name(changes.scope)
+					report.source = changes.model.view.source_label
+					report.worktree = changes.worktree_pick
+				}
+			case .Web:
+				if web := web_find(app, content.id); web != nil {
+					report.url, report.loading = web.url, web.loading
+				}
+			case .Neovim:
+				if neovim := neovim_find(app, content.id); neovim != nil {
+					report.file, report.directory = neovim_file(neovim), neovim_directory(neovim)
+					report.shell, report.unsaved = neovim.shell, neovim.client.unsaved
+					report.exited, report.markdown = neovim.exited, neovim.markdown_pane
+				}
+			}
+			append(&reports, report)
+		}
+	}
+	return reports[:]
+}
+
+// How app.view names content.
+@(private = "file", require_results)
+view_content_ref :: proc(content: layout.Content) -> cli_protocol.View_Content_Ref {
+	return {CONTENT_POLICY[content.kind].word, content.id}
 }
 
 @(private = "file")
@@ -61,8 +121,9 @@ view_tab_report :: proc(tab: ^Tab, index: int, selected: bool, w: ^Window) -> cl
 		view = "split",
 		root = view_node_report(tree, tree.root, false, nodes, &used),
 	}
-	if content, found := layout.focused_content(tree); found && content.kind == .Terminal {
-		report.focused_pane = content.id
+	if content, found := layout.focused_content(tree); found {
+		report.focused_content = view_content_ref(content)
+		if content.kind == .Terminal {report.focused_pane = content.id}
 	}
 	switch tree.fill {
 	case .None:
@@ -116,10 +177,9 @@ view_tab_report :: proc(tab: ^Tab, index: int, selected: bool, w: ^Window) -> cl
 	return report
 }
 
-// A floating root is reported separately, while its old slot contributes nothing to the tiled tree.
-// Nonterminal panes have a different id domain, so only terminal leaves enter this report. A place with tabs
-// is one leaf listing the panes of all its tabs in tab order, and as pane the one its shown tab focuses.
-// Returns the node's 1-based position in nodes, or 0 when nothing under it is reported.
+// A floating root is reported separately, while its old slot contributes nothing to the tiled tree. A place
+// with tabs is one leaf listing the panes of all its tabs in tab order, and as content the one its shown tab
+// focuses. Returns the node's 1-based position in nodes, or 0 when nothing under it is reported.
 @(private = "file")
 view_node_report :: proc(
 	tree: ^layout.Layout,
@@ -134,8 +194,9 @@ view_node_report :: proc(
 	case layout.Vacant:
 		return 0
 	case layout.Pane:
-		if (node.floating && !include_float) || node.content.kind != .Terminal {return 0}
-		report.pane = node.content.id
+		if node.floating && !include_float {return 0}
+		report.content = view_content_ref(node.content)
+		if node.content.kind == .Terminal {report.pane = node.content.id}
 	case layout.Split:
 		if node.floating && !include_float {return 0}
 		if node.stacked {
@@ -154,8 +215,8 @@ view_node_report :: proc(
 	return used^
 }
 
-// Fills a place's leaf: the terminal panes of its tabs in tab order, and the one its shown tab focuses;
-// false when it has none.
+// Fills a place's leaf: the panes of its tabs in tab order, and the one its shown tab focuses; false when it
+// has none.
 @(private = "file")
 view_stack_report :: proc(
 	tree: ^layout.Layout,
@@ -164,13 +225,17 @@ view_stack_report :: proc(
 ) -> bool {
 	panes := make([dynamic]layout.Content, context.temp_allocator)
 	layout.contents(tree, root, &panes)
+	if len(panes) == 0 {return false}
 	focused, _ := layout.pane_content(tree, layout.tab_pane(tree, layout.stack_shown_tab(tree, root)))
 	tabs := make([dynamic]u32, 0, len(panes), context.temp_allocator)
-	for content in panes {
+	contents := make([]cli_protocol.View_Content_Ref, len(panes), context.temp_allocator)
+	for content, i in panes {
+		contents[i] = view_content_ref(content)
+		if content == focused {report.content = contents[i]}
 		if content.kind != .Terminal {continue}
 		append(&tabs, content.id)
 		if content == focused {report.pane = content.id}
 	}
-	report.tabs = tabs[:]
-	return len(tabs) > 0
+	report.tabs, report.tab_contents = tabs[:], contents
+	return true
 }

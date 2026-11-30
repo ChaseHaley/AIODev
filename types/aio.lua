@@ -290,7 +290,8 @@ function aio.view() end
 ---@field revision integer The layout revision; layout.changed reports the same number.
 ---@field windows aio.ViewWindowReport[]
 ---@field workspaces aio.ViewWorkspace[]
----@field panes aio.PaneReport[]
+---@field panes aio.PaneReport[] The terminal panes.
+---@field contents aio.ViewContentReport[] Every other pane, and what it shows.
 
 ---@class aio.ViewWorkspace
 ---@field id integer
@@ -305,16 +306,20 @@ function aio.view() end
 ---@field title string
 ---@field group integer
 ---@field selected boolean
----@field focused_pane integer
+---@field focused_pane integer The terminal pane the tab focuses; 0 when it focuses another kind.
+---@field focused_content? aio.ViewContentRef The pane the tab focuses, of any kind.
 ---@field view "split"|"zoom"|"zoom_pane"|"fill"|"fullscreen"
----@field root? aio.ViewNode The tiled tree; nil when every pane floats or the tab shows none.
+---@field root? aio.ViewNode The tiled tree; nil when every pane floats.
 ---@field floats aio.ViewFloat[]
 
----A leaf holds pane; a split holds split, ratio, first and second. Panes sharing one place as tabs are one
----leaf whose tabs lists them in tab order and whose pane is the one shown (nil when it is not a terminal).
+---A leaf holds content; a split holds split, ratio, first and second. Panes sharing one place as tabs are one
+---leaf whose tab_contents lists them in tab order and whose content is the one shown. pane and tabs name only
+---terminal panes: the leaf's or shown tab's terminal (nil for another kind), and the place's terminals.
 ---@class aio.ViewNode
 ---@field pane? integer
 ---@field tabs? integer[]
+---@field content? aio.ViewContentRef
+---@field tab_contents? aio.ViewContentRef[]
 ---@field split? "right"|"down"
 ---@field ratio? number The first child's share.
 ---@field first? aio.ViewNode
@@ -813,6 +818,7 @@ aio.pane_id = 0
 ---@field windows aio.ViewWindowReport[]
 ---@field workspaces aio.ViewWorkspaceReport[]
 ---@field panes aio.PaneReport[]
+---@field contents aio.ViewContentReport[]
 
 ---@class aio.Rect
 ---@field x integer
@@ -847,6 +853,29 @@ aio.pane_id = 0
 ---@field selected boolean
 ---@field tabs aio.ViewTabReport[]
 
+---@class aio.ViewContentReport
+---@field kind string
+---@field id integer
+---@field workspace integer
+---@field workspace_name? string
+---@field tab integer
+---@field title? string
+---@field focused boolean
+---@field hidden boolean
+---@field rect? aio.Rect
+---@field file? string
+---@field directory? string
+---@field editing boolean
+---@field url? string
+---@field loading boolean
+---@field shell integer
+---@field unsaved integer
+---@field exited boolean
+---@field markdown boolean
+---@field scope? string
+---@field source? string
+---@field worktree? string
+
 ---@class aio.ViewTabReport
 ---@field id integer
 ---@field index integer
@@ -855,14 +884,21 @@ aio.pane_id = 0
 ---@field group integer
 ---@field selected boolean
 ---@field focused_pane integer
+---@field focused_content? aio.ViewContentRef
 ---@field view string
 ---@field nodes aio.ViewNodeReport[]
 ---@field root integer
 ---@field floats aio.ViewFloatReport[]
 
+---@class aio.ViewContentRef
+---@field kind string
+---@field id integer
+
 ---@class aio.ViewNodeReport
 ---@field pane integer
 ---@field tabs? integer[]
+---@field content? aio.ViewContentRef
+---@field tab_contents? aio.ViewContentRef[]
 ---@field split? string
 ---@field ratio number
 ---@field first integer

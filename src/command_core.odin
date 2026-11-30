@@ -244,28 +244,21 @@ pane_target_session :: proc(app: ^App, id: u32) -> (Pane_Target, bool) {
 }
 
 // Every terminal pane in workspace and tab order, or only `only`'s, from one read of the panes'
-// processes the first time a running pane needs it. A pane's rect comes from laying out its tab as
-// the split view would in its workspace's window.
+// processes the first time a running pane needs it.
 @(private)
 pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Report {
 	reports := make([dynamic]cli_protocol.Pane_Report, context.temp_allocator)
 	processes: []procinfo.Process_Info
 	snapped := false
-	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
 	for workspace in app.workspaces {
 		if workspace.provisional || only != nil && only.workspace != workspace {continue}
 		w := window_for_workspace(app, workspace)
-		placing := w != nil && !window_minimized(w)
-		g: layout.Geometry
-		if placing {g = window_geometry(app, w, .None)}
-		placed := -1
+		placer := pane_placer_make(app, w)
 		walk := workspace_session_panes(app, workspace)
 		for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
 			entry := pane.session
 			if entry == nil || only != nil && only.pane.content != pane.content {continue}
 			status := term.status(entry.session)
-			linked := pane_link_window_of(app, pane.content)
-			linked_focus := linked != nil && linked.focused && pane_link_content(linked) == pane.content
 			grid := term.geometry(entry.session)
 			report := cli_protocol.Pane_Report {
 				id             = entry.id,
@@ -274,14 +267,14 @@ pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Repor
 				workspace      = workspace.id,
 				workspace_name = workspace.name,
 				tab            = pane.tab + 1,
-				focused        = linked != nil ? linked_focus : w != nil && w.focused &&
-					workspace.selected == pane.tab && window_tree(w).focus == pane.node,
+				focused        = pane_report_focused(app, w, workspace, pane),
 				hidden         = layout.pane_hidden(&workspace.tabs[pane.tab].tree, pane.node),
 				status         = cli_protocol.PANE_STATUS_WORDS[PANE_STATUS[status.kind]],
 				exit_code      = status.exit_code,
 				directory      = entry.header.launch_directory,
 				tab_name       = tab_display_title(workspace.tabs[pane.tab], pane.tab + 1),
 				grid           = cli_protocol.Grid{grid.columns, grid.rows},
+				rect           = pane_placer_rect(&placer, workspace, pane),
 			}
 			if status.kind == .Running {
 				if !snapped {
@@ -292,13 +285,6 @@ pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Repor
 					report.process, report.pid = processes[index].executable, processes[index].id
 				}
 			}
-			if placing {
-				if placed != pane.tab {
-					layout.place_shown(&workspace.tabs[pane.tab].tree, g, .None, &rects)
-					placed = pane.tab
-				}
-				report.rect = pane_report_rect(rects[:], pane.node, g.tiled, w.scale)
-			}
 			raw := term.working_directory(entry.session, context.temp_allocator)
 			if label, err := localpath.directory_label(raw, context.temp_allocator); err == nil && label != "" {
 				report.directory = label
@@ -307,6 +293,49 @@ pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Repor
 		}
 	}
 	return reports[:]
+}
+
+// Whether a window shows `pane` focused and has keyboard focus: the pane's linked window when it has one,
+// else `w`, the window showing its workspace.
+@(private, require_results)
+pane_report_focused :: proc(app: ^App, w: ^Window, workspace: ^Workspace, pane: Workspace_Pane) -> bool {
+	if linked := pane_link_window_of(app, pane.content); linked != nil {
+		return linked.focused && pane_link_content(linked) == pane.content
+	}
+	return w != nil && w.focused && workspace.selected == pane.tab && window_tree(w).focus == pane.node
+}
+
+// Lays out one workspace's tabs as the split view would in its window, each once, for the rects pane
+// reports give; places nothing while no window shows the workspace or that window is minimized.
+@(private)
+Pane_Placer :: struct {
+	w:      ^Window,
+	g:      layout.Geometry,
+	rects:  [dynamic]layout.Pane_Rect,
+	placed: int,
+}
+
+@(private, require_results)
+pane_placer_make :: proc(app: ^App, w: ^Window) -> Pane_Placer {
+	if w == nil || window_minimized(w) {return {placed = -1}}
+	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
+	return {w = w, g = window_geometry(app, w, .None), rects = rects, placed = -1}
+}
+
+// Where the split view puts `pane`; nil when nothing is placed or the pane is not, as a pane in a linked
+// window or hidden behind another tab.
+@(private, require_results)
+pane_placer_rect :: proc(
+	placer: ^Pane_Placer,
+	workspace: ^Workspace,
+	pane: Workspace_Pane,
+) -> Maybe(cli_protocol.Rect) {
+	if placer.w == nil {return nil}
+	if placer.placed != pane.tab {
+		layout.place_shown(&workspace.tabs[pane.tab].tree, placer.g, .None, &placer.rects)
+		placer.placed = pane.tab
+	}
+	return pane_report_rect(placer.rects[:], pane.node, placer.g.tiled, placer.w.scale)
 }
 
 // The snapshot index of the process a pane report names: the program the pane's icon names, chosen

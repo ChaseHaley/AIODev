@@ -226,12 +226,14 @@ Workspace_Report :: struct {
 	focused: bool,
 }
 
-// A temporary snapshot of the application's windows, tab trees and terminal pane reports.
+// A temporary snapshot of the application's windows, tab trees, terminal pane reports and the reports of
+// every other pane.
 View_Report :: struct {
 	revision:   u64,
 	windows:    []View_Window_Report,
 	workspaces: []View_Workspace_Report,
 	panes:      []Pane_Report,
+	contents:   []View_Content_Report,
 }
 
 View_Window_Report :: struct {
@@ -252,34 +254,87 @@ View_Workspace_Report :: struct {
 // JSON cannot hold pointers, so the tab's tiled tree and its float trees share `nodes`, and every
 // reference to a node is its 1-based position there (Lua's indexing); 0 means none.
 View_Tab_Report :: struct {
-	id:           u32,
-	index:        int,
-	name:         string,
-	title:        string,
-	group:        u32,
-	selected:     bool,
-	focused_pane: u32,
+	id:              u32,
+	index:           int,
+	name:            string,
+	title:           string,
+	group:           u32,
+	selected:        bool,
+	// The terminal pane the tab focuses; 0 when it focuses a pane of another kind.
+	focused_pane:    u32,
+	// The pane the tab focuses, of any kind.
+	focused_content: Maybe(View_Content_Ref) `json:"focused_content,omitempty"`,
 	// split, zoom (the focused pane's place, the pane itself outside a place with tabs), zoom_pane,
 	// fill or fullscreen.
-	view:         string,
-	nodes:        []View_Node_Report,
-	// The tiled tree; 0 when every terminal pane floats or the tab shows none.
-	root:         int,
-	floats:       []View_Float_Report,
+	view:            string,
+	nodes:           []View_Node_Report,
+	// The tiled tree; 0 when every pane floats.
+	root:            int,
+	floats:          []View_Float_Report,
 }
 
-// A leaf sets pane, a split sets split; omitted branches collapse into their surviving child. Panes sharing
-// one place as tabs make one leaf: tabs lists them in tab order and pane is the one shown, 0 when the place
-// shows a pane of another kind.
+// A leaf sets content, a split sets split. Panes sharing one place as tabs make one leaf: tab_contents lists
+// them in tab order and content is the one shown. pane and tabs name only terminal panes: pane is the
+// leaf's or the shown tab's terminal, 0 for another kind, and tabs the place's terminals in tab order.
 View_Node_Report :: struct {
-	pane:   u32 `json:"pane,omitempty"`,
-	tabs:   []u32 `json:"tabs,omitempty"`,
+	pane:         u32 `json:"pane,omitempty"`,
+	tabs:         []u32 `json:"tabs,omitempty"`,
+	content:      Maybe(View_Content_Ref) `json:"content,omitempty"`,
+	tab_contents: []View_Content_Ref `json:"tab_contents,omitempty"`,
 	// right or down; ratio is the first child's share.
-	split:  string `json:"split,omitempty"`,
-	ratio:  f32 `json:"ratio,omitempty"`,
+	split:        string `json:"split,omitempty"`,
+	ratio:        f32 `json:"ratio,omitempty"`,
 	// Positions in the tab's nodes, set for a split.
-	first:  int `json:"first,omitempty"`,
-	second: int `json:"second,omitempty"`,
+	first:        int `json:"first,omitempty"`,
+	second:       int `json:"second,omitempty"`,
+}
+
+// Names a pane by what it shows. Each kind counts its ids on its own, so kind and id together name it: a
+// terminal's id is its pane id, and a workspace's Settings is always 0.
+View_Content_Ref :: struct {
+	// terminal, settings, markdown, changes, web or neovim.
+	kind: string,
+	id:   u32,
+}
+
+// One pane that is not a terminal, and what it shows. Strings are temporary. A JSON reply leaves out empty
+// strings and absent values; a flag or count the kind does not have is false or 0.
+View_Content_Report :: struct {
+	// settings, markdown, changes, web or neovim.
+	kind:           string,
+	id:             u32,
+	workspace:      u32,
+	workspace_name: string `json:"workspace_name,omitempty"`,
+	// The tab's position in its workspace, from 1, as Pane_Report.tab counts.
+	tab:            int,
+	// What the pane's header calls it.
+	title:          string `json:"title,omitempty"`,
+	// As Pane_Report's.
+	focused:        bool,
+	hidden:         bool,
+	rect:           Maybe(Rect) `json:"rect,omitempty"`,
+	// The Markdown file the pane reads or edits, or the file Neovim edits ("" for an unnamed buffer).
+	file:           string `json:"file,omitempty"`,
+	// The Markdown file's folder, Neovim's working directory, or the folder Agent changes reads.
+	directory:      string `json:"directory,omitempty"`,
+	// Markdown: the pane is in edit mode.
+	editing:        bool `json:"editing,omitempty"`,
+	// Web: the page's address, and whether it is still loading.
+	url:            string `json:"url,omitempty"`,
+	loading:        bool `json:"loading,omitempty"`,
+	// Neovim: the terminal pane it opened over, which shows again when Neovim quits; 0 for none.
+	shell:          u32 `json:"shell,omitempty"`,
+	// Neovim: the changed buffers :qa would refuse to drop.
+	unsaved:        int `json:"unsaved,omitempty"`,
+	// Neovim: it has exited, and the pane says why.
+	exited:         bool `json:"exited,omitempty"`,
+	// Neovim: it was opened to show a Markdown file, and :q closes the pane.
+	markdown:       bool `json:"markdown,omitempty"`,
+	// Agent changes: the scope as a layout file names it (Agent, Repository, Uncommitted, Staged or
+	// Unstaged), what the pane's header row calls its source, and the worktree picked for a git scope.
+	scope:          string `json:"scope,omitempty"`,
+	source:         string `json:"source,omitempty"`,
+	worktree:       string `json:"worktree,omitempty"`,
 }
 
 View_Float_Report :: struct {

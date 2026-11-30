@@ -155,11 +155,14 @@ script_handlers_keep_the_state_busy_until_stop :: proc(t: ^testing.T) {
 	testing.expect_value(t, code, 0)
 }
 
-// One tab with a right split of panes 7 and 8, and pane 9 floating, in app.view's flat form.
+// One tab with a right split of pane 7 and a place of pane 8 and web page 2, and pane 9 floating, in
+// app.view's flat form.
 VIEW_REPLY ::
 	`{"ok":true,"status":0,"view":{"revision":1,"windows":[],"panes":[],"workspaces":[{"id":1,` +
 	`"name":"Main","selected":true,"tabs":[{"id":1,"index":0,"name":"T","nodes":[` +
-	`{"split":"right","ratio":0.25,"first":2,"second":3},{"pane":7},{"pane":8},{"pane":9}],"root":1,` +
+	`{"split":"right","ratio":0.25,"first":2,"second":3},{"pane":7,"content":{"kind":"terminal","id":7}},` +
+	`{"tabs":[8],"content":{"kind":"web","id":2},"tab_contents":[{"kind":"terminal","id":8},` +
+	`{"kind":"web","id":2}]},{"pane":9}],"root":1,` +
 	`"floats":[{"bounds":[0,0,0.5,0.5],"stack":1,"minimized":false,"root":4}]},` +
 	`{"id":2,"index":1,"name":"Empty","nodes":[],"root":0,"floats":[]}]}]}}`
 
@@ -177,7 +180,11 @@ view_nests_the_flat_node_list :: proc(t: ^testing.T) {
 		local root = tab.root
 		assert(root.split == 'right' and root.ratio == 0.25 and root.pane == nil)
 		assert(root.first.pane == 7 and root.first.split == nil and root.first.first == nil)
-		assert(root.second.pane == 8)
+		assert(root.first.content.kind == 'terminal' and root.first.content.id == 7)
+		local place = root.second
+		assert(place.pane == nil and #place.tabs == 1 and place.tabs[1] == 8)
+		assert(place.content.kind == 'web' and place.content.id == 2)
+		assert(#place.tab_contents == 2 and place.tab_contents[1].id == 8 and place.tab_contents[2].kind == 'web')
 		assert(#tab.floats == 1 and tab.floats[1].root.pane == 9 and tab.floats[1].stack == 1)
 		local empty = view.workspaces[1].tabs[2]
 		assert(empty.root == nil and empty.nodes == nil and #empty.floats == 0)
