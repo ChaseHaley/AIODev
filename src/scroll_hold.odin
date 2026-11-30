@@ -13,7 +13,7 @@ import "cosmos:host"
 // The shared scrollbar a held track press pages.
 Scroll_Hold_Bar :: enum u8 {
 	None,
-	// The overlay bar of a terminal or Markdown pane, named by the hold's content.
+	// The overlay bar of a terminal, Markdown or Neovim pane, named by the hold's content and window.
 	Pane,
 	// The tab rail's bar.
 	Rail,
@@ -38,9 +38,11 @@ Scroll_Hold_Bar :: enum u8 {
 Scroll_Hold :: struct {
 	using hold: ui.Scroll_Hold(Scroll_Hold_Bar),
 	content:    layout.Content,
+	// The Neovim window whose bar a Neovim pane's hold pages; 0 otherwise.
+	window:     i64,
 }
 
-// Holds the track press at (x, y) that has just paged once on `bar`.
+// Holds the track press at (x, y) that has just paged once on `bar`; `window` names a Neovim pane's window.
 scroll_hold_begin :: proc(
 	app: ^App,
 	w: ^Window,
@@ -48,9 +50,10 @@ scroll_hold_begin :: proc(
 	content: layout.Content,
 	x, y: f32,
 	side: ui.Scroll_Side,
+	window := i64(0),
 ) {
 	ui.scroll_hold_begin(&w.scroll_hold.hold, bar, {x, y}, side, host.clock_now(&app.clock))
-	w.scroll_hold.content = content
+	w.scroll_hold.content, w.scroll_hold.window = content, window
 }
 
 // The pointer moved: the next page aims at it.
@@ -85,7 +88,7 @@ scroll_hold_page :: proc(app: ^App, w: ^Window, hold: Scroll_Hold) -> (result: u
 	switch hold.bar {
 	case .None:
 	case .Pane:
-		return pane_scrollbar_page(app, w, hold.content, x, y, hold.side)
+		return pane_scrollbar_page(app, w, hold.content, x, y, hold.side, hold.window)
 	case .Rail:
 		return rail_scrollbar_page(app, w, x, y, hold.side), !w.tabs_horizontal
 	case .Palette_Results, .Palette_Choices:

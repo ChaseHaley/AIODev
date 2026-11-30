@@ -652,8 +652,60 @@ neovim_md_reset_goal :: proc(pane: ^Neovim_Pane) {
 
 // --- Mouse hit-testing & interaction ---
 
-// Returns the rich-Markdown window under (x, y) inside `pane`, respecting ext_multigrid z-order so
-// focusable floats (Snacks, Telescope, completion) and non-Markdown splits always win over Markdown.
+// The topmost grid of `pane` that takes the mouse at (x, y), and where it is drawn: a float that takes no
+// input, or that rich Markdown hides, lets the point through, and the base grid is never the one. Respects
+// ext_multigrid z-order, so focusable floats (Snacks, Telescope, completion) win over the windows below.
+@(private)
+neovim_grid_at :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Neovim_Pane,
+	origin: [2]f32,
+	x, y: f32,
+) -> (
+	grid: ^neovim.Grid_View,
+	rect: render.Rect,
+) {
+	s := &pane.client.screen
+	cw, ch := w.metrics.cell_width, w.metrics.cell_height
+	rich := app.settings.neovim.rich_markdown
+	#reverse for &candidate in s.grids {
+		if candidate.kind == .Base {continue}
+		off: [2]f32
+		if candidate.kind == .Float {
+			if !candidate.focusable {continue}
+			if rich && neovim.markdown_float_hidden(&pane.client.markdown, candidate.window) {continue}
+			off = neovim_md_float_offset(app, w, pane, &candidate, s, origin, w.metrics)
+		}
+		r := render.Rect {
+			origin.x + f32(candidate.column) * cw + off.x,
+			origin.y + f32(candidate.row) * ch + off.y,
+			f32(candidate.columns) * cw,
+			f32(candidate.rows) * ch,
+		}
+		if render.rect_contains(r, x, y) {return &candidate, r}
+	}
+	return
+}
+
+// The viewport of a Window grid drawn at `rect`: its rows between the top and bottom margins.
+@(private)
+neovim_window_viewport :: proc(w: ^Window, grid: ^neovim.Grid_View, rect: render.Rect) -> render.Rect {
+	top, rows := term_view.neovim_viewport(grid)
+	ch := w.metrics.cell_height
+	return {rect.x, rect.y + f32(top) * ch, rect.width, f32(rows) * ch}
+}
+
+// The page a rich-Markdown window shows, or nil while Neovim draws the window itself.
+@(private)
+neovim_md_view :: proc(app: ^App, pane: ^Neovim_Pane, window: i64) -> ^views.Markdown_View {
+	if !neovim_md_active(app, neovim.markdown_window_find(&pane.client.markdown, window)) {return nil}
+	win := neovim_md_win_find(pane, window)
+	return win != nil ? &win.view : nil
+}
+
+// Returns the rich-Markdown window under (x, y) inside `pane`; a float or a non-Markdown split above the
+// point wins over it.
 @(private = "file")
 neovim_md_window_at :: proc(
 	app: ^App,
@@ -670,40 +722,17 @@ neovim_md_window_at :: proc(
 ) {
 	if !app.settings.neovim.rich_markdown || !pane.started || pane.exited {return}
 	box := pane_box(w.metrics, shown.rect, neovim_insets(app, w))
-	s := &pane.client.screen
-	cw, ch := w.metrics.cell_width, w.metrics.cell_height
-	#reverse for &grid in s.grids {
-		if grid.kind == .Float && neovim.markdown_float_hidden(&pane.client.markdown, grid.window) {continue}
-		off: [2]f32
-		if grid.kind == .Float {
-			off = neovim_md_float_offset(app, w, pane, &grid, s, box.origin, w.metrics)
-		}
-		gr := render.Rect {
-			box.origin.x + f32(grid.column) * cw + off.x,
-			box.origin.y + f32(grid.row) * ch + off.y,
-			f32(grid.columns) * cw,
-			f32(grid.rows) * ch,
-		}
-		if !render.rect_contains(gr, x, y) {continue}
-		if grid.kind == .Float {
-			if !grid.focusable {continue}
-			return
-		}
-		if grid.kind == .Message {return}
-		if grid.kind != .Window {continue}
-		top := clamp(grid.margins[0], 0, grid.rows)
-		rows := max(0, grid.rows - top - max(grid.margins[1], 0))
-		vp := render.Rect{gr.x, gr.y + f32(top) * ch, gr.width, f32(rows) * ch}
-		if !render.rect_contains(vp, x, y) {return}
-		mw = neovim.markdown_window_find(&pane.client.markdown, grid.window)
-		if !neovim_md_active(app, mw) {return}
-		buf = neovim.markdown_buffer_find(&pane.client.markdown, mw.buffer)
-		if buf == nil {return}
-		win, g = neovim_md_fit_window(app, w, pane, mw, buf, vp)
-		if win == nil {return}
-		return mw, buf, win, g, true
-	}
-	return
+	grid, rect := neovim_grid_at(app, w, pane, box.origin, x, y)
+	if grid == nil || grid.kind != .Window {return}
+	vp := neovim_window_viewport(w, grid, rect)
+	if !render.rect_contains(vp, x, y) {return}
+	mw = neovim.markdown_window_find(&pane.client.markdown, grid.window)
+	if !neovim_md_active(app, mw) {return}
+	buf = neovim.markdown_buffer_find(&pane.client.markdown, mw.buffer)
+	if buf == nil {return}
+	win, g = neovim_md_fit_window(app, w, pane, mw, buf, vp)
+	if win == nil {return}
+	return mw, buf, win, g, true
 }
 
 @(private = "file")

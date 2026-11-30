@@ -51,6 +51,7 @@ Back_Grid :: struct {
 	focusable: bool,
 	margins: [4]int,
 	scrolled: i64,
+	topline, botline, line_count: int,
 	layout: u64,
 }
 
@@ -608,16 +609,19 @@ win_viewport :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
 	t := tuple_open(r) or_return
 	id := tuple_int(&t) or_return
 	tuple_window(&t) or_return
-	for _ in 0 ..< 4 {tuple_next(&t) or_return}
+	topline := tuple_int(&t) or_return
+	botline := tuple_int(&t) or_return
+	for _ in 0 ..< 2 {tuple_next(&t) or_return}
+	// Older Neovim leaves out the line count, then the scroll delta; a window without a count has no bar.
+	line_count := 0
+	if t.remaining >= 1 {line_count = tuple_int(&t) or_return}
 	delta: f64
-	if t.remaining >= 2 {
-		tuple_next(&t) or_return
-		delta = tuple_number(&t) or_return
-	}
+	if t.remaining >= 1 {delta = tuple_number(&t) or_return}
 	tuple_close(&t) or_return
 	grid := grid_ensure(c, id)
 	if grid == nil {return true}
 	grid.scrolled += i64(math.round(clamp(delta, -MAX_COORDINATE, MAX_COORDINATE)))
+	grid.topline, grid.botline, grid.line_count = max(topline, 0), max(botline, 0), max(line_count, 0)
 	return true
 }
 
@@ -919,6 +923,7 @@ publish :: proc(c: ^Client) {
 			columns = grid.columns, rows = len(source) / max(grid.columns, 1),
 			zindex = grid.zindex, compindex = grid.compindex, focusable = grid.focusable,
 			margins = grid.margins, scrolled = grid.scrolled, layout = grid.layout,
+			topline = grid.topline, botline = grid.botline, line_count = grid.line_count,
 		}
 		view.cells = pool[offset:][:len(source)]
 		copy(view.cells, source)

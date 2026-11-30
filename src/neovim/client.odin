@@ -87,6 +87,9 @@ Grid_View :: struct {
 	margins: [4]int,
 	// The running total of win_viewport scroll_delta for this grid since it was created.
 	scrolled: i64,
+	// The buffer lines a window shows, from win_viewport: the first, zero-based, one past the last (past the
+	// buffer's end when the window shows it), and the buffer's line count. Zero until Neovim reports them.
+	topline, botline, line_count: int,
 	// Changes whenever the grid is reset in a way a drawer must not animate across: grid_resize, a move
 	// by win_pos, win_float_pos or msg_set_pos, a margins change, grid_clear, being shown again after
 	// win_hide.
@@ -775,6 +778,37 @@ paste :: proc(c: ^Client, text: string) -> Error {
 	msgpack_write_str(&c.sent, text)
 	msgpack_write_bool(&c.sent, true)
 	msgpack_write_int(&c.sent, -1)
+	return transmit(c)
+}
+
+// Scrolls `window` so buffer line `topline`, zero-based, is its first, as a scrollbar drag does. winrestview
+// alone would not hold: Neovim scrolls back to a cursor left outside the window, so a cursor outside goes
+// to the nearest line 'scrolloff' allows, as Ctrl+E and Ctrl+Y move it. A notification, as a drag sends one
+// per pointer move.
+@(require_results)
+scroll_window :: proc(c: ^Client, window: i64, topline: int) -> Error {
+	prepare(c)
+	context.allocator = c.allocator
+	code :: `local win, top = ...
+if not vim.api.nvim_win_is_valid(win) then return end
+vim.api.nvim_win_call(win, function()
+	local count = vim.api.nvim_buf_line_count(0)
+	top = math.max(1, math.min(top, count))
+	local so = vim.wo.scrolloff
+	if so < 0 then so = vim.o.scrolloff end
+	so = math.min(so, math.floor((vim.api.nvim_win_get_height(0) - 1) / 2))
+	local lnum = vim.fn.line('.')
+	if top > 1 then lnum = math.max(lnum, math.min(count, top + so)) end
+	vim.fn.winrestview({topline = top, lnum = lnum})
+	local bottom = vim.fn.line('w$')
+	local last = bottom >= count and count or math.max(top, bottom - so)
+	if lnum > last then vim.fn.winrestview({topline = top, lnum = last}) end
+end)`
+	notification_begin(c, "nvim_exec_lua", 2)
+	msgpack_write_str(&c.sent, code)
+	msgpack_write_array(&c.sent, 2)
+	msgpack_write_int(&c.sent, window)
+	msgpack_write_int(&c.sent, i64(topline + 1))
 	return transmit(c)
 }
 

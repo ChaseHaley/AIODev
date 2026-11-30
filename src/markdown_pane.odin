@@ -1024,7 +1024,7 @@ markdown_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mo
 	shape := platform.Cursor_Shape.Arrow
 	bar, visible := pane_scrollbar_geometry(app, w, shown)
 	if visible && ui.scrollbar_contains(bar, x, y) {
-		pane_scrollbar_hover_set(w, shown.content)
+		pane_scrollbar_hover_set(w, Pane_Bar{content = shown.content})
 	} else {
 		pane_scrollbar_hover_leave(w, .Markdown)
 		if heading, over := markdown_outline_under(app, w, pane, shown, x, y); over {

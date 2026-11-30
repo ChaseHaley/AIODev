@@ -122,6 +122,9 @@
     "neovim_panes": {
       "lane": "headless"
     },
+    "neovim_scrollbar": {
+      "lane": "headless"
+    },
     "neovim_shell": {
       "lane": "headless"
     },

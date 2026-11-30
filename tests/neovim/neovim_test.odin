@@ -1484,6 +1484,40 @@ resizing_a_grid_keeps_the_cells_both_sizes_cover :: proc(t: ^testing.T) {
 }
 
 @(test)
+window_lines_follow_win_viewport_and_need_its_line_count :: proc(t: ^testing.T) {
+	f: Fixture
+	defer fixture_destroy(&f)
+	w := &f.writer
+	resize_screen(t, &f.client, w, 20, 10)
+	begin_redraw(w, 7)
+	write_resize(w, 2, 5, 3)
+	write_win_pos(w, 2, 1002, 0, 0, 5, 3)
+	write_resize(w, 3, 5, 3)
+	write_win_pos(w, 3, 1003, 0, 6, 5, 3)
+	begin_event(w, "win_viewport", 1)
+	neovim.msgpack_write_array(w, 8)
+	neovim.msgpack_write_int(w, 2)
+	write_window(w, 1002)
+	for value in ([?]i64{12, 15, 13, 0, 40}) {neovim.msgpack_write_int(w, value)}
+	neovim.msgpack_write_f64(w, 0)
+	// Older Neovim sends no line count and no scroll delta.
+	begin_event(w, "win_viewport", 1)
+	neovim.msgpack_write_array(w, 6)
+	neovim.msgpack_write_int(w, 3)
+	write_window(w, 1003)
+	for value in ([?]i64{4, 9, 4, 0}) {neovim.msgpack_write_int(w, value)}
+	write_empty_event(w, "flush")
+	_ = feed(t, &f.client, w)
+	window, _ := view_of(&f.client, 2)
+	testing.expect_value(t, window.topline, 12)
+	testing.expect_value(t, window.botline, 15)
+	testing.expect_value(t, window.line_count, 40)
+	older, _ := view_of(&f.client, 3)
+	testing.expect_value(t, older.topline, 4)
+	testing.expect_value(t, older.line_count, 0)
+}
+
+@(test)
 scroll_totals_accumulate_between_and_across_flushes :: proc(t: ^testing.T) {
 	f: Fixture
 	defer fixture_destroy(&f)
@@ -2257,6 +2291,43 @@ real_neovim_scroll_raises_the_windows_scrolled_total :: proc(t: ^testing.T) {
 		wait_until(&c, &baseline, scrolled_by_one),
 		fmt.tprintf("scrolled stayed %d, wanted %d", scrolled_of_window(&c), baseline + 1),
 	)
+	nvim_exits(t, &c)
+}
+
+topline_is :: proc(c: ^neovim.Client, top: rawptr) -> bool {
+	windows := windows_of(c)
+	return len(windows) == 1 && windows[0].topline == (^int)(top)^
+}
+
+@(test)
+real_neovim_reports_window_lines_and_scrolls_a_window_to_a_line :: proc(t: ^testing.T) {
+	c: neovim.Client
+	defer neovim.destroy(&c)
+	error := start_nvim(&c, 60, 20)
+	if error == .Not_Found {
+		log.info("nvim is not on PATH; skipping the real Neovim window lines test")
+		return
+	}
+	if !testing.expect_value(t, error, neovim.Error.None) {return}
+	if !testing.expect(t, wait_until(&c, nil, one_window_at_60x20), "no window grid at 60x20") {return}
+	testing.expect_value(t, neovim.input(&c, ":call setline(1, range(1, 50))<CR>gg"), neovim.Error.None)
+	if !testing.expect(t, wait_until(&c, nil, shows_first_lines), "the lines did not appear") {return}
+	window := windows_of(&c)[0]
+	testing.expect_value(t, window.line_count, 50)
+	testing.expect_value(t, window.topline, 0)
+	testing.expect(t, window.botline > 1 && window.botline < 50, fmt.tprint("botline", window.botline))
+
+	// The cursor on line 1 follows the window down rather than pulling it back.
+	top := 30
+	testing.expect_value(t, neovim.scroll_window(&c, window.window, top), neovim.Error.None)
+	testing.expect(
+		t,
+		wait_until(&c, &top, topline_is),
+		fmt.tprintf("topline stayed %d, wanted %d", windows_of(&c)[0].topline, top),
+	)
+	testing.expect(t, strings.has_prefix(row_text(&c, 0), "31"), row_text(&c, 0))
+	// The cursor, above the window, came to its first line ('scrolloff' is 0 under --clean).
+	testing.expect_value(t, c.screen.cursor_row, 0)
 	nvim_exits(t, &c)
 }
 

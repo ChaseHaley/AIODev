@@ -652,6 +652,7 @@ Neovim_Settings :: struct {
 	float_blur:      int,
 	exit_to_shell:   bool,
 	rich_markdown:   bool,
+	scrollbar:       bool,
 }
 Window_Settings :: struct {
 	columns, rows, padding: int,
@@ -1815,6 +1816,15 @@ SCHEMA :: [?]Schema_Entry {
 		description = "Render Markdown buffers inside Neovim windows with AIODev's proportional Markdown " +
 			"renderer while keeping splits, floats and Neovim editing controls native. Toggle per window with " +
 			":AioMarkdownToggle.",
+	},
+	{
+		key = "neovim.scrollbar",
+		title = "Show scrollbar",
+		kind = .Bool,
+		offset = offset_of(Settings, neovim) + offset_of(Neovim_Settings, scrollbar),
+		default_value = "true",
+		description = "Show a scrollbar on each Neovim window whose buffer runs past it, rich Markdown " +
+			"windows included. Drag its thumb or press its track to scroll that window.",
 	},
 	{
 		key = "shell.default_profile",

@@ -113,6 +113,9 @@ Neovim_Window_Hook :: struct {
 		origin: [2]f32,
 		metrics: Metrics,
 	) -> [2]f32,
+	// Optional overlay over a window's viewport (e.g. its scrollbar), drawn as the window's last layer, so
+	// every float stays above it; `viewport` is where the window draws this frame, a slide included.
+	window_drawn:  proc(data: rawptr, grid: ^neovim.Grid_View, viewport: render.Rect, list: ^render.Draw_List),
 }
 
 // Changing the cursor's shape or the grid's geometry puts the cursor where it is at once, as a
@@ -420,7 +423,6 @@ neovim_highlight :: proc(s: ^neovim.Screen, id: u32) -> neovim.Highlight {
 
 // The viewport of a window or float: its rows between the top and bottom margins (a winbar, a border),
 // which scroll while the margins stay.
-@(private)
 neovim_viewport :: proc(grid: ^neovim.Grid_View) -> (top, rows: int) {
 	top = clamp(grid.margins[0], 0, grid.rows)
 	rows = max(0, grid.rows - top - max(grid.margins[1], 0))
@@ -563,6 +565,16 @@ neovim_build :: proc(
 		result = neovim_grid_draw(v, &b, client, s, &grid, draw, style.family, layer, body, hook)
 		if result != .Ok || list.error != .None {return}
 		if grid.id == s.cursor_grid {cursor_text = {start, len(list.glyphs)}}
+		if grid.kind == .Window && hook.window_drawn != nil {
+			if top, rows := neovim_viewport(&grid); rows > 0 {
+				viewport := render.Rect {
+					draw.origin.x, draw.origin.y + f32(top) * metrics.cell_height,
+					f32(grid.columns) * metrics.cell_width, f32(rows) * metrics.cell_height,
+				}
+				hook.window_drawn(hook.data, &grid, viewport, list)
+				if list.error != .None {return}
+			}
+		}
 	}
 	neovim_cursor_draw(v, list, cursor, style, pane, cursor_text)
 	return

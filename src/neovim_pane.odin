@@ -496,8 +496,10 @@ neovim_pane_draw :: proc(
 	clip := render.Rect{rect.rect.x, rect.rect.y, rect.rect.width, rect.rect.height}
 	if render.push_layer(&w.list, clip, window_pane_radius(app, w)) != .None {return}
 	md_ctx := Neovim_Md_Draw_Ctx{app = app, w = w, pane = pane}
+	hook := neovim_markdown_hook(&md_ctx)
+	hook.window_drawn = neovim_scrollbar_hook_draw
 	frame, result = term_view.neovim_build(&pane.view, &pane.client, app.fonts, &app.cache, &w.list,
-		box.origin, w.metrics, style, w.frame, neovim_markdown_hook(&md_ctx))
+		box.origin, w.metrics, style, w.frame, hook)
 	moving := term_view.neovim_cursor_animating(&pane.view) || term_view.neovim_scroll_animating(&pane.view) ||
 		term_view.neovim_moves_animating(&pane.view)
 	if moving && !w.frame.resuming {w.frame_moved = true}
@@ -751,6 +753,7 @@ neovim_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 
 neovim_leave :: proc(_: ^App, w: ^Window) {
 	neovim_md_leave(w)
+	pane_scrollbar_hover_leave(w, .Neovim)
 }
 
 neovim_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_Move_Event) {
@@ -786,16 +789,24 @@ neovim_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mous
 		return
 	}
 	if owner != .Neovim_Page {
-		neovim_md_leave(w)
+		neovim_leave(app, w)
 		return
 	}
-	if shown, found := layout.hit_test(w.panes[:], f32(e.x), f32(e.y));
-	   found && shown.content.kind == .Neovim && f32(e.y) >= pane_body_rect(w, shown).y {
+	x, y := f32(e.x), f32(e.y)
+	if shown, found := layout.hit_test(w.panes[:], x, y);
+	   found && shown.content.kind == .Neovim && y >= pane_body_rect(w, shown).y {
+		if window, on_bar := neovim_scrollbar_at(app, w, shown, x, y); on_bar {
+			neovim_md_leave(w)
+			pane_scrollbar_hover_set(w, Pane_Bar{shown.content, window})
+			pointer_set(app, w, .Arrow)
+			return
+		}
+		pane_scrollbar_hover_leave(w, .Neovim)
 		if pane := neovim_find(app, shown.content.id); pane != nil && neovim_md_hover(app, w, pane, shown, e) {
 			return
 		}
 	}
-	neovim_md_leave(w)
+	neovim_leave(app, w)
 	pointer_set(app, w, .Text)
 }
 
@@ -804,6 +815,10 @@ neovim_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	shown, found := layout.hit_test(w.panes[:], x, y)
 	if !found || shown.content.kind != .Neovim {return}
 	pane_focus(app, w, shown.node)
+	if e.button == .Left && y >= pane_body_rect(w, shown).y {
+		if window, on_bar := neovim_scrollbar_at(app, w, shown, x, y);
+		   on_bar && pane_scrollbar_press(app, w, shown, x, y, window) {return}
+	}
 	pane, cell, ok := neovim_cell_at(app, w, x, y)
 	if !ok {return}
 	if neovim_md_press(app, w, pane, shown, e) {return}
@@ -823,6 +838,10 @@ neovim_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 }
 
 neovim_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bool {
+	if e.button == .Left && pane_scrollbar_end(w, .Neovim) {
+		w.dirty = true
+		return true
+	}
 	if neovim_md_release(app, w) {return true}
 	drag := app.neovim_drag
 	if !drag.active || drag.window != w.id {return false}
@@ -835,6 +854,7 @@ neovim_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bo
 
 // Capture loss ends a drag where it last was, so Neovim does not keep extending a selection.
 neovim_cancel :: proc(app: ^App, w: ^Window) {
+	if pane_scrollbar_end(w, .Neovim) {w.dirty = true}
 	neovim_md_cancel(app, w)
 	drag := app.neovim_drag
 	if !drag.active || drag.window != w.id {return}
@@ -934,8 +954,31 @@ when AIO_CONTROL {
 			for y in 0 ..< s.rows {
 				state_text(r, state_key("neovim.row.%d", y), neovim_row_text(&focused.client, y))
 			}
+			neovim_scrollbars_state(r, app, w, focused)
 		}
 		for pane in app.neovim_panes {neovim_pane_state(r, state_key("neovim.pane.%d", pane.id), pane)}
+	}
+
+	// The bars the focused pane shows, in window grid order: each one's Neovim window, extent and place.
+	@(private = "file")
+	neovim_scrollbars_state :: proc(r: ^State_Report, app: ^App, w: ^Window, pane: ^Neovim_Pane) {
+		count := 0
+		for shown in w.panes {
+			if shown.content != {.Neovim, pane.id} {continue}
+			for grid in pane.client.screen.grids {
+				if grid.kind != .Window {continue}
+				bar, visible := neovim_scrollbar_geometry(app, w, shown, grid.window)
+				if !visible {continue}
+				state_value(r, state_key("neovim.scrollbar.%d.window", count), grid.window)
+				state_value(r, state_key("neovim.scrollbar.%d.total", count), bar.extent.total)
+				state_value(r, state_key("neovim.scrollbar.%d.visible", count), bar.extent.visible)
+				state_value(r, state_key("neovim.scrollbar.%d.offset", count), bar.extent.offset)
+				state_rect(r, state_key("neovim.scrollbar.%d.track", count), bar.track)
+				state_rect(r, state_key("neovim.scrollbar.%d.thumb", count), bar.thumb)
+				count += 1
+			}
+		}
+		state_value(r, "neovim.scrollbars", count)
 	}
 
 	// One pane's keys under `prefix`; a nil pane reports a blank one.
