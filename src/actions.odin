@@ -244,6 +244,7 @@ Action :: enum u32 {
 	Pane_Stack_Right,
 	Pane_Stack_Up,
 	Pane_Stack_Down,
+	Toggle_Changes_Filters,
 }
 
 // Everything one command is: its name and title, default shortcuts, what it does when a linked window
@@ -514,6 +515,10 @@ ACTIONS :: [Action]Command_Descriptor {
 		{keywords = "nvim vim markdown preview raw"},
 	},
 	.Agent_Changes = {"pane.agent_changes", "Open agent changes", nil, .Local, {accepted = {.Float}}},
+	.Toggle_Changes_Filters = {
+		"pane.toggle_changes_filters", "Toggle Agent changes saved filters", nil, .Local,
+		{keywords = "agent changes diff filter saved all on off"},
+	},
 	.Duplicate_Tab = {"tab.duplicate", "Duplicate tab", nil, .Host, {}},
 	.Move_Tab_Left = {"tab.move_left", "Move tab left", nil, .Host, {}},
 	.Move_Tab_Right = {"tab.move_right", "Move tab right", nil, .Host, {}},
@@ -1096,6 +1101,11 @@ COMMAND_HELP :: #partial [Action]Command_Help {
 		"Opens Agent changes beside the focused pane, for that pane's agent. Each run opens another pane.",
 		nil,
 	},
+	.Toggle_Changes_Filters = {
+		"Turns every saved filter in the focused Agent changes pane's filter off while any is on, else every " +
+		"one on, as a right press on its filter button does.",
+		nil,
+	},
 	.Install_Turn_Hooks = {
 		"Adds AIODev's turn hooks to Claude Code, Codex and Antigravity so Agent changes knows exactly when " +
 			"turns start and which files agent tools edit.",
@@ -1419,6 +1429,9 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 		return entry != nil && entry.status != .Running
 	case .Edit_Markdown, .Open_Markdown_Default_App:
 		return markdown_focused(app, w) != nil
+	case .Toggle_Changes_Filters:
+		pane := changes_focused(app, w)
+		return pane != nil && len(pane.filter_tokens) > 0
 	case .Open_Neovim, .Swap_Pane_Neovim, .Toggle_Neovim_Markdown:
 		return neovim_installed(app)
 	}
@@ -1588,6 +1601,12 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		neovim_markdown_toggle_command(app, w)
 	case .Agent_Changes:
 		changes_open(app, w, .Float in invocation.given ? .Float : .Split_Auto)
+	case .Toggle_Changes_Filters:
+		pane := changes_focused(app, w)
+		if pane == nil {return outcome_failure(.Failed, "the focused pane is not Agent changes")}
+		if !changes_filter_toggle_all(app, w, pane) {
+			return outcome_failure(.Failed, "the filter has no saved filters to turn on or off")
+		}
 	case .New_Floating:
 		floating_new(app, w)
 	case .Layout_Apply:

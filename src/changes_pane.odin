@@ -1571,7 +1571,12 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane, shown := changes_under_pointer(app, w, x, y)
 	if shown.content.kind != .Changes {return}
 	pane_focus(app, w, shown.node)
-	if pane == nil || e.button != .Left {return}
+	if pane == nil {return}
+	if e.button == .Right {
+		changes_filter_right_press(app, w, pane, shown, x, y)
+		return
+	}
+	if e.button != .Left {return}
 	last_click := w.changes_divider_click
 	w.changes_divider_click = {}
 	w.dirty = true
@@ -1754,6 +1759,28 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	case:
 		if button, ok := views.changes_row_button_of(hit.part); ok {changes_row_button_run(app, w, pane, button)}
 	}
+}
+
+// A right press on the filter button, or on a token in the open filter field, turns every token off while any
+// is on, else every token on. A right press anywhere else does nothing.
+@(private = "file")
+changes_filter_right_press :: proc(
+	app: ^App, w: ^Window, pane: ^Changes_Pane, shown: layout.Pane_Rect, x, y: f32,
+) {
+	g := changes_geometry_of(app, w, pane, shown)
+	view := &pane.model.view
+	hit := views.changes_hit(g, view, &pane.state, x, y)
+	#partial switch hit.part {
+	case .Filter_Button:
+	case .Filter_Field:
+		if hit.index < 0 {return}
+		box, visible := views.changes_filter_box(g, view, &w.ui_text)
+		if !visible {return}
+		if token, _ := views.filter_field_token_at(box, pane.filter_tokens[:], x); token < 0 {return}
+	case:
+		return
+	}
+	if changes_filter_toggle_all(app, w, pane) {w.dirty = true}
 }
 
 changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bool {

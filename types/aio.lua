@@ -164,6 +164,7 @@ aio = {}
 ---@overload fun(name: "pane.tab_select_7", fields?: aio.fields.pane.tab_select_7): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.tab_select_8", fields?: aio.fields.pane.tab_select_8): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.tab_select_9", fields?: aio.fields.pane.tab_select_9): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.toggle_changes_filters", fields?: aio.fields.pane.toggle_changes_filters): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_neovim_markdown", fields?: aio.fields.pane.toggle_neovim_markdown): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_web_navigator", fields?: aio.fields.pane.toggle_web_navigator): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.zoom", fields?: aio.fields.pane.zoom): aio.Reply?, string?, integer?
@@ -2711,6 +2712,19 @@ function aio.pane.tab_select_8(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.pane.tab_select_9(fields) end
+
+---The fields of pane.toggle_changes_filters.
+---@class aio.fields.pane.toggle_changes_filters
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Toggle Agent changes saved filters
+---
+---Turns every saved filter in the focused Agent changes pane's filter off while any is on, else every one on, as a right press on its filter button does.
+---@param fields? aio.fields.pane.toggle_changes_filters
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.toggle_changes_filters(fields) end
 
 ---The fields of pane.toggle_neovim_markdown.
 ---@class aio.fields.pane.toggle_neovim_markdown

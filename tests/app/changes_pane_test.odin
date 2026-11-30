@@ -277,14 +277,14 @@ tap :: proc(state: ^app.App, w: ^app.Window, key: input.Key) {
 }
 
 @(private = "file")
-click :: proc(state: ^app.App, w: ^app.Window, rect: render.Rect) {
+click :: proc(state: ^app.App, w: ^app.Window, rect: render.Rect, button := input.Mouse_Button.Left) {
 	x, y := i32(rect.x + rect.width / 2), i32(rect.y + rect.height / 2)
 	for pressed in ([2]bool{true, false}) {
 		event := input.Mouse_Button_Event {
 			window  = w.id,
 			x       = x,
 			y       = y,
-			button  = .Left,
+			button  = button,
 			pressed = pressed,
 		}
 		app.handle_event(state, event)
@@ -1638,6 +1638,34 @@ saved_filters_are_typed_picked_toggled_and_saved_from_the_filter_field :: proc(t
 	testing.expect_value(t, app.changes_filter_text(pane), made)
 	testing.expect_value(t, view.hidden_count, 2)
 	testing.expect(t, !pane.filter_savable)
+
+	// A right press on a token turns every token off while any is on, keeping the caret with its text; the
+	// palette command turns them all on again, and a right press on the filter button, with the popover
+	// closed, turns them off again.
+	caret := pane.filter_editor.cursor
+	testing.expect_value(t, caret, len(made))
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	box, box_shown := views.changes_filter_box(g, view, &w.ui_text)
+	if !testing.expect(t, box_shown) {return}
+	at, _ := views.filter_field_token_marks(box, pane.filter_tokens[:], 0)
+	click(&f.state, w, at, .Right)
+	all_off := strings.concatenate({"~@00000002 ~@", saved.id}, context.temp_allocator)
+	testing.expect_value(t, app.changes_filter_text(pane), all_off)
+	testing.expect_value(t, pane.filter_editor.cursor, caret + 1)
+	testing.expect_value(t, view.hidden_count, 0)
+	testing.expect(t, app.action_available(&f.state, w, .Toggle_Changes_Filters))
+	app.run_action(&f.state, w, .Toggle_Changes_Filters)
+	testing.expect_value(t, app.changes_filter_text(pane), strings.concatenate({"@00000002 @", saved.id}, context.temp_allocator))
+	testing.expect_value(t, pane.filter_editor.cursor, caret - 1)
+	testing.expect_value(t, view.hidden_count, 2)
+	tap(&f.state, w, .Escape)
+	if !testing.expect(t, !pane.state.filter_open) {return}
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	click(&f.state, w, g.filter_button, .Right)
+	testing.expect(t, !pane.state.filter_open)
+	testing.expect_value(t, app.changes_filter_text(pane), all_off)
+	testing.expect_value(t, view.hidden_count, 0)
+	made = all_off
 
 	// A pane opened from this one copies the tokens, and Clear empties the field, tokens included.
 	app.run_action(&f.state, w, .Agent_Changes)

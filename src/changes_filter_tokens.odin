@@ -11,8 +11,9 @@ import "cosmos:ui"
 
 // Saved filters in the diff filter's field (changes_filter.odin has the grammar): the field's @ button, or
 // an `@` typed in it, lists the saved filters; a token is clicked, or toggled with Space while selected, to
-// turn it on and off; and one action saves the field's terms as a saved filter, named by those terms, and
-// puts the filter in their place as a token.
+// turn it on and off, and a right press on the filter button or a token turns them all on or off; and one
+// action saves the field's terms as a saved filter, named by those terms, and puts the filter in their place
+// as a token.
 
 // Sets the library the tokens are resolved against; false when it is the one the pane already has.
 @(private)
@@ -283,6 +284,39 @@ changes_filter_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index:
 	f.cursor = cursor > token.start ? cursor + delta : cursor
 	f.anchor = anchor > token.start ? anchor + delta : anchor
 	changes_filter_edited(app, w, pane)
+}
+
+// Turns every token off while any is on, else every token on, keeping the caret and the selection with the
+// text they were in. False when the field has no token.
+@(private)
+changes_filter_toggle_all :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
+	if len(pane.filter_tokens) == 0 {return false}
+	turn_on := true
+	for token in pane.filter_tokens {
+		if !token.off {turn_on = false; break}
+	}
+	f := &pane.filter_editor
+	text := changes_filter_text(pane)
+	b := strings.builder_make(context.temp_allocator)
+	cursor, anchor, from := f.cursor, f.anchor, 0
+	for token in pane.filter_tokens {
+		if token.off != turn_on {continue}
+		strings.write_string(&b, text[from:token.start])
+		delta := 1
+		if turn_on {
+			from, delta = token.start + 1, -1
+		} else {
+			strings.write_byte(&b, '~')
+			from = token.start
+		}
+		if f.cursor > token.start {cursor += delta}
+		if f.anchor > token.start {anchor += delta}
+	}
+	strings.write_string(&b, text[from:])
+	if ui.field_set(f, strings.to_string(b)) != nil {return true}
+	f.cursor, f.anchor = cursor, anchor
+	changes_filter_edited(app, w, pane)
+	return true
 }
 
 // Takes token `index` out of the text, with one of the spaces beside it.
