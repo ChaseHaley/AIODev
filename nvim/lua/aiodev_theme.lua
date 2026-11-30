@@ -193,12 +193,14 @@ function M.setup()
   end
   state.path = path
   local group = vim.api.nvim_create_augroup("aiodev_theme", { clear = true })
-  vim.api.nvim_create_autocmd("FocusGained", { group = group, callback = reload })
+  -- Nested, so the ColorScheme event of a colorscheme run from these handlers reaches plugins such as
+  -- lualine that recolour on it.
+  vim.api.nvim_create_autocmd("FocusGained", { group = group, nested = true, callback = reload })
   vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = on_colorscheme })
   if vim.v.vim_did_enter == 1 then
     start()
   else
-    vim.api.nvim_create_autocmd("VimEnter", { group = group, once = true, callback = start })
+    vim.api.nvim_create_autocmd("VimEnter", { group = group, once = true, nested = true, callback = start })
   end
   watch(path)
 end

@@ -21,7 +21,7 @@ foreach ($variable in 'CONFIG', 'DATA', 'STATE', 'CACHE') {
     Set-Item "env:XDG_${variable}_HOME" (Join-Path $scratch 'xdg')
 }
 
-# The plugin on its own: a headless Neovim run through its specification.
+# The plugin on its own: headless Neovims run through its specifications.
 if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $scratch 'spec') | Out-Null
 $env:SPEC_DIR = Join-Path $scratch 'spec'
@@ -30,14 +30,16 @@ $env:SPEC_PLUGIN = Join-Path $repo 'nvim'
 # empty file. An error in the specification ends the run.
 $empty = Join-Path $scratch 'empty.txt'
 New-Item -ItemType File -Force $empty | Out-Null
-$specOut = Join-Path $scratch 'spec.out'
-$specRun = Start-Process $nvim -NoNewWindow -PassThru -RedirectStandardInput $empty `
-    -RedirectStandardOutput $specOut -RedirectStandardError "$specOut.err" -ArgumentList @(
-        '--headless', '-u', "`"$(Join-Path $repo 'tests/nvim/aiodev_theme_spec.lua')`"", '-i', 'NONE', '-n')
-if (-not $specRun.WaitForExit(60000)) { $specRun.Kill(); Write-Output 'The plugin specification timed out.' }
-$specCode = $specRun.ExitCode
-Get-Content -LiteralPath $specOut, "$specOut.err" | Write-Output
-if ($specCode -ne 0) { throw "The plugin specification failed ($specCode)." }
+foreach ($spec in 'aiodev_theme_spec.lua', 'aiodev_theme_startup_spec.lua') {
+    $specOut = Join-Path $scratch "$spec.out"
+    $specRun = Start-Process $nvim -NoNewWindow -PassThru -RedirectStandardInput $empty `
+        -RedirectStandardOutput $specOut -RedirectStandardError "$specOut.err" -ArgumentList @(
+            '--headless', '-u', "`"$(Join-Path $repo "tests/nvim/$spec")`"", '-i', 'NONE', '-n')
+    if (-not $specRun.WaitForExit(60000)) { $specRun.Kill(); Write-Output "The plugin specification $spec timed out." }
+    $specCode = $specRun.ExitCode
+    Get-Content -LiteralPath $specOut, "$specOut.err" | Write-Output
+    if ($specCode -ne 0) { throw "The plugin specification $spec failed ($specCode)." }
+}
 
 # The plugin in a pane: a Neovim configured the way the documentation says follows each theme change.
 function Set-Theme([string] $id) {
