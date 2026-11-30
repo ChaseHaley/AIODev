@@ -8,9 +8,10 @@ import "cosmos:ui"
 // The panel under the row's summary (D-114), in two columns. The left one lists the sources: a search field,
 // All agents, the repository's agents grouped by when they worked (flat while searching), and the git scopes
 // pinned under them. The right one shows the source picked: an agent's name, its details and Go to pane, the
-// turn strip and its turns as a list; All agents the same over every agent's turns; a git scope its worktree
-// chips. It opens from the row's summary and from Ctrl+K. It is laid out whether or not it is open, so the
-// strip's keys and offsets never depend on it; only drawing and hit testing do.
+// turn strip and its turns as a list; All agents the same over every agent's turns; a git scope its
+// worktrees (changes_worktrees.odin). It opens from the row's summary and from Ctrl+K. It is laid out
+// whether or not it is open, so the strip's keys and offsets never depend on it; only drawing and hit
+// testing do.
 
 @(private = "file")
 PANEL_WIDTH :: f32(820)
@@ -25,16 +26,16 @@ SOURCE_MIN :: f32(200)
 SOURCE_MAX :: f32(290)
 @(private = "file")
 SOURCE_PAD :: [4]f32{8, 6, 6, 8}
-@(private = "file")
+@(private)
 SOURCE_ROW :: ui.HEIGHT_TOOLBAR
-@(private = "file")
+@(private)
 SOURCE_ROW_PAD :: f32(8)
 @(private = "file")
 SOURCE_DOT :: f32(8)
 // A group caption's room above and below its text.
-@(private = "file")
+@(private)
 CAPTION_ABOVE :: f32(6)
-@(private = "file")
+@(private)
 CAPTION_BELOW :: f32(2)
 // The right column's padding (top and bottom, sides) and its turn rows.
 @(private = "file")
@@ -45,7 +46,7 @@ TURN_ROW :: ui.HEIGHT_TOOLBAR
 TURN_ROW_PAD :: f32(6)
 @(private = "file")
 TURN_NUMBER_WIDTH :: f32(52)
-@(private = "file")
+@(private)
 TURN_TIME_WIDTH :: f32(40)
 @(private = "file")
 TURN_GAP :: f32(10)
@@ -60,15 +61,9 @@ ALL_AGENTS :: "All agents"
 @(private = "file")
 GO_TO_PANE :: "Go to pane"
 @(private = "file")
-WORKTREE_CAPTION :: "Worktree"
-@(private = "file")
 TURNS_CAPTION :: "Turns"
 @(private = "file")
 TURNS_NOTE :: "Shift+click for a run"
-@(private = "file")
-FOLLOWING_LABEL :: "Following the agent"
-@(private = "file")
-CHIP_PAD :: f32(8)
 
 // The git scopes pinned under the agents, in order; a source row past the agents is one of them.
 CHANGES_GIT_SCOPES :: [3]Changes_Scope{.Uncommitted, .Staged, .Unstaged}
@@ -236,7 +231,7 @@ sources_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text)
 }
 
 // The right column for the source: its heading and meta line, Install turn hooks when offered, then the turn
-// strip and the turn rows of a turn scope, or a git scope's worktree chips.
+// strip and the turn rows of a turn scope, or a git scope's worktrees.
 @(private = "file")
 details_place :: proc(
 	g: ^Changes_Geometry, view: ^Changes_View, text, body: ^ui.Text, state: ^Changes_State, column: render.Rect,
@@ -284,40 +279,9 @@ details_place :: proc(
 			side := TURN_ROW_PAD * s
 			g.turn_list = {left - side, y, inner + 2 * side, bottom - y}
 		}
-	} else if len(view.worktree_labels) > 0 {
-		g.worktree_caption = {left, y, inner, caption}
-		y += caption + ui.SPACE_1 * s
-		g.worktree_chips, _ = chips_place(view.worktree_labels, body, left, y, inner, s)
+	} else if len(view.worktree_rows) > 0 {
+		worktrees_place(g, view, text, left, inner, y, bottom)
 	}
-}
-
-@(private = "file")
-chip_width :: proc(text: ^ui.Text, label: string, scale: f32) -> f32 {
-	return math.ceil(2 * CHIP_PAD * scale + ui.text_width(text, ui.clip_bytes(label, ui.CLIP_BYTES)))
-}
-
-// Flows `labels` as chips from (`x`, `y`), wrapping at `width`; returns each chip's rectangle, in temporary
-// memory, and the bottom of the last row (`y` when there are none).
-@(private = "file")
-chips_place :: proc(
-	labels: []string, text: ^ui.Text, x, y, width, scale: f32,
-) -> (
-	rects: []render.Rect,
-	bottom: f32,
-) {
-	bottom = y
-	if len(labels) == 0 {return}
-	made, err := make([]render.Rect, len(labels), context.temp_allocator)
-	if err != nil {return}
-	height, gap := math.round(ui.HEIGHT_COMPACT * scale), ui.SPACE_1 * scale
-	cx, cy := x, y
-	for label, i in labels {
-		w := min(chip_width(text, label, scale), width)
-		if cx > x && cx + w > x + width {cx, cy = x, cy + height + gap}
-		made[i] = {cx, cy, w, height}
-		cx += w + gap
-	}
-	return made, cy + height
 }
 
 // Where the right column's meta line puts its parts: the agent's dot, its details, the warning mark and
@@ -498,7 +462,7 @@ item_rect :: proc(g: Changes_Geometry, state: ^Changes_State, item: Changes_Sour
 	return {list.x, list.y + item.top - f32(state.source_scroll), list.width, item.height}
 }
 
-@(private = "file")
+@(private)
 clip_rect :: proc(r, to: render.Rect) -> render.Rect {
 	x0, y0 := max(r.x, to.x), max(r.y, to.y)
 	x1, y1 := min(r.x + r.width, to.x + to.width), min(r.y + r.height, to.y + to.height)
@@ -507,8 +471,8 @@ clip_rect :: proc(r, to: render.Rect) -> render.Rect {
 }
 
 // What lies at the point inside the open panel: the search field, a source row, Go to pane, the hooks
-// button, a worktree chip, the strip and a turn row; nothing on its padding, a caption or a disabled step
-// button.
+// button, a git scope's worktree parts, the strip and a turn row; nothing on its padding, a caption or a
+// disabled step button.
 @(private)
 panel_hit :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, x, y: f32,
@@ -529,9 +493,7 @@ panel_hit :: proc(
 	}
 	if render.rect_contains(g.go_to_pane, x, y) {return {.Go_To_Pane, 0, 0}}
 	if render.rect_contains(g.hooks, x, y) {return {.Hooks, 0, 0}}
-	for chip, i in g.worktree_chips {
-		if render.rect_contains(chip, x, y) {return {.Worktree_Chip, i, 0}}
-	}
+	if hit, inside := worktrees_hit(g, state, x, y); inside {return hit}
 	back, forward := changes_step_enabled(view)
 	if render.rect_contains(g.step_back, x, y) {return back ? {.Step_Back, 0, 0} : {}}
 	if render.rect_contains(g.step_forward, x, y) {return forward ? {.Step_Forward, 0, 0} : {}}
@@ -561,47 +523,6 @@ caption_draw :: proc(
 	   status != .Ok {return status}
 	if note_width <= 0 {return .Ok}
 	return ui.draw_text(small, list, note, rect.x + rect.width - note_width, rect.y + small.ascent, theme.faint)
-}
-
-// A worktree chip: its label on a faint fill that deepens under the pointer; the current one has the
-// selection fill and full-strength text.
-@(private = "file")
-chip_draw :: proc(
-	list: ^render.Draw_List,
-	body: ^ui.Text,
-	theme: Theme,
-	rect: render.Rect,
-	label: string,
-	current: bool,
-	hit: Changes_Hit,
-	state: ^Changes_State,
-	scale: f32,
-	pointer: [2]f32,
-) -> render.Build_Status {
-	if rect.width <= 0 {return .Ok}
-	hover, press := changes_lit(state, hit)
-	radius := ui.RADIUS_CONTROL * scale
-	if !current {
-		ui.draw_rect(list, {rect = rect, color = theme.hover, radius = radius})
-		fill := theme.pressed
-		fill.a *= clamp(hover, 0, 1)
-		ui.draw_rect(list, {rect = rect, color = fill, radius = radius})
-	}
-	b := ui.Button {
-		rect     = rect,
-		hover    = hover,
-		press    = press,
-		radius   = ui.RADIUS_CONTROL,
-		surface  = .Flat_Unfilled,
-		selected = current,
-	}
-	face, ink, err := ui.button_draw(list, theme, b, scale, pointer)
-	if err != .None {return .Ok}
-	x := face.x + CHIP_PAD * scale
-	return ui.draw_fading_text(
-		body, list, ui.clip_bytes(label, ui.CLIP_BYTES), x, ui.baseline_in(face.y, face.height, body), ink,
-		face.x + face.width - CHIP_PAD * scale - x,
-	)
 }
 
 // The "Install turn hooks" button.
@@ -651,7 +572,7 @@ agent_mark_draw :: proc(
 
 // The fill behind a row: the selection fill for the current one, the hover fill under the pointer or the
 // keys' highlight.
-@(private = "file")
+@(private)
 row_fill_draw :: proc(
 	list: ^render.Draw_List, theme: Theme, rect: render.Rect, current, lit: bool, scale: f32,
 ) {
@@ -723,7 +644,8 @@ sources_draw :: proc(
 	column := g.source_column
 	ui.draw_rect(list, {rect = {column.x + column.width, column.y, s, column.height}, color = theme.border})
 	field := g.source_search
-	ui.box_draw(list, field, theme, true, s)
+	focused := !view.worktree_search_focused
+	ui.box_draw(list, field, theme, focused, s)
 	icon := ui.ICON_INDICATOR * s
 	pad := SOURCE_ROW_PAD * s
 	ui.icon_draw(list, .Search, {field.x + pad, field.y, icon, field.height}, theme.faint, ui.ICON_INDICATOR, s)
@@ -734,8 +656,8 @@ sources_draw :: proc(
 	status = ui.draw_text(&small, list, count, field.x + field.width - pad - count_width, baseline, theme.faint)
 	if status != .Ok {return}
 	if box, shown := changes_source_search_box(g, view, text); shown {
-		if status = ui.field_box_draw(box, list, theme, ui.field_box_baseline(box), true, SEARCH_PLACEHOLDER);
-		   status != .Ok {return}
+		status = ui.field_box_draw(box, list, theme, ui.field_box_baseline(box), focused, SEARCH_PLACEHOLDER)
+		if status != .Ok {return}
 	}
 	current := changes_source_current(view)
 	highlighted := source_highlighted(view)
@@ -1002,18 +924,7 @@ changes_panel_draw :: proc(
 	spinning = spinning || spun
 	if status != .Ok {return}
 	if status = hooks_draw(list, text, theme, g, state, pointer); status != .Ok {return}
-	if g.worktree_caption.width > 0 {
-		note := view.following ? FOLLOWING_LABEL : ""
-		status = caption_draw(list, &small, theme, g.worktree_caption, WORKTREE_CAPTION, note, s)
-		if status != .Ok {return}
-		for chip, i in g.worktree_chips {
-			status = chip_draw(
-				list, &body, theme, chip, view.worktree_labels[i], i == view.worktree_current,
-				{.Worktree_Chip, i, 0}, state, s, pointer,
-			)
-			if status != .Ok {return}
-		}
-	}
+	if status = worktrees_draw(list, text, theme, g, view, state, pointer); status != .Ok {return}
 	if g.turns_caption.width > 0 {
 		status = caption_draw(list, &small, theme, g.turns_caption, TURNS_CAPTION, TURNS_NOTE, s)
 		if status != .Ok {return}

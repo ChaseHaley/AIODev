@@ -204,15 +204,37 @@ Result_Query :: struct {
 	memory:     ^Turn_Memory,
 }
 
+// One work tree of a repository as a git scope lists it.
+Worktree_Info :: struct {
+	// Absolute, with '/' separators.
+	path:    string,
+	// Its branch's short name, "" when detached; its commit's first TW_SHORT_HEAD characters, "" when unborn.
+	branch:  string,
+	head:    string,
+	// What `git status` lists in it, once `counted`; a count the worker has not taken yet follows in a
+	// Result_Counts.
+	counts:  turns.Status_Counts,
+	counted: bool,
+	// Its branch is merged into the commit the main work tree is on. The main work tree's own never is.
+	merged:  bool,
+	// When its branch's tip was committed and when an agent's turn last changed a file in it, Unix
+	// milliseconds; 0 for none.
+	tip:     i64,
+	agent:   i64,
+}
+
 Result_Plain :: struct {
 	pane:       u32,
 	request:    u64,
 	error:      turns.Error,
 	// The work tree shown, with '/' separators.
 	worktree:   string,
-	// Every work tree of the repository that can be shown: the one the agent is followed to first, then
-	// the request directory's own, then the rest by path.
-	worktrees:  []string,
+	// The work tree following the agent leads to, whether or not it is shown.
+	followed:   string,
+	// Every work tree of the repository that can be shown, the main one first.
+	worktrees:  []Worktree_Info,
+	// What the main work tree is on: its branch, else its short commit; what `merged` is measured against.
+	main_branch: string,
 	// The shown work tree was chosen by following the agent, not picked.
 	following:  bool,
 	diff:       turns.Diff,
@@ -222,6 +244,19 @@ Result_Plain :: struct {
 	main_worktree: string,
 	highlights: []syntax.File_Lines,
 	memory:     ^Turn_Memory,
+}
+
+// A work tree's counts, by its path with '/' separators.
+Worktree_Count :: struct {
+	path:   string,
+	counts: turns.Status_Counts,
+}
+
+// Work tree counts the worker took after the Result_Plain that lacked them. Any pane listing one of the work
+// trees takes its count.
+Result_Counts :: struct {
+	counts:    []Worktree_Count,
+	allocator: mem.Allocator,
 }
 
 // The repository keys where an open turn's changes may have changed since the last answer.
@@ -256,6 +291,7 @@ Result_Failure :: struct {
 Turn_Result :: union {
 	Result_Query,
 	Result_Plain,
+	Result_Counts,
 	Result_Dirty,
 	Result_Saved,
 	Result_Live,
@@ -485,6 +521,13 @@ Tw_State :: struct {
 	cancel:    ^turns.Git_Cancel,
 	// The panes whose latest read is of turns: only they are told of an open turn's changes.
 	readers:   [dynamic]u32,
+	// Each work tree's counts, by path; a plain read lists them, and they are taken again once stale.
+	counts:    [dynamic]Tw_Count,
+	// The work trees a plain read lacked counts for, counted one at a time between jobs, and the counts
+	// taken since the last Result_Counts was posted, when it was.
+	counting:  [dynamic]Tw_Count,
+	counted:   [dynamic]Worktree_Count,
+	counted_posted: time.Tick,
 }
 
 // A file's content on both sides of a change, from a segment or a composed run.
@@ -553,6 +596,9 @@ turn_worker_create :: proc(
 	state.links.allocator = allocator
 	state.listings.allocator = allocator
 	state.transcripts.allocator = allocator
+	state.counts.allocator = allocator
+	state.counting.allocator = allocator
+	state.counted.allocator = allocator
 	watches, watches_ok := turns.watch_set_create(state.wake, allocator)
 	if !watches_ok {
 		log.error("starting the turn worker failed: no watches")
@@ -703,6 +749,9 @@ turn_result_destroy :: proc(result: ^Turn_Result) {
 	case Result_Live:
 		for key in value.repositories {delete(key, value.allocator)}
 		delete(value.repositories, value.allocator)
+	case Result_Counts:
+		for count in value.counts {delete(count.path, value.allocator)}
+		delete(value.counts, value.allocator)
 	case Result_Dirty, Result_Deleted, Result_Failure:
 	}
 	result^ = nil
@@ -969,8 +1018,10 @@ tw_main :: proc(t: ^thread.Thread) {
 	for {
 		sync.mutex_lock(&worker.mutex)
 		for len(worker.jobs) == 0 && !worker.stop {
+			// Work trees waiting for their counts are counted one at a time while no job waits.
+			if len(state.counting) > 0 {break}
 			// Only the worker changes its views, open turns and readers, so it may read them here.
-			if len(state.views) == 0 && !tw_live_on(state) {
+			if len(state.views) == 0 && len(state.counts) == 0 && !tw_live_on(state) {
 				sync.cond_wait(&worker.cond, &worker.mutex)
 			} else if !sync.cond_wait_with_timeout(&worker.cond, &worker.mutex, TW_TICK) ||
 			   time.tick_since(ticked) >= TW_TICK {
@@ -1000,16 +1051,20 @@ tw_main :: proc(t: ^thread.Thread) {
 		has_job := len(worker.jobs) > 0
 		if has_job {job = pop_front(&worker.jobs)}
 		worker.running = has_job
-		worker.reading = has_job && !tw_job_urgent(job)
+		// Counting is a read too, which destroy may cancel.
+		worker.reading = has_job ? !tw_job_urgent(job) : len(state.counting) > 0
 		sync.mutex_unlock(&worker.mutex)
 
 		if has_job {
 			tw_run(state, job)
 			tw_job_free(&job, worker.allocator)
 			tw_prune(state)
+		} else {
+			tw_counts_step(state)
 		}
 		tw_views_tick(state)
 		tw_live_tick(state)
+		tw_counts_tick(state)
 		ticked = time.tick_now()
 		free_all(context.temp_allocator)
 		tw_flush(worker)
@@ -1132,6 +1187,7 @@ tw_state_destroy :: proc(state: ^Tw_State) {
 	delete(state.listings)
 	delete(state.transcripts)
 	delete(state.families)
+	tw_counts_destroy(state)
 	for store in state.stores {tw_store_free(state, store)}
 	delete(state.stores)
 	for view in state.views {tw_view_free(state, view)}
@@ -2347,6 +2403,7 @@ tw_drain :: proc(state: ^Tw_State, root: ^Tw_Root, carried: bool) -> turns.Error
 		if !tw_attribute(state, root, path, before, after[i]) {return .Out_Of_Memory}
 		changed = true
 	}
+	if changed {tw_count_stale(state, worktree)}
 	// The watch tick may not have seen these: a hook's edit, or a read, drained them first. Another pane
 	// on the repository still needs telling; the reading pane's next read finds nothing new.
 	if changed && len(root.presences) > 0 {
@@ -3823,6 +3880,285 @@ tw_follow :: proc(
 	return fallback
 }
 
+// A work tree's counts as the worker last took them, on commit `head`, `fresh` until the recorder or a
+// watch says the work tree changed. A queued one (Tw_State.counting) holds only its path and head.
+@(private)
+Tw_Count :: struct {
+	path, head: string,
+	counts:     turns.Status_Counts,
+	fresh:      bool,
+	watch, index_watch: turns.Watch_Id,
+	waiting:    bool,
+	changed:    time.Tick,
+}
+
+// How long counts taken between jobs gather before a Result_Counts carries them.
+@(private = "file")
+TW_COUNTS_EVERY :: 300 * time.Millisecond
+
+@(private = "file")
+TW_SHORT_HEAD :: 7
+
+@(private = "file")
+tw_count_find :: proc(list: []Tw_Count, path: string) -> int {
+	for item, i in list {
+		if strings.equal_fold(item.path, path) {return i}
+	}
+	return -1
+}
+
+// The recorder or a watch saw the work tree change: refresh its cached counts between jobs.
+@(private = "file")
+tw_count_stale :: proc(state: ^Tw_State, path: string) {
+	if at := tw_count_find(state.counts[:], path); at >= 0 {
+		item := &state.counts[at]
+		item.fresh = false
+		tw_count_queue(state, item.path, item.head)
+	}
+}
+
+@(private = "file")
+tw_count_cached :: proc(state: ^Tw_State, path, head: string) -> (counts: turns.Status_Counts, ok: bool) {
+	at := tw_count_find(state.counts[:], path)
+	if at < 0 || !state.counts[at].fresh || state.counts[at].head != head {return}
+	return state.counts[at].counts, true
+}
+
+@(private = "file")
+tw_count_keep :: proc(state: ^Tw_State, path, head: string, counts: turns.Status_Counts) {
+	at := tw_count_find(state.counts[:], path)
+	if at < 0 {
+		copied, copied_ok := tw_dup(path, state.allocator)
+		if !copied_ok {return}
+		if _, append_error := append(&state.counts, Tw_Count{path = copied}); append_error != nil {
+			delete(copied, state.allocator)
+			return
+		}
+		at = len(state.counts) - 1
+	}
+	item := &state.counts[at]
+	if item.watch == 0 {item.watch = tw_watch_add(state, path)}
+	if item.index_watch == 0 {item.index_watch = tw_count_index_watch(state, path)}
+	if item.head != head {
+		copied, copied_ok := tw_dup(head, state.allocator)
+		if !copied_ok {
+			item.fresh = false
+			return
+		}
+		delete(item.head, state.allocator)
+		item.head = copied
+	}
+	item.counts, item.fresh = counts, true
+}
+
+// The work tree's counts on commit `head`: the cache's while fresh, else git's now.
+@(private = "file")
+tw_count_now :: proc(state: ^Tw_State, path, head: string) -> (counts: turns.Status_Counts, ok: bool) {
+	if cached, found := tw_count_cached(state, path, head); found {return cached, true}
+	taken, err := turns.status_counts(path, state.cancel)
+	if err != .None {
+		log.warnf("turn recording: counting the changes in %q failed: %v", path, err)
+		return {}, false
+	}
+	tw_count_keep(state, path, head, taken)
+	return taken, true
+}
+
+// Queues the work tree to be counted between jobs, once.
+@(private = "file")
+tw_count_queue :: proc(state: ^Tw_State, path, head: string) {
+	if tw_count_find(state.counting[:], path) >= 0 {return}
+	copied_path, path_ok := tw_dup(path, state.allocator)
+	copied_head, head_ok := tw_dup(head, state.allocator)
+	if path_ok && head_ok {
+		_, append_error := append(&state.counting, Tw_Count{path = copied_path, head = copied_head})
+		if append_error == nil {return}
+	}
+	if path_ok {delete(copied_path, state.allocator)}
+	if head_ok {delete(copied_head, state.allocator)}
+}
+
+// Counts the first queued work tree. What was counted is posted once the queue is empty, or once the first
+// count of the batch is TW_COUNTS_EVERY old, so a long cold pass fills the panel in as it goes.
+@(private = "file")
+tw_counts_step :: proc(state: ^Tw_State) {
+	if len(state.counting) == 0 {return}
+	if len(state.counted) == 0 {state.counted_posted = time.tick_now()}
+	next := pop_front(&state.counting)
+	if os.is_directory(next.path) {
+		if counts, ok := tw_count_now(state, next.path, next.head); ok {
+			_, append_error := append(&state.counted, Worktree_Count{next.path, counts})
+			if append_error == nil {next.path = ""}
+		}
+	}
+	delete(next.path, state.allocator)
+	delete(next.head, state.allocator)
+	if len(state.counted) == 0 {return}
+	if len(state.counting) > 0 && time.tick_since(state.counted_posted) < TW_COUNTS_EVERY {return}
+	counts, make_error := make([]Worktree_Count, len(state.counted), state.allocator)
+	if make_error != nil {
+		for count in state.counted {delete(count.path, state.allocator)}
+		clear(&state.counted)
+		return
+	}
+	copy(counts, state.counted[:])
+	clear(&state.counted)
+	tw_post(state, Result_Counts{counts = counts, allocator = state.allocator})
+}
+
+@(private = "file")
+tw_counts_destroy :: proc(state: ^Tw_State) {
+	for item in state.counts {
+		tw_watch_remove(state, item.watch)
+		tw_watch_remove(state, item.index_watch)
+		delete(item.path, state.allocator)
+		delete(item.head, state.allocator)
+	}
+	delete(state.counts)
+	for item in state.counting {
+		delete(item.path, state.allocator)
+		delete(item.head, state.allocator)
+	}
+	delete(state.counting)
+	for count in state.counted {delete(count.path, state.allocator)}
+	delete(state.counted)
+}
+
+// Each linked worktree's index lives in the gitdir its .git file names. Watching that directory as well
+// as the worktree catches staging and resets, which need not change any file's contents.
+@(private = "file")
+tw_count_index_watch :: proc(state: ^Tw_State, path: string) -> turns.Watch_Id {
+	directory := strings.join({path, ".git"}, "/", context.temp_allocator)
+	if !os.is_directory(directory) {
+		data, err := os.read_entire_file(directory, context.temp_allocator)
+		if err != nil {return 0}
+		text := strings.trim_space(string(data))
+		if !strings.has_prefix(text, "gitdir: ") {return 0}
+		ok: bool
+		directory, ok = tw_absolute(path, text[len("gitdir: "):])
+		if !ok {return 0}
+	}
+	id, added := turns.watch_set_add(state.watches, directory, false)
+	return id if added else 0
+}
+
+@(private = "file")
+tw_counts_tick :: proc(state: ^Tw_State) {
+	if len(state.counts) == 0 {return}
+	temp := context.temp_allocator
+	ready := make([dynamic]turns.Watch_Id, temp)
+	turns.watch_set_ready(state.watches, &ready)
+	paths := make([dynamic]string, temp)
+	now := time.tick_now()
+	for &item in state.counts {
+		changed := false
+		if item.watch != 0 && slice.contains(ready[:], item.watch) {
+			clear(&paths)
+			overflowed, dead := turns.watch_set_take(state.watches, item.watch, &paths, temp)
+			changed = overflowed || dead
+			if dead {
+				tw_watch_remove(state, item.watch)
+				item.watch = 0
+			} else if len(paths) > 0 {
+				kept, err := turns.keep_unignored(item.path, paths[:], temp, state.cancel)
+				changed = changed || err != .None || len(kept) > 0
+			}
+		}
+		if item.index_watch != 0 && slice.contains(ready[:], item.index_watch) {
+			clear(&paths)
+			overflowed, dead := turns.watch_set_take(state.watches, item.index_watch, &paths, temp)
+			changed = changed || overflowed || dead
+			if dead {
+				tw_watch_remove(state, item.index_watch)
+				item.index_watch = 0
+			}
+			for path in paths {
+				if path == "index" || path == "HEAD" {changed = true}
+			}
+		}
+		if changed {item.waiting, item.changed = true, now}
+		if !item.waiting || time.tick_diff(item.changed, now) < TW_VIEW_QUIET {continue}
+		item.waiting = false
+		tw_count_stale(state, item.path)
+	}
+}
+
+// When an agent's turn last changed a file in each work tree, by its path in lower case; an open turn's
+// changes count as `now`. In the temp allocator.
+@(private = "file")
+tw_agent_times :: proc(store: ^Tw_Store, lives: []Tw_Live, now: i64) -> map[string]i64 {
+	temp := context.temp_allocator
+	times := make(map[string]i64, 16, temp)
+	note :: proc(times: ^map[string]i64, changes: []turns.Change, at: i64) {
+		for change in changes {
+			key := strings.to_lower(change.worktree, context.temp_allocator)
+			if at > times[key] {times[key] = at}
+		}
+	}
+	if store != nil {
+		for segment in store.segments {
+			if segment.kind == .Turn {note(&times, segment.changes, segment.ended)}
+		}
+	}
+	for live in lives {note(&times, live.segment.changes, now)}
+	return times
+}
+
+// Fills the result's work trees from the listing's `items` (the request's own last when the listing lacks
+// it): their branches, whether each is merged into the main work tree's commit, their tips' and agents'
+// times, and their counts. The `urgent` ones, shown and followed, are counted now when the cache cannot say;
+// the rest are queued for tw_counts_step.
+@(private = "file")
+tw_worktree_infos :: proc(
+	state: ^Tw_State,
+	repository: turns.Repository,
+	list, items: []turns.Worktree,
+	urgent: [2]string,
+	store: ^Tw_Store,
+	lives: []Tw_Live,
+	now: i64,
+	result: ^Result_Plain,
+	arena: mem.Allocator,
+) -> turns.Error {
+	temp := context.temp_allocator
+	main: turns.Worktree
+	if len(list) > 0 && !list[0].bare {main = list[0]}
+	result.main_branch = tw_copy(main.branch != "" ? main.branch : tw_short(main.head), arena) or_return
+	branches, branches_error := turns.branches_read(repository.worktree, main.head, temp, state.cancel)
+	if branches_error != .None {log.warnf("turn recording: reading the branches failed: %v", branches_error)}
+	times := tw_agent_times(store, lives, now)
+	infos, infos_error := make([]Worktree_Info, len(items), arena)
+	if infos_error != nil {return .Out_Of_Memory}
+	for item, i in items {
+		info := &infos[i]
+		info.path = tw_copy(item.path, arena) or_return
+		info.branch = tw_copy(item.branch, arena) or_return
+		info.head = tw_copy(tw_short(item.head), arena) or_return
+		info.agent = times[strings.to_lower(item.path, temp)]
+		if item.branch != "" {
+			for branch in branches {
+				if branch.name != item.branch {continue}
+				info.tip = branch.time * 1000
+				info.merged = branch.merged && !strings.equal_fold(item.path, main.path)
+			}
+		}
+		if strings.equal_fold(item.path, urgent[0]) || strings.equal_fold(item.path, urgent[1]) {
+			info.counts, info.counted = tw_count_now(state, item.path, item.head)
+		} else if counts, cached := tw_count_cached(state, item.path, item.head); cached {
+			info.counts, info.counted = counts, true
+		} else {
+			tw_count_queue(state, item.path, item.head)
+		}
+	}
+	result.worktrees = infos
+	return .None
+}
+
+@(private = "file")
+tw_short :: proc(head: string) -> string {
+	return head[:min(len(head), TW_SHORT_HEAD)]
+}
+
 @(private = "file")
 tw_plain_fill :: proc(
 	state: ^Tw_State,
@@ -3835,12 +4171,16 @@ tw_plain_fill :: proc(
 	// A listing that fails leaves the request's own work tree to show.
 	list, list_error := tw_family_sync(state, repository, false)
 	if list_error != .None {log.warnf("turn recording: listing the work trees failed: %v", list_error)}
+	items := make([dynamic]turns.Worktree, temp)
 	trees := make([dynamic]string, temp)
 	for item in list {
-		if !item.bare && !item.prunable {append(&trees, item.path)}
+		if item.bare || item.prunable {continue}
+		append(&items, item)
+		append(&trees, item.path)
 	}
 	own := tw_tree_index(trees[:], repository.worktree)
 	if own < 0 {
+		append(&items, turns.Worktree{path = repository.worktree})
 		append(&trees, repository.worktree)
 		own = len(trees) - 1
 	}
@@ -3863,26 +4203,16 @@ tw_plain_fill :: proc(
 			result.following = false
 		}
 	}
-	ordered := make([dynamic]string, 0, len(trees), temp)
-	append(&ordered, followed)
-	if !strings.equal_fold(trees[own], followed) {append(&ordered, trees[own])}
-	rest := make([dynamic]string, temp)
-	for tree in trees {
-		if !slice.contains(ordered[:], tree) {append(&rest, tree)}
-	}
-	slice.sort(rest[:])
-	append(&ordered, ..rest[:])
-	worktrees, worktrees_error := make([]string, len(ordered), arena)
-	if worktrees_error != nil {return .Out_Of_Memory}
-	for tree, i in ordered {worktrees[i] = tw_copy(tree, arena) or_return}
-	result.worktrees = worktrees
 	result.worktree = tw_copy(shown, arena) or_return
+	result.followed = tw_copy(followed, arena) or_return
 	store := tw_store_existing(state, repository.key)
 	if store != nil {tw_store_load(state, store)}
 	now := tw_now_ms()
 	result.main_worktree = tw_copy(tw_main_worktree(repository), arena) or_return
 	lives := tw_lives(state, repository.key, now)
 	result.agents = tw_agents(store, lives, now, result.main_worktree, arena) or_return
+	urgent := [2]string{shown, followed}
+	tw_worktree_infos(state, repository, list, items[:], urgent, store, lives, now, result, arena) or_return
 	patch, omitted, patch_error := turns.diff_plain(shown, job.mode, arena, state.cancel)
 	if patch_error != .None {return patch_error}
 	result.patch = patch
@@ -4001,6 +4331,7 @@ tw_views_tick :: proc(state: ^Tw_State) {
 		if changed {
 			view.waiting = true
 			view.changed = now
+			tw_count_stale(state, view.worktree)
 		}
 		if !view.waiting || time.tick_diff(view.changed, now) < TW_VIEW_QUIET {continue}
 		view.waiting = false

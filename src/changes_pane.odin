@@ -47,10 +47,16 @@ Changes_Model :: struct {
 	watching:       bool,
 	// The folder the view watch is on; it follows the worktree the result shows.
 	watched:        string,
-	// The worktree chips' labels: "Follow the agent", then one per worktree, and the worktrees' absolute
-	// paths, parallel to the labels after the first. Kept here because the view borrows them.
-	worktree_labels: []string,
-	worktree_paths: []string,
+	// The git scope's worktrees from the last result (changes_worktrees.odin), owned; parallel to them, what
+	// the panel shows of each, borrowing their strings; the ones it lists, in its order; how many fold into
+	// Other worktrees; the one Follow the agent leads to (-1 for none); the wall-clock minute their ages
+	// and groups were worked out for.
+	worktrees:      [dynamic]Changes_Worktree,
+	worktree_rows:  [dynamic]views.Changes_Worktree_Row,
+	worktree_list:  [dynamic]int,
+	worktree_other: int,
+	worktree_follow: int,
+	worktree_aged:  i64,
 	// The repository's agents from the last result that read them, newest first, owned here so the panel keeps
 	// them while the next read runs; parallel to them, what the panel shows of each (views.Changes_Agent,
 	// borrowing their strings); and the ones the panel lists, in its order (changes_sources_list).
@@ -140,6 +146,13 @@ Changes_Pane :: struct {
 	// The panel's search field over the agents, and the listed agent Up and Down reached (-1 for none).
 	source_search: ui.Text_Field,
 	source_highlight: int,
+	// A git scope's search field over the worktrees, the listed worktree Up and Down reached (-1 for none),
+	// and whether Other worktrees is unfolded.
+	worktree_search: ui.Text_Field,
+	worktree_highlight: int,
+	worktree_other_open: bool,
+	// The search field the keys go to: the one pressed last.
+	search_keys: Changes_Search_Keys,
 	// The turn a selection extends from, and the turn the keys move; -1 for none.
 	anchor:     int,
 	cursor:     int,
@@ -177,6 +190,7 @@ changes_pane_free :: proc(pane: ^Changes_Pane) {
 	delete(pane.directory)
 	delete(pane.worktree_pick)
 	delete(pane.source_search.bytes)
+	delete(pane.worktree_search.bytes)
 	changes_filter_release(pane)
 	free(pane)
 }
@@ -230,7 +244,7 @@ changes_pane_create :: proc(
 	}
 	pane.agent, pane.directory, pane.scope = cloned_agent, cloned_directory, scope
 	pane.side_by_side, pane.model.view.side_by_side = side_by_side, side_by_side
-	pane.anchor, pane.cursor, pane.source_highlight = -1, -1, -1
+	pane.anchor, pane.cursor, pane.source_highlight, pane.worktree_highlight = -1, -1, -1, -1
 	pane.model.view.first, pane.model.view.last = -1, -1
 	pane.comments.editing, pane.model.view.editing = -1, -1
 	ui.dropdown_init(&pane.dropdown)
@@ -404,7 +418,7 @@ changes_geometry_of :: proc(
 	shown: layout.Pane_Rect,
 ) -> views.Changes_Geometry {
 	changes_comments_view(app, pane)
-	changes_chips_view(pane)
+	changes_panel_view(pane)
 	pane.model.view.minimum_contrast = f32(app.settings.turns.diff_minimum_contrast)
 	pane.model.view.wrap = app.settings.turns.diff_long_lines == .Wrap
 	pane.model.view.neovim = neovim_installed(app)
@@ -416,13 +430,11 @@ changes_geometry_of :: proc(
 	return g
 }
 
-// Points the view at the model's agents, the pane's search and the worktree labels, and says which worktree
-// chip is current.
+// Points the view at the model's agents and worktrees and the pane's searches.
 @(private = "file")
-changes_chips_view :: proc(pane: ^Changes_Pane) {
-	model, view := &pane.model, &pane.model.view
+changes_panel_view :: proc(pane: ^Changes_Pane) {
 	changes_sources_view(pane)
-	view.worktree_labels, view.worktree_current = model.worktree_labels, changes_worktree_current(pane)
+	changes_worktrees_view(pane)
 }
 
 // Keeps the selection's newest end in the strip of the first window that shows the pane.
@@ -484,81 +496,117 @@ changes_list_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	w.dirty = true
 }
 
-// Closes the panel. Its search empties, so the next opening lists every agent again.
+// Closes the panel. Its searches empty, so the next opening lists every agent and worktree again, and the
+// keys go to the agents' search.
 @(private = "file")
 changes_panel_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	state := &pane.state
 	if !state.panel_open {return}
 	state.panel_open = false
-	state.turn_list_bar, state.source_bar = {}, {}
+	state.turn_list_bar, state.source_bar, state.worktree_bar = {}, {}, {}
 	_ = ui.field_release(&pane.source_search)
 	if len(pane.source_search.bytes) > 0 {
 		_ = ui.field_set(&pane.source_search, "")
 		changes_sources_list(pane)
 	}
-	pane.source_highlight = -1
+	_ = ui.field_release(&pane.worktree_search)
+	if len(pane.worktree_search.bytes) > 0 {
+		_ = ui.field_set(&pane.worktree_search, "")
+		changes_worktrees_relist(pane)
+	}
+	pane.source_highlight, pane.worktree_highlight = -1, -1
+	pane.search_keys = .Sources
 	w.dirty = true
 }
 
-// The panel's search changed: the list shows its matches from the top, with the keys' highlight on the first
-// while there is a search.
+// Whether the keys go to the worktrees' search: it was pressed last and a git scope shows it.
+@(private = "file", require_results)
+changes_worktree_keys :: proc(pane: ^Changes_Pane) -> bool {
+	return pane.search_keys == .Worktrees && !views.changes_scope_turns(pane.scope)
+}
+
+// A search changed, the worktrees' or the agents': its list shows the matches from the top, with the keys'
+// highlight on the first while there is a search.
 @(private = "file")
-changes_search_edited :: proc(w: ^Window, pane: ^Changes_Pane) {
-	changes_sources_list(pane)
-	searching := len(pane.source_search.bytes) > 0
-	pane.source_highlight = searching && len(pane.model.agent_list) > 0 ? 0 : -1
-	pane.state.source_scroll = 0
+changes_search_edited :: proc(w: ^Window, pane: ^Changes_Pane, worktrees: bool) {
+	if worktrees {
+		changes_worktrees_relist(pane)
+		searching := len(pane.worktree_search.bytes) > 0
+		pane.worktree_highlight = searching && len(pane.model.worktree_list) > 0 ? 0 : -1
+		pane.state.worktree_scroll = 0
+	} else {
+		changes_sources_list(pane)
+		searching := len(pane.source_search.bytes) > 0
+		pane.source_highlight = searching && len(pane.model.agent_list) > 0 ? 0 : -1
+		pane.state.source_scroll = 0
+	}
 	w.dirty = true
 }
 
-// Types into the panel's search.
+// Types into the search field the keys go to.
 @(private = "file")
 changes_search_type :: proc(w: ^Window, pane: ^Changes_Pane, text: string) {
-	if ui.field_text(&pane.source_search, text) == .Edited {changes_search_edited(w, pane)}
+	worktrees := changes_worktree_keys(pane)
+	field := worktrees ? &pane.worktree_search : &pane.source_search
+	if ui.field_text(field, text) == .Edited {changes_search_edited(w, pane, worktrees)}
 }
 
-// Moves the keys' highlight `step` listed agents down (up when negative), and keeps it in view.
+// Moves the keys' highlight `step` listed rows down (up when negative), over the worktrees or the agents,
+// and keeps it in view.
 @(private = "file")
-changes_search_step :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, step: int) {
-	count := len(pane.model.agent_list)
+changes_search_step :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, worktrees: bool, step: int) {
+	count := worktrees ? len(pane.model.worktree_list) : len(pane.model.agent_list)
 	if count == 0 {return}
-	from := pane.source_highlight
-	if from < 0 {
-		pane.source_highlight = step > 0 ? 0 : count - 1
+	highlight := worktrees ? &pane.worktree_highlight : &pane.source_highlight
+	if highlight^ < 0 {
+		highlight^ = step > 0 ? 0 : count - 1
 	} else {
-		pane.source_highlight = clamp(from + step, 0, count - 1)
+		highlight^ = clamp(highlight^ + step, 0, count - 1)
 	}
 	if shown, found := changes_pane_rect(w, pane.id); found {
 		g := changes_geometry_of(app, w, pane, shown)
-		_ = views.changes_source_reveal(&pane.state, g, pane.source_highlight + 1)
+		if worktrees {
+			_ = views.changes_worktree_reveal(&pane.state, g, highlight^)
+		} else {
+			_ = views.changes_source_reveal(&pane.state, g, highlight^ + 1)
+		}
 	}
 	w.dirty = true
 }
 
-// Keys while the panel is open. The search field takes typing and its editing keys, except that Left, Right,
-// Home and End step through turns while it is empty; Up and Down move the highlight over the listed agents
-// and Enter picks it; Escape empties the search, then closes the panel. Other keys go on.
+// Keys while the panel is open, for the search field pressed last: the agents' or, in a git scope, the
+// worktrees'. It takes typing and its editing keys, except that Left, Right, Home and End step through turns
+// while it is empty; Up and Down move the highlight over its list and Enter picks it; Escape empties the
+// search, then closes the panel. Other keys go on.
 @(private = "file")
 changes_search_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, logical, e: input.Key_Event) -> bool {
+	worktrees := changes_worktree_keys(pane)
+	field := worktrees ? &pane.worktree_search : &pane.source_search
 	modifiers := e.modifiers & {.Control, .Shift, .Alt, .Super}
-	empty := len(pane.source_search.bytes) == 0
+	empty := len(field.bytes) == 0
 	#partial switch logical.key {
 	case .Escape:
 		if modifiers != {} {return false}
 		if empty {
 			changes_panel_close(w, pane)
 		} else {
-			_ = ui.field_set(&pane.source_search, "")
-			changes_search_edited(w, pane)
+			_ = ui.field_set(field, "")
+			changes_search_edited(w, pane, worktrees)
 		}
 		return true
 	case .Arrow_Up, .Arrow_Down:
 		if modifiers != {} {return false}
-		changes_search_step(app, w, pane, logical.key == .Arrow_Down ? 1 : -1)
+		changes_search_step(app, w, pane, worktrees, logical.key == .Arrow_Down ? 1 : -1)
 		return true
 	case .Enter, .Numpad_Enter:
 		if modifiers != {} {return false}
-		if pane.source_highlight >= 0 {changes_source_pick(app, pane, pane.source_highlight + 1)}
+		if worktrees {
+			if worktree := changes_worktree_listed(pane, pane.worktree_highlight); worktree != nil {
+				changes_worktree_pick(app, pane, worktree.path)
+			}
+		} else if pane.source_highlight >= 0 {
+			changes_source_pick(app, pane, pane.source_highlight + 1)
+		}
 		w.dirty = true
 		return true
 	case .Arrow_Left, .Arrow_Right, .Home, .End:
@@ -568,10 +616,10 @@ changes_search_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, logical, 
 		changes_search_type(w, pane, e.text)
 		return true
 	}
-	edit := field_edit_key(app, &pane.source_search, logical)
+	edit := field_edit_key(app, field, logical)
 	switch edit.change {
 	case .Edited:
-		changes_search_edited(w, pane)
+		changes_search_edited(w, pane, worktrees)
 	case .Moved:
 		w.dirty = true
 	case .None:
@@ -1224,6 +1272,8 @@ changes_wheel :: proc(
 		switch {
 		case render.rect_contains(g.source_list, x, y):
 			if views.changes_scroll_sources(&pane.state, g, delta) {w.dirty = true}
+		case render.rect_contains(g.worktree_list, x, y):
+			if views.changes_scroll_worktrees(&pane.state, g, delta) {w.dirty = true}
 		case render.rect_contains(g.turn_list, x, y):
 			if views.changes_scroll_turn_list(&pane.state, g, view, delta) {w.dirty = true}
 		case render.rect_contains(g.strip, x, y):
@@ -1286,14 +1336,15 @@ changes_cursor :: proc(hit: views.Changes_Hit, line_mode: bool) -> platform.Curs
 	     .Hunk_Select, .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
 	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
 	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
-	     .Turn_Row, .Worktree_Chip, .Gutter, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
+	     .Turn_Row, .Worktree_Follow, .Worktree_Row, .Worktree_Other, .Gutter, .Toolbar_Delete,
+	     .Toolbar_Comment, .Toolbar_Label, .Label_Row,
 	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage:
 		return .Hand
 	case .Tools_Row:
 		if hit.index >= 0 {return .Hand}
 	case .Filter_Pick:
 		return .Hand
-	case .Source_Search:
+	case .Source_Search, .Worktree_Search:
 		return .Text
 	case .Filter_Field:
 		if hit.index >= 0 {return .Text}
@@ -1389,6 +1440,16 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 		w.dirty = true
 		return
 	}
+	if pane.state.worktree_bar.active {
+		bar, visible := views.changes_worktrees_scrollbar(&pane.state, g)
+		if visible && .Left in e.buttons {
+			pane.state.worktree_scroll = ui.scrollbar_drag(pane.state.worktree_bar, bar, y)
+		} else {
+			pane.state.worktree_bar = {}
+		}
+		w.dirty = true
+		return
+	}
 	if pane.state.h_bar.active {
 		bar, visible := views.changes_h_scrollbar(g, view, &pane.state)
 		if visible && .Left in e.buttons {
@@ -1441,6 +1502,19 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 			}
 		} else {
 			_ = ui.field_release(&pane.source_search)
+		}
+		pointer_set(app, w, .Text)
+		return
+	}
+	if pane.worktree_search.dragging {
+		if .Left in e.buttons {
+			if box, visible := views.changes_worktree_search_box(g, view, &w.ui_text); visible {
+				if ui.field_pointer(&pane.worktree_search, ui.field_box_offset(box, x), false, false) != .None {
+					w.dirty = true
+				}
+			}
+		} else {
+			_ = ui.field_release(&pane.worktree_search)
 		}
 		pointer_set(app, w, .Text)
 		return
@@ -1528,6 +1602,13 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 			if !state.source_bar.active {scroll_hold_begin(app, w, .Changes_Sources, shown.content, x, y, side)}
 			return
 		}
+		if bar, visible := views.changes_worktrees_scrollbar(state, g);
+		   visible && ui.scrollbar_contains(bar, x, y) {
+			side := ui.scrollbar_side(bar, y)
+			state.worktree_scroll = ui.scrollbar_press(&state.worktree_bar, bar, y)
+			if !state.worktree_bar.active {scroll_hold_begin(app, w, .Changes_Worktrees, shown.content, x, y, side)}
+			return
+		}
 		if bar, visible := views.changes_turn_list_scrollbar(state, g, view);
 		   visible && ui.scrollbar_contains(bar, x, y) {
 			side := ui.scrollbar_side(bar, y)
@@ -1583,16 +1664,29 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	case .Tools_Button:
 		changes_tools_open(app, w, pane)
 	case .Source_Search:
+		pane.search_keys = .Sources
 		if box, visible := views.changes_source_search_box(g, view, &w.ui_text); visible {
 			at := ui.field_box_offset(box, x)
 			if ui.field_press(&pane.source_search, at, x, extend, e.time_ns) != .None {w.dirty = true}
+		}
+	case .Worktree_Search:
+		pane.search_keys = .Worktrees
+		if box, visible := views.changes_worktree_search_box(g, view, &w.ui_text); visible {
+			at := ui.field_box_offset(box, x)
+			if ui.field_press(&pane.worktree_search, at, x, extend, e.time_ns) != .None {w.dirty = true}
 		}
 	case .Source_Row:
 		changes_source_pick(app, pane, hit.index)
 	case .Go_To_Pane:
 		changes_go_to_pane(app, w, pane)
-	case .Worktree_Chip:
-		changes_worktree_pick(app, pane, hit.index)
+	case .Worktree_Follow:
+		changes_worktree_pick(app, pane, "")
+	case .Worktree_Row:
+		if worktree := changes_worktree_listed(pane, hit.index); worktree != nil {
+			changes_worktree_pick(app, pane, worktree.path)
+		}
+	case .Worktree_Other:
+		changes_worktree_other_toggle(pane)
 	case .Split_Divider:
 		if ui.click_run_count(last_click, pane.id, x, y, e.time_ns) == 2 {
 			state.split = 0
@@ -1678,6 +1772,8 @@ changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> b
 		if pane == nil {continue}
 		if pane.state.turn_list_bar.active {pane.state.turn_list_bar, cleared = {}, true}
 		if pane.state.source_bar.active {pane.state.source_bar, cleared = {}, true}
+		if pane.state.worktree_bar.active {pane.state.worktree_bar, cleared = {}, true}
+		if ui.field_release(&pane.worktree_search) {cleared = true}
 		if ui.field_release(&pane.source_search) {cleared = true}
 		if pane.state.overview_drag.active {pane.state.overview_drag, cleared = {}, true}
 		if pane.state.h_bar.active {pane.state.h_bar, cleared = {}, true}
@@ -1726,6 +1822,9 @@ changes_scroll_hold_page :: proc(
 	case .Changes_Sources:
 		if !pane.state.panel_open {return}
 		result = views.changes_sources_page(&pane.state, g, x, y, hold.side)
+	case .Changes_Worktrees:
+		if !pane.state.panel_open {return}
+		result = views.changes_worktrees_page(&pane.state, g, x, y, hold.side)
 	case .Changes_Overview:
 		result = views.changes_overview_page(&pane.state, g, x, y, hold.side)
 		if result == .Paged {_ = views.changes_scroll_diff(&pane.state, g, 0)}
@@ -1819,8 +1918,13 @@ changes_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 		return "Layout, fold and filter"
 	case .Source_Row:
 		return views.changes_source_row_label(view, hit.index)
-	case .Worktree_Chip:
-		if hit.index >= 0 && hit.index < len(view.worktree_labels) {return view.worktree_labels[hit.index]}
+	case .Worktree_Row:
+		return changes_worktree_tooltip(pane, changes_worktree_listed(pane, hit.index))
+	case .Worktree_Follow:
+		model := &pane.model
+		if model.worktree_follow >= 0 && model.worktree_follow < len(model.worktrees) {
+			return changes_worktree_tooltip(pane, &model.worktrees[model.worktree_follow])
+		}
 	case .Overview:
 		return "Overview: click or drag to scroll"
 	case .Hooks:
@@ -2021,10 +2125,21 @@ when AIO_CONTROL {
 						rect := views.changes_turn_row_rect(g, &pane.state, view, i)
 						if rect.height > 0 {state_rect(r, changes_report_key("turn_row", i, "rect"), rect)}
 					}
-					for chip, i in g.worktree_chips {
-						state_rect(r, changes_report_key("worktree_chip", i, "rect"), chip)
-						state_text(r, changes_report_key("worktree_chip", i, "label"), view.worktree_labels[i])
+					groups := CHANGES_WORKTREE_GROUPS
+					for at, i in view.worktree_list {
+						row := &view.worktree_rows[at]
+						rect := views.changes_worktree_row_rect(g, &pane.state, i)
+						state_rect(r, changes_report_key("worktree_row", i, "rect"), rect)
+						state_text(r, changes_report_key("worktree_row", i, "label"), row.name)
+						state_text(r, changes_report_key("worktree_row", i, "group"), groups[row.group])
+						state_value(r, changes_report_key("worktree_row", i, "count"), row.files)
+						state_text(r, changes_report_key("worktree_row", i, "path"), pane.model.worktrees[at].path)
 					}
+					state_value(r, "changes.worktree_rows", len(view.worktree_list))
+					state_rect(r, "changes.worktree_follow_rect", g.worktree_follow)
+					state_rect(r, "changes.worktree_search_rect", g.worktree_search)
+					state_rect(r, "changes.worktree_other_rect", views.changes_worktree_other_rect(g, &pane.state))
+					state_value(r, "changes.worktree_highlight", pane.worktree_highlight)
 				}
 				if pane.state.tools_open {
 					for row, i in g.tools_rows {state_rect(r, changes_report_key("tools_row", i, "rect"), row)}
@@ -2106,15 +2221,23 @@ when AIO_CONTROL {
 		state_value(r, "changes.count", len(app.changes_panes))
 		state_value(r, "changes.active", changes_active(w))
 		worktree := ""
+		counted := 0
 		if pane != nil {
 			if plain, ok := pane.model.content.(Result_Plain); ok {worktree = plain.worktree}
+			for item in pane.model.worktrees {
+				if item.counted {counted += 1}
+			}
 		}
 		state_text(r, "changes.scope", scope)
 		state_text(r, "changes.agent", pane != nil ? pane.model.agent_label : "")
 		state_value(r, "changes.agents", pane != nil ? len(pane.model.agents) : 0)
 		state_text(r, "changes.worktree", worktree)
 		state_value(r, "changes.following", pane != nil && pane.model.view.following)
-		state_value(r, "changes.worktrees", pane != nil ? len(pane.model.worktree_paths) : 0)
+		state_value(r, "changes.worktrees", pane != nil ? len(pane.model.worktrees) : 0)
+		state_value(r, "changes.worktrees_counted", counted)
+		state_value(r, "changes.worktree_other", pane != nil ? pane.model.worktree_other : 0)
+		state_value(r, "changes.worktree_other_open", pane != nil && pane.worktree_other_open)
+		state_text(r, "changes.worktree_search", pane != nil ? ui.field_string(&pane.worktree_search) : "")
 		state_text(r, "changes.notice", notice)
 		state_value(r, "changes.turns", turn_count)
 		state_value(r, "changes.first", first)

@@ -2,6 +2,7 @@ package app_test
 
 import "aio:syntax"
 import "aio:turns"
+import "aio:views"
 import "core:fmt"
 import "core:log"
 import "core:os"
@@ -1052,15 +1053,21 @@ turn_worker_plain_follows_the_agent_and_honours_a_pick :: proc(t: ^testing.T) {
 	testing.expectf(t, strings.has_suffix(followed.worktree, "/wt-a"), "worktree %q", followed.worktree)
 	testing.expect(t, followed.following)
 	if !testing.expect_value(t, len(followed.worktrees), 2) {return}
-	testing.expect_value(t, followed.worktrees[0], followed.worktree)
-	testing.expectf(t, strings.has_suffix(followed.worktrees[1], "/repo"), "worktrees %v", followed.worktrees)
+	main := followed.worktrees[0]
+	testing.expectf(t, strings.has_suffix(main.path, "/repo"), "worktrees %v", followed.worktrees)
+	testing.expect_value(t, followed.worktrees[1].path, followed.worktree)
+	testing.expect_value(t, followed.followed, followed.worktree)
+	testing.expect_value(t, followed.worktrees[1].branch, "wt-a")
+	testing.expect(t, followed.worktrees[1].agent >= base, "the agent's turn changed wt-a")
+	testing.expect_value(t, main.agent, 0)
 	if !testing.expect_value(t, len(followed.diff.files), 1) {return}
 	testing.expect_value(t, followed.diff.files[0].new_path, "a.txt")
 
-	picked, picked_ok := worker_plain_for(t, &f, f.repo, KEY_A, followed.worktrees[1])
+	picked, picked_ok := worker_plain_for(t, &f, f.repo, KEY_A, main.path)
 	if !picked_ok {return}
 	defer worker_release(picked)
-	testing.expect_value(t, picked.worktree, followed.worktrees[1])
+	testing.expect_value(t, picked.worktree, main.path)
+	testing.expect_value(t, picked.followed, followed.worktree)
 	testing.expect(t, !picked.following)
 	testing.expect_value(t, len(picked.diff.files), 0)
 
@@ -1070,6 +1077,129 @@ turn_worker_plain_follows_the_agent_and_honours_a_pick :: proc(t: ^testing.T) {
 	defer worker_release(other)
 	testing.expectf(t, strings.has_suffix(other.worktree, "/repo"), "worktree %q", other.worktree)
 	testing.expect(t, other.following)
+}
+
+@(private = "file")
+worker_info :: proc(list: []app.Worktree_Info, suffix: string) -> app.Worktree_Info {
+	for info in list {
+		if strings.has_suffix(info.path, suffix) {return info}
+	}
+	return {}
+}
+
+@(test)
+turn_worker_plain_counts_and_describes_every_worktree :: proc(t: ^testing.T) {
+	f: Worker_Fixture
+	defer worker_stop(&f)
+	if !worker_start(t, &f) {return}
+	staged, staged_ok := worker_worktree(t, &f, "wt-staged")
+	_, merged_ok := worker_worktree(t, &f, "wt-merged")
+	ahead, ahead_ok := worker_worktree(t, &f, "wt-ahead")
+	if !staged_ok || !merged_ok || !ahead_ok {return}
+	detached := fmt.tprintf("%s/wt-detached", f.root)
+	if !worker_git(t, f.repo, "worktree", "add", "-q", "--detach", detached) {return}
+	// wt-staged: a staged edit, an unstaged one and a new file. wt-ahead: a commit of its own.
+	if !worker_write_at(t, fmt.tprintf("%s/a.txt", staged), "staged\n") {return}
+	if !worker_git(t, staged, "add", "a.txt") {return}
+	if !worker_write_at(t, fmt.tprintf("%s/a.txt", staged), "staged and then edited again\n") {return}
+	if !worker_write_at(t, fmt.tprintf("%s/b.txt", staged), "unstaged\n") {return}
+	if !worker_write_at(t, fmt.tprintf("%s/c.txt", staged), "new\n") {return}
+	if !worker_write_at(t, fmt.tprintf("%s/a.txt", ahead), "ahead\n") {return}
+	if !worker_git(t, ahead, "commit", "-q", "-am", "ahead") {return}
+
+	first, first_ok := worker_plain_for(t, &f, f.repo, KEY_A, "")
+	if !first_ok {return}
+	defer worker_release(first)
+	if !testing.expect_value(t, len(first.worktrees), 5) {return}
+	testing.expect(t, first.main_branch != "", "the main worktree's branch")
+	// The shown worktree comes counted; its branch is never merged into itself.
+	main := worker_info(first.worktrees, "/repo")
+	testing.expect(t, main.counted, "the shown worktree is counted with the result")
+	testing.expect_value(t, main.counts, turns.Status_Counts{})
+	testing.expect(t, !main.merged, "the main worktree is not merged")
+	testing.expect_value(t, main.branch, first.main_branch)
+	testing.expect(t, main.tip > 0, "the main branch's tip time")
+	testing.expect_value(t, worker_info(first.worktrees, "/wt-staged").branch, "wt-staged")
+	// A branch with no commit of its own is merged; one ahead of the main worktree is not.
+	testing.expect(t, worker_info(first.worktrees, "/wt-merged").merged, "wt-merged is merged")
+	testing.expect(t, !worker_info(first.worktrees, "/wt-ahead").merged, "wt-ahead is not merged")
+	loose := worker_info(first.worktrees, "/wt-detached")
+	testing.expect_value(t, loose.branch, "")
+	testing.expect_value(t, len(loose.head), 7)
+	testing.expect(t, !loose.merged && loose.tip == 0, "a detached worktree has no branch to merge or date")
+
+	// The others' counts follow, taken between jobs.
+	Counted :: struct {
+		path:   string,
+		counts: turns.Status_Counts,
+	}
+	counted := make([dynamic]Counted, context.temp_allocator)
+	for len(counted) < 4 {
+		result, result_ok := worker_await(t, &f, app.Result_Counts)
+		if !result_ok {return}
+		for count in result.counts {
+			append(&counted, Counted{strings.clone(count.path, context.temp_allocator), count.counts})
+		}
+		worker_release(result)
+	}
+	find :: proc(counted: []Counted, suffix: string) -> turns.Status_Counts {
+		for item in counted {
+			if strings.has_suffix(item.path, suffix) {return item.counts}
+		}
+		return {staged = -1}
+	}
+	want := turns.Status_Counts{staged = 1, unstaged = 2, changed = 2, untracked = 1}
+	testing.expect_value(t, find(counted[:], "/wt-staged"), want)
+	testing.expect_value(t, find(counted[:], "/wt-ahead"), turns.Status_Counts{})
+	testing.expect_value(t, find(counted[:], "/wt-merged"), turns.Status_Counts{})
+	testing.expect_value(t, find(counted[:], "/wt-detached"), turns.Status_Counts{})
+
+	// Once counted, every worktree's counts come with the next result.
+	second, second_ok := worker_plain_for(t, &f, staged, KEY_A, "")
+	if !second_ok {return}
+	defer worker_release(second)
+	for info in second.worktrees {testing.expectf(t, info.counted, "%s is counted", info.path)}
+	testing.expect_value(t, worker_info(second.worktrees, "/wt-staged").counts, want)
+
+	// Each count promises exactly what selecting that scope shows, including a file with both staged and
+	// unstaged edits only once in Uncommitted, and untracked files only in Uncommitted.
+	scopes := [?]views.Changes_Scope{.Uncommitted, .Staged, .Unstaged}
+	for mode in turns.Plain_Mode {
+		job := app.Job_Plain{pane = 2, request = 10, directory = staged, mode = mode}
+		if !worker_post(t, &f, job) {return}
+		result, ok := worker_await(t, &f, app.Result_Plain)
+		if !ok {return}
+		info := worker_info(result.worktrees, "/wt-staged")
+		count := app.changes_worktree_files(info.counts, info.counted, scopes[mode])
+		testing.expect_value(t, count, len(result.diff.files) + result.omitted)
+		worker_release(result)
+	}
+	unselected, unselected_ok := worker_plain_for(t, &f, f.repo, KEY_A, "")
+	if !unselected_ok {return}
+	worker_release(unselected)
+
+	// A worktree not currently selected refreshes when the watcher sees its new file, and staging without
+	// changing file contents refreshes through its index watch.
+	if !worker_write_at(t, fmt.tprintf("%s/d.txt", staged), "another new file\n") {return}
+	await_count :: proc(t: ^testing.T, f: ^Worker_Fixture, want: turns.Status_Counts) -> bool {
+		start := time.tick_now()
+		for time.tick_since(start) < WAIT {
+			result, ok := worker_await(t, f, app.Result_Counts)
+			if !ok {return false}
+			matched := false
+			for count in result.counts {
+				if strings.has_suffix(count.path, "/wt-staged") && count.counts == want {matched = true}
+			}
+			worker_release(result)
+			if matched {return true}
+		}
+		return testing.expect(t, false, "the changed worktree's cached count did not refresh")
+	}
+	want.untracked = 2
+	if !await_count(t, &f, want) {return}
+	if !worker_git(t, staged, "add", "-A") {return}
+	want = {staged = 4, changed = 4}
+	if !await_count(t, &f, want) {return}
 }
 
 @(test)

@@ -344,31 +344,69 @@ a_git_scope_result_lists_no_turns_and_counts_what_was_left_out :: proc(t: ^testi
 }
 
 @(test)
-a_git_scope_result_names_its_worktree_and_lists_every_worktree :: proc(t: ^testing.T) {
+a_git_scope_result_names_its_worktrees_and_groups_them :: proc(t: ^testing.T) {
 	state: app.App
 	defer app.changes_app_destroy(&state.changes_state)
 	pane := pane_start(&state, .Repository)
 	if pane == nil {return}
 	pane.scope = .Unstaged
 	view := &pane.model.view
-	paths := []string{"C:/work/odin", "C:/other/odin", "C:/work/odin-wt-a"}
+	now := time.to_unix_nanoseconds(time.now()) / 1_000_000
+	hour, day := i64(3_600_000), i64(86_400_000)
+	infos := []app.Worktree_Info {
+		{path = "C:/work/odin", branch = "main", counted = true, counts = {unstaged = 1, changed = 2}, tip = now - hour},
+		{path = "C:/work/odin-wt-a", branch = "feat/wt-a", head = "abc1234", counted = true, agent = now - 2 * day},
+		{path = "C:/other/odin", head = "def5678", counted = true, counts = {untracked = 3}},
+		{path = "C:/work/odin-old", branch = "old", counted = true, merged = true, tip = now - hour},
+		{path = "C:/work/odin-t3-x", branch = "t3/ui-icons", head = "0123456", tip = now - 30 * day},
+	}
 	plain := app.Result_Plain {
-		pane      = pane.id,
-		diff      = {files = []turns.Diff_File{file_of("a.txt")}},
-		worktree  = "C:/work/odin-wt-a",
-		worktrees = paths,
-		following = true,
+		pane          = pane.id,
+		diff          = {files = []turns.Diff_File{file_of("a.txt")}},
+		worktree      = "C:/work/odin-wt-a",
+		followed      = "C:/work/odin-wt-a",
+		worktrees     = infos,
+		main_worktree = "C:/work/odin",
+		following     = true,
 	}
 	app.changes_fill_plain(&state, pane, &plain)
 	testing.expect_value(t, view.worktree, "odin-wt-a")
 	testing.expect_value(t, view.following, true)
-	if !testing.expect_value(t, len(pane.model.worktree_labels), 4) {return}
-	testing.expect_value(t, pane.model.worktree_labels[0], "Follow the agent")
-	testing.expect_value(t, pane.model.worktree_labels[1], "odin \u00b7 work")
-	testing.expect_value(t, pane.model.worktree_labels[2], "odin \u00b7 other")
-	testing.expect_value(t, pane.model.worktree_labels[3], "odin-wt-a")
-	testing.expect_value(t, pane.model.worktree_paths[1], "C:/other/odin")
-	testing.expect_value(t, len(view.ambiguous), 1)
+	worktrees := pane.model.worktrees[:]
+	if !testing.expect_value(t, len(worktrees), 5) {return}
+	// A branch names its row; a detached worktree its commit. The folder shows when it says more.
+	testing.expect_value(t, worktrees[0].name, "main")
+	testing.expect_value(t, worktrees[0].folder, "odin")
+	testing.expect_value(t, worktrees[1].folder, "")
+	testing.expect_value(t, worktrees[2].name, "detached at def5678")
+	testing.expect_value(t, worktrees[2].folder, "odin")
+	testing.expect_value(t, worktrees[4].folder, "odin-t3-x")
+	testing.expect_value(t, pane.model.worktree_follow, 1)
+	// Unstaged: the main worktree has a file, the agent's is active this week, the rest fold away, the
+	// detached one's untracked files not being Unstaged changes.
+	rows := pane.model.worktree_rows[:]
+	testing.expect_value(t, rows[0].group, views.Changes_Worktree_Group.Changes)
+	testing.expect_value(t, rows[0].files, 1)
+	testing.expect_value(t, rows[1].group, views.Changes_Worktree_Group.Week)
+	testing.expect_value(t, rows[2].group, views.Changes_Worktree_Group.Other)
+	testing.expect_value(t, rows[3].group, views.Changes_Worktree_Group.Other)
+	testing.expect_value(t, rows[4].group, views.Changes_Worktree_Group.Other)
+	testing.expect_value(t, rows[4].files, -1)
+	testing.expect_value(t, pane.model.worktree_other, 3)
+	if !testing.expect_value(t, len(pane.model.worktree_list), 2) {return}
+	testing.expect_value(t, pane.model.worktree_list[0], 0)
+	testing.expect_value(t, pane.model.worktree_list[1], 1)
+	// Uncommitted counts every changed and untracked file.
+	pane.scope = .Uncommitted
+	app.changes_fill_plain(&state, pane, &plain)
+	testing.expect_value(t, pane.model.worktree_rows[0].files, 2)
+	testing.expect_value(t, pane.model.worktree_rows[2].files, 3)
+	testing.expect_value(t, pane.model.worktree_rows[2].group, views.Changes_Worktree_Group.Changes)
+	// A count the worker took later lands on the worktree with that path.
+	counts := []app.Worktree_Count{{path = "C:/work/odin-t3-x", counts = {changed = 9}}}
+	app.changes_worktree_counts(&state, counts)
+	testing.expect_value(t, pane.model.worktree_rows[4].files, 9)
+	testing.expect_value(t, pane.model.worktree_list[0], 4)
 
 	plain.following = false
 	app.changes_fill_plain(&state, pane, &plain)

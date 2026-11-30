@@ -846,7 +846,7 @@ diff_plain :: proc(
 }
 
 // HEAD, or the empty tree of the repository's object format when there is no commit yet.
-@(private = "file", require_results)
+@(private, require_results)
 plain_base :: proc(worktree: string, cancel: ^Git_Cancel) -> (base: string, err: Error) {
 	head_args := [?]string{"rev-parse", "--verify", "--quiet", "HEAD"}
 	head := git_run(head_args[:], {cwd = worktree, cancel = cancel}, context.allocator) or_return
@@ -865,7 +865,7 @@ plain_base :: proc(worktree: string, cancel: ^Git_Cancel) -> (base: string, err:
 // One `git diff`, whose output the caller reads. git diff refreshes the index when file times changed
 // but contents did not, and rewrites .git/index to say so even with optional locks off; the user's
 // index stays as it is with autoRefreshIndex off. The prefix is explicit as in diff_entries.
-@(private = "file", require_results)
+@(private, require_results)
 plain_diff :: proc(
 	worktree: string,
 	revisions, tail: []string,
@@ -925,10 +925,12 @@ plain_untracked :: proc(
 }
 
 // One entry of `git worktree list`: `path` is absolute with '/' separators, `head` the commit checked out
-// ("" for an unborn branch or a bare repository). A prunable worktree's directory is gone.
+// ("" for an unborn branch or a bare repository), `branch` its branch's short name ("" when detached). A
+// prunable worktree's directory is gone.
 Worktree :: struct {
 	path:     string,
 	head:     Oid,
+	branch:   string,
 	bare:     bool,
 	prunable: bool,
 }
@@ -952,6 +954,7 @@ worktrees_list :: proc(
 	defer if err != .None {
 		delete(current.path, allocator)
 		delete(current.head, allocator)
+		delete(current.branch, allocator)
 		worktrees_destroy(found[:], allocator)
 	}
 	// A block is its attribute records and an empty record after them.
@@ -971,6 +974,9 @@ worktrees_list :: proc(
 			if strings.trim_left(value, "0") != "" {current.head = git_clone(value, allocator) or_return}
 		case "bare":
 			current.bare = true
+		case "branch":
+			name := strings.trim_prefix(value, "refs/heads/")
+			current.branch = git_clone(name, allocator) or_return
 		case "prunable":
 			current.prunable = true
 		}
@@ -993,6 +999,7 @@ worktrees_destroy :: proc(list: []Worktree, allocator := context.allocator) {
 	for entry in list {
 		delete(entry.path, allocator)
 		delete(entry.head, allocator)
+		delete(entry.branch, allocator)
 	}
 	delete(list, allocator)
 }

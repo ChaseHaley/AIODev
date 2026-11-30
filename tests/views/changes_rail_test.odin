@@ -392,26 +392,25 @@ changes_panel_lists_the_sources_beside_the_source :: proc(t: ^testing.T) {
 	testing.expect_value(t, views.changes_source_rows(&view), 4)
 	view.agent_rows = listed[:]
 
-	// A git scope shows its worktree chips under the heading instead of turns, and the strip goes.
-	labels := [3]string{"Follow the agent", "odin-wt-a", "odin-wt-b"}
+	// A git scope lists its worktrees under the heading instead of turns, and the strip goes.
+	trees := [2]views.Changes_Worktree_Row{{name = "odin-wt-a", files = 2}, {name = "odin-wt-b", files = 1}}
+	order := [2]int{0, 1}
 	view.scope, view.turns, view.first, view.last = .Uncommitted, nil, -1, -1
-	view.worktree_labels, view.worktree_current = labels[:], 1
+	view.worktree_rows, view.worktree_list, view.worktree_current = trees[:], order[:], 1
 	git := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
-	if !testing.expect_value(t, len(git.worktree_chips), 3) {return}
-	testing.expect(t, git.worktree_caption.y >= git.detail_title.y + git.detail_title.height)
-	testing.expect(t, git.worktree_chips[0].y >= git.worktree_caption.y + git.worktree_caption.height)
-	testing.expect_value(t, git.worktree_chips[0].x, git.detail_title.x)
+	testing.expect(t, git.worktree_follow.y >= git.detail_title.y + git.detail_title.height)
+	testing.expect_value(t, git.worktree_follow.x, git.detail_title.x)
 	testing.expect_value(t, git.turns_caption, render.Rect{})
 	testing.expect_value(t, git.strip, render.Rect{})
 	testing.expect_value(t, git.go_to_pane, render.Rect{})
 	testing.expect_value(t, views.changes_source_current(&view), 6)
-	x, y = middle(git.worktree_chips[2])
-	testing.expect_value(t, views.changes_hit(git, &view, &state, x, y), views.Changes_Hit{.Worktree_Chip, 2, 0})
-	// A git scope with no other worktrees has no Worktree section.
-	view.worktree_labels = nil
+	x, y = middle(views.changes_worktree_row_rect(git, &state, 1))
+	testing.expect_value(t, views.changes_hit(git, &view, &state, x, y), views.Changes_Hit{.Worktree_Row, 1, 0})
+	// A git scope without worktrees, outside a repository, has no worktree column.
+	view.worktree_rows, view.worktree_list = nil, nil
 	lone := views.changes_geometry({0, 0, 900, 600}, 1, &view, &f.text)
-	testing.expect_value(t, len(lone.worktree_chips), 0)
-	testing.expect_value(t, lone.worktree_caption, render.Rect{})
+	testing.expect_value(t, len(lone.worktree_items), 0)
+	testing.expect_value(t, lone.worktree_follow, render.Rect{})
 
 	// The panel never leaves a short or narrow pane.
 	tiny := views.changes_geometry({0, 0, 900, 200}, 1, &view, &f.text)

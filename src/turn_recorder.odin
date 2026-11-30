@@ -856,6 +856,9 @@ turn_results :: proc(app: ^App) {
 		case Result_Live:
 			changes_turns_live(app, value.repositories)
 			turn_result_destroy(&result)
+		case Result_Counts:
+			changes_worktree_counts(app, value.counts)
+			turn_result_destroy(&result)
 		case Result_Query, Result_Plain:
 			// The model owns both from here.
 			changes_model_result(app, result)

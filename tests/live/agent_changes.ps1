@@ -178,11 +178,42 @@ function Resize-Window($cols) {
     if ($LASTEXITCODE -ne 0 -and "$result" -notlike '*resize timed out*') { throw "aioctl resize ${cols}x46: $result" }
     Start-Sleep -Milliseconds 600
 }
-# Worktrees the journey adds beside the repository; the picker reports them with '/' separators.
+# Worktrees the journey adds beside the repository; the picker reports them with '/' separators. wt-c is
+# detached and no agent works in it, so it folds under Other worktrees.
 $wtA = "$work-wt-a"
 $wtB = "$work-wt-b"
+$wtC = "$work-wt-c"
 $workPath = $work -replace '\\', '/'
 $wtAPath = $wtA -replace '\\', '/'
+$wtCPath = $wtC -replace '\\', '/'
+# The listed worktree row of the open panel whose path is `$path`.
+function Worktree-Row($s, $path) {
+    $rows = [int]$s['changes.worktree_rows']
+    for ($i = 0; $i -lt $rows; $i++) { if ($s["changes.worktree_row.$i.path"] -eq $path) { return $i } }
+    $paths = @(0..($rows - 1) | ForEach-Object { "$_=$($s["changes.worktree_row.$_.path"])" }) -join ', '
+    throw "no worktree row lists $path; saw $paths"
+}
+# Polls until the worktree row of `$path` reports every field in `$want`, such as its count once the worker
+# has taken it.
+function Await-Worktree($path, $want, $label, $seconds = 20) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ($true) {
+        $s = State
+        $rows = [int]$s['changes.worktree_rows']
+        $row = @(0..([Math]::Max($rows, 1) - 1) | Where-Object { $s["changes.worktree_row.$_.path"] -eq $path })
+        if ($row.Count -eq 1) {
+            $miss = @($want.Keys | Where-Object { "$($s["changes.worktree_row.$($row[0]).$_"])" -ne "$($want[$_])" })
+            if ($miss.Count -eq 0) { [Console]::Out.WriteLine("PASS $label"); return $s }
+        }
+        if ((Get-Date) -ge $deadline) {
+            $seen = @(0..($rows - 1) | ForEach-Object {
+                "$($s["changes.worktree_row.$_.path"]):$($s["changes.worktree_row.$_.group"])/$($s["changes.worktree_row.$_.count"])"
+            }) -join ', '
+            throw "$label timed out; rows $seen"
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
 function Remove-Worktree($path) {
     if (-not (Test-Path -LiteralPath $path)) { return }
     $previous = $ErrorActionPreference
@@ -241,7 +272,7 @@ function Start-Pair($tab, $tag, $directoryA, $directoryB, $targetA, $targetB, $f
 }
 
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
-foreach ($path in @($wtA, $wtB)) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force } }
+foreach ($path in @($wtA, $wtB, $wtC)) { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force } }
 New-Item -ItemType Directory -Path $work | Out-Null
 Git init -q
 Set-Content -LiteralPath (Join-Path $work 'a.txt') -Value @('one', 'two', 'three')
@@ -468,12 +499,60 @@ try {
     Equal $s['changes.worktrees'] 2 'the picker lists the main worktree and the new one'
     Equal $s['changes.file.0.path'] 'a.txt' 'the followed worktree lists its modified file'
     Aio capture --out "$data/agent-worktree.png" | Out-Null
-    # The panel lists Follow the agent, the followed worktree, then the folder's own.
+    # A detached worktree that no agent worked in, which the next listing folds under Other worktrees.
+    Git worktree add --detach $wtC
+    # The panel's right column: Follow the agent, current while following, the search and the worktrees.
     $s = Open-Panel
-    Like $s['changes.worktree_chip.0.label'] '*Follow*' 'the first worktree chip follows the agent'
-    Click-Rect $s 'changes.worktree_chip.2.rect'
+    Assert-Shown $s 'changes.worktree_follow_rect'
+    Assert-Shown $s 'changes.worktree_search_rect'
+    $row = Worktree-Row $s $wtAPath
+    Equal $s["changes.worktree_row.$row.label"] 'agent-a' 'a worktree row is named by its branch'
+    Equal $s["changes.worktree_row.$row.group"] 'changes' 'the followed worktree is listed with its uncommitted change'
+    Equal $s["changes.worktree_row.$row.count"] 1 'the followed worktree counts its file'
+    Click-Rect $s "changes.worktree_row.$(Worktree-Row $s $workPath).rect"
     Await-State @{ 'changes.following' = 'false'; 'changes.worktree' = $workPath; 'changes.panel_open' = 'true' } `
-        'the worktree chip switches back to the main worktree and the panel stays open' | Out-Null
+        'the worktree row switches to the main worktree and the panel stays open' | Out-Null
+    $s = Await-State @{ 'changes.worktrees' = 3; 'changes.worktree_other' = 1; 'changes.worktree_other_open' = 'false' } `
+        'the new detached worktree folds under Other worktrees'
+    Await-Worktree $workPath @{ 'group' = 'changes'; 'count' = 3 } 'the main worktree counts its three uncommitted files' | Out-Null
+    # Zoomed, the pane is wide: the owner's captures of the list, folded and with Other worktrees unfolded.
+    Aio command pane.zoom | Out-Null
+    Start-Sleep -Milliseconds 600
+    $s = Await-State @{ 'changes.panel_open' = 'true' } 'the zoomed pane keeps its panel'
+    Aio capture --out "$data/agent-worktrees-wide.png" | Out-Null
+    Click-Rect $s 'changes.worktree_other_rect'
+    $s = Await-State @{ 'changes.worktree_other_open' = 'true'; 'changes.worktree_rows' = 3 } 'Other worktrees unfolds'
+    $row = Worktree-Row $s $wtCPath
+    Equal $s["changes.worktree_row.$row.group"] 'other' 'the detached worktree is under Other worktrees'
+    Like $s["changes.worktree_row.$row.label"] 'detached at *' 'a detached worktree is named by its commit'
+    Aio capture --out "$data/agent-worktrees-other.png" | Out-Null
+    Click-Rect $s 'changes.worktree_other_rect'
+    $s = Await-State @{ 'changes.worktree_other_open' = 'false'; 'changes.worktree_rows' = 2 } 'Other worktrees folds again'
+    # Pressing the worktrees' search sends the keys there: a search lists its matches flat, Down and Enter pick.
+    Click-Rect $s 'changes.worktree_search_rect'
+    $leaf = Split-Path -Leaf $work
+    Aio type $leaf | Out-Null
+    $s = Await-State @{ 'changes.worktree_search' = $leaf; 'changes.source_search' = ''; 'changes.worktree_highlight' = 0 } `
+        'typing goes to the worktree search, its first match highlighted'
+    Equal $s['changes.worktree_rows'] 3 'the search lists every worktree whose path holds the word, the folded one too'
+    $target = $s['changes.worktree_row.1.path']
+    Aio key Down | Out-Null
+    Await-State @{ 'changes.worktree_highlight' = 1 } 'Down moves to the second match' | Out-Null
+    Aio key Enter | Out-Null
+    Await-State @{ 'changes.worktree' = $target; 'changes.following' = 'false'; 'changes.panel_open' = 'true' } `
+        'Enter shows the highlighted worktree' | Out-Null
+    Aio key Esc | Out-Null
+    Await-State @{ 'changes.worktree_search' = ''; 'changes.panel_open' = 'true' } 'Escape empties the worktree search' | Out-Null
+    Aio command pane.zoom | Out-Null
+    Start-Sleep -Milliseconds 600
+    $s = Await-State @{ 'changes.panel_open' = 'true' } 'the pane back in its split keeps its panel'
+    Aio capture --out "$data/agent-worktrees-narrow.png" | Out-Null
+    # Follow the agent leads back to the worktree the agent changed.
+    Click-Rect $s 'changes.worktree_follow_rect'
+    $s = Await-State @{ 'changes.following' = 'true'; 'changes.worktree' = $wtAPath; 'changes.settled' = 'true' } `
+        'Follow the agent shows the agent worktree again'
+    Click-Rect $s "changes.worktree_row.$(Worktree-Row $s $workPath).rect"
+    Await-State @{ 'changes.following' = 'false'; 'changes.worktree' = $workPath } 'the main worktree is picked again' | Out-Null
     Close-Panel | Out-Null
     $s = Await-State @{
         'changes.following' = 'false'; 'changes.worktree' = $workPath; 'changes.dropdown_open' = 'false'
@@ -761,7 +840,7 @@ try {
     $current = [int]$s['changes.source_current']
     Equal $s["changes.source_row.$current.label"] $s['changes.agent'] 'the current row is the reviewer'
     Equal $s["changes.source_row.$current.group"] 'Open panes' "the reviewer is listed with the open panes"
-    Equal $s['changes.worktree_chip.0.rect'] '' 'the agent scope has no worktree chips'
+    Assert-Hidden $s 'changes.worktree_follow_rect'
     Assert-Shown $s 'changes.go_to_pane_rect'
     Assert-Shown $s 'changes.source_search_rect'
     Aio capture --out "$data/agent-row-panel.png" | Out-Null
@@ -786,7 +865,7 @@ try {
     Click-Rect $s "changes.source_row.$(Source-Row $s 'Uncommitted changes').rect"
     $s = Await-State @{ 'changes.scope' = 'uncommitted'; 'changes.panel_open' = 'true'; 'changes.settled' = 'true' } `
         'the Uncommitted row shows the git scope'
-    Assert-Shown $s 'changes.worktree_chip.0.rect'
+    Assert-Shown $s 'changes.worktree_follow_rect'
     Aio capture --out "$data/agent-sources-git.png" | Out-Null
     Click-Rect $s "changes.source_row.$(Source-Row $s $reviewer).rect"
     $s = Await-State @{
@@ -1964,6 +2043,6 @@ try {
     Aio capture --out "$data/agent-new-pane-defaults.png" | Out-Null
 } finally {
     & $ctl --name $name stop | Out-Null
-    foreach ($path in @($wtA, $wtB)) { Remove-Worktree $path }
+    foreach ($path in @($wtA, $wtB, $wtC)) { Remove-Worktree $path }
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
 }

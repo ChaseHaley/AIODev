@@ -1128,13 +1128,71 @@ worktrees_list_names_the_main_worktree_first_and_flags_a_deleted_one_prunable ::
 		if strings.equal_fold(entry.path, locked_path) {
 			found_locked = true
 			testing.expect(t, !entry.prunable, "a locked worktree is not prunable")
+			testing.expect_value(t, entry.branch, "locked")
 		} else if strings.equal_fold(entry.path, gone_path) {
 			found_gone = true
 			testing.expect(t, entry.prunable, "a deleted worktree is prunable")
+			testing.expect_value(t, entry.branch, "gone")
 		}
 	}
 	testing.expect(t, found_locked, "the locked worktree is listed")
 	testing.expect(t, found_gone, "the deleted worktree is listed")
+}
+
+@(test)
+status_count_counts_files_by_where_their_changes_are :: proc(t: ^testing.T) {
+	text := strings.concatenate(
+		{
+			"M  staged.txt\x00",
+			" M unstaged.txt\x00",
+			"MM both.txt\x00",
+			"R  new.txt\x00old.txt\x00",
+			"UU conflict.txt\x00",
+			"?? fresh.txt\x00",
+			"?? nested/\x00",
+			"!! ignored.txt\x00",
+		},
+		context.temp_allocator,
+	)
+	counts := turns.status_count(text)
+	testing.expect_value(t, counts, turns.Status_Counts{staged = 3, unstaged = 3, changed = 5, untracked = 1})
+	testing.expect_value(t, turns.status_count(""), turns.Status_Counts{})
+}
+
+@(test)
+status_counts_match_plain_diffs_for_undone_index_edits_and_renames :: proc(t: ^testing.T) {
+	setup, ok := store_setup(t)
+	if !ok {return}
+	defer store_teardown(&setup)
+	repo := setup.repo
+	store_write(t, repo, "a.txt", "original\n")
+	store_write(t, repo, "b.txt", "other\n")
+	if !store_commit(t, repo) {return}
+	store_write(t, repo, "a.txt", "staged\n")
+	if _, added := store_git(t, repo, "add", "a.txt"); !added {return}
+	store_write(t, repo, "a.txt", "original\n")
+	store_write(t, repo, "fresh.txt", "untracked\n")
+	for renamed in 0 ..< 2 {
+		if renamed > 0 {
+			if _, moved := store_git(t, repo, "mv", "b.txt", "renamed.txt"); !moved {return}
+		}
+		counts, err := turns.status_counts(repo)
+		if !testing.expect_value(t, err, turns.Error.None) {return}
+		testing.expect_value(t, counts.staged, 1 + renamed)
+		testing.expect_value(t, counts.unstaged, 1)
+		testing.expect_value(t, counts.changed, renamed)
+		testing.expect_value(t, counts.untracked, 1)
+		for mode in turns.Plain_Mode {
+			patch, omitted, patch_error := turns.diff_plain(repo, mode, context.temp_allocator)
+			if !testing.expect_value(t, patch_error, turns.Error.None) {return}
+			diff, parsed := turns.diff_parse(patch, context.temp_allocator)
+			if !testing.expect(t, parsed) {return}
+			count := counts.changed + counts.untracked
+			if mode == .Staged {count = counts.staged}
+			if mode == .Unstaged {count = counts.unstaged}
+			testing.expect_value(t, count, len(diff.files) + omitted)
+		}
+	}
 }
 
 @(test)

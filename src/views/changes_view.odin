@@ -127,10 +127,21 @@ Changes_View :: struct {
 	source_search:    ^ui.Text_Field,
 	source_highlight: int,
 	source_agent:     int,
-	// The worktree chips of a git scope: "Follow the agent", then one per worktree, borrowed from the pane;
-	// `worktree_current` is the lit one.
-	worktree_labels: []string,
-	worktree_current: int,
+	// A git scope's worktree list (D-115), borrowed from the pane. `worktree_rows` holds every worktree;
+	// `worktree_list` the ones listed, in order (with changes, active this week, then the folded Other
+	// worktrees while unfolded; a search's matches, best first); `worktree_follow` is the row Follow the agent
+	// leads to and `worktree_current` the picked one (-1 for none or while following). `worktree_other` is how
+	// many the fold holds. `worktree_search` is the search field and `worktree_highlight` the listed row Up and
+	// Down reached (-1 for none).
+	worktree_rows:       []Changes_Worktree_Row,
+	worktree_list:       []int,
+	worktree_follow:     int,
+	worktree_current:    int,
+	worktree_other:      int,
+	worktree_other_open: bool,
+	worktree_search:     ^ui.Text_Field,
+	worktree_highlight:  int,
+	worktree_search_focused: bool,
 	// Newest first; empty in git scopes.
 	turns:       []Changes_Turn,
 	// The selected inclusive row range of `turns`, -1 when none.
@@ -273,11 +284,15 @@ Changes_Part :: enum u8 {
 	Label_Row,
 	Label_Edit,
 	// The panel's search field over the agents, a row of its source list (changes_source_rows: All agents, the
-	// listed agents, the git scopes) and its Go to pane button, and a chip of its Worktree section.
+	// listed agents, the git scopes) and its Go to pane button; and a git scope's Follow the agent row, the
+	// search field over the worktrees, a listed worktree's row and the Other worktrees fold.
 	Source_Search,
 	Source_Row,
 	Go_To_Pane,
-	Worktree_Chip,
+	Worktree_Follow,
+	Worktree_Search,
+	Worktree_Row,
+	Worktree_Other,
 	// The overview strip at the right edge of the diff.
 	Overview,
 	// The scrollbar along the diff's bottom edge, which scrolls the code sideways.
@@ -286,10 +301,10 @@ Changes_Part :: enum u8 {
 
 // What a point is over. `index` is the bar for the strip parts and the turn for Turn_Row; the file for
 // File_Header, Sticky_Header, Diff, Line, Gutter and Hunk_Select (-1 below the last file); the comment for
-// the comment parts; the source row for Source_Row and the chip for Worktree_Chip; the row for Tools_Row
-// (-1 on the menu's padding); the label for Label_Row (-1 on Label_Menu's padding); -1 for Filter_Field on
-// the filter popover's padding; else 0, as for the row's buttons (Fold_Button, Filter_Button,
-// Layout_Button, ...). `line` is the flat line in file `index`.
+// the comment parts; the source row for Source_Row and the place in worktree_list for Worktree_Row; the row
+// for Tools_Row (-1 on the menu's padding); the label for Label_Row (-1 on Label_Menu's padding); -1 for
+// Filter_Field on the filter popover's padding; else 0, as for the row's buttons (Fold_Button,
+// Filter_Button, Layout_Button, ...). `line` is the flat line in file `index`.
 Changes_Hit :: struct {
 	part:  Changes_Part,
 	index: int,
@@ -359,11 +374,14 @@ Changes_State :: struct {
 	strip_seen_room:          f32,
 	strip_seen_turns:         int,
 	strip_seen_first:         int,
-	// How far the turn rows and the source list are scrolled, in pixels, and their scrollbars' thumbs, held.
+	// How far the turn rows, the source list and the worktree list are scrolled, in pixels, and their
+	// scrollbars' thumbs, held.
 	turn_list_scroll:         int,
 	source_scroll:            int,
+	worktree_scroll:          int,
 	turn_list_bar:            ui.Scroll_Drag,
 	source_bar:               ui.Scroll_Drag,
+	worktree_bar:             ui.Scroll_Drag,
 	hover, press:             Changes_Hit,
 	// The control whose hover and press `motion` plays: it keeps fading after the pointer leaves.
 	lit:                      Changes_Hit,
@@ -417,16 +435,19 @@ Changes_Geometry :: struct {
 	// The panel under the summary. Its left column holds the search field, the All agents row, the list of
 	// agents with the items it scrolls over (in temporary memory) and their height, a hairline, and the git
 	// scopes' rows. Its right column holds the source's heading, the meta line with Go to pane, the section
-	// captions, the worktree chips (in temporary memory), the line under the strip that names the selected
-	// turns, and the turn rows.
+	// caption, the line under the strip that names the selected turns, and the turn rows; or for a git scope
+	// Follow the agent, the worktree search and the worktree list with its items (in temporary memory) and
+	// their height.
 	panel, source_column:                          render.Rect,
 	source_search, source_all, source_list, source_rule: render.Rect,
 	source_scopes:                                  [len(CHANGES_GIT_SCOPES)]render.Rect,
 	source_items:                                   []Changes_Source_Item,
 	source_total:                                   f32,
 	detail_title, detail_meta, go_to_pane:          render.Rect,
-	worktree_caption, turns_caption, turn_title:   render.Rect,
-	worktree_chips:                                 []render.Rect,
+	turns_caption, turn_title:                      render.Rect,
+	worktree_follow, worktree_search, worktree_list: render.Rect,
+	worktree_items:                                 []Changes_Worktree_Item,
+	worktree_total:                                 f32,
 	strip, step_back, step_forward, range_label:    render.Rect,
 	// The strip's "+N" markers for older (left) and newer (right) turns it can't show at the offset the
 	// layout was given; empty for a side that hides none.
@@ -785,7 +806,7 @@ changes_animated :: proc(hit: Changes_Hit) -> bool {
 	     .Comment_Edit, .Comment_Remove, .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block,
 	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
 	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
-	     .Worktree_Chip, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
+	     .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
 	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage:
 		return true
 	}
@@ -888,6 +909,7 @@ changes_draw :: proc(
 	}
 	state.turn_list_scroll = clamp(state.turn_list_scroll, 0, turn_list_limit(g, view))
 	_ = changes_scroll_sources(state, g, 0)
+	_ = changes_scroll_worktrees(state, g, 0)
 	state.diff_scroll = clamp(state.diff_scroll, 0, max(0, state.rows.total - int(g.diff.height)))
 	_ = changes_scroll_columns(state, g, view, 0)
 	g.selection_bar = changes_selection_place(g, view, state, text, mono)

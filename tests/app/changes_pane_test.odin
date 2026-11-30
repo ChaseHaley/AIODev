@@ -1030,11 +1030,19 @@ fill_four_files :: proc(
 	plain := app.Result_Plain {
 		pane      = pane.id,
 		worktree  = "C:/work/wt-a",
-		worktrees = {"C:/work/wt-a", "C:/work/wt-b"},
+		followed  = "C:/work/wt-a",
+		worktrees = two_worktrees[:],
 		diff      = {files = files},
 	}
 	app.changes_fill_plain(&f.state, pane, &plain)
 	return files
+}
+
+// wt-a on its branch with a staged file, and wt-b detached and not counted yet.
+@(private = "file")
+two_worktrees := [?]app.Worktree_Info {
+	{path = "C:/work/wt-a", branch = "wt-a", head = "aaaaaaa", counted = true, counts = {staged = 1, changed = 2}},
+	{path = "C:/work/wt-b", head = "bbbbbbb"},
 }
 
 @(test)
@@ -1105,7 +1113,7 @@ the_panel_opens_from_the_summary_and_ctrl_k_and_the_files_button_opens_the_list 
 
 	// A press outside the panel only closes it: the header it lands on does not fold.
 	chord(&f.state, w, .K, {.Control})
-	click(&f.state, w, {g.diff.x + 600, g.diff.y + 5, 4, 4})
+	click(&f.state, w, {g.diff.x + g.diff.width - 8, g.diff.y + 5, 4, 4})
 	testing.expect(t, !state.panel_open && !state.files_open)
 	testing.expect(t, !view.collapsed[0])
 
@@ -1163,7 +1171,7 @@ the_source_rows_and_the_search_choose_the_source_and_leave_the_panel_open :: pro
 	plain := app.Result_Plain {
 		pane      = pane.id,
 		worktree  = "C:/work/wt-a",
-		worktrees = {"C:/work/wt-a", "C:/work/wt-b"},
+		worktrees = two_worktrees[:],
 		diff      = {files = files},
 		agents    = agents,
 	}
@@ -1221,20 +1229,41 @@ the_source_rows_and_the_search_choose_the_source_and_leave_the_panel_open :: pro
 	click(&f.state, w, views.changes_source_row_rect(g, &pane.state, view, 3))
 	testing.expect_value(t, pane.scope, views.Changes_Scope.Uncommitted)
 
-	// The worktree chips: Follow the agent first, then each worktree.
+	// The worktrees: Follow the agent, wt-a with its staged file, and the detached wt-b folded under Other.
 	pane.scope = .Staged
 	previous := files
 	files = fill_four_files(&f, pane, lines, &hunks)
 	delete(previous)
 	g = app.changes_geometry_of(&f.state, w, pane, shown)
-	if !testing.expect_value(t, len(g.worktree_chips), 3) {return}
-	testing.expect_value(t, view.worktree_current, 0)
-	click(&f.state, w, g.worktree_chips[2])
-	testing.expect_value(t, pane.worktree_pick, "C:/work/wt-b")
-	g = app.changes_geometry_of(&f.state, w, pane, shown)
-	testing.expect_value(t, view.worktree_current, 2)
+	if !testing.expect_value(t, len(view.worktree_list), 1) {return}
+	testing.expect_value(t, view.worktree_other, 1)
+	testing.expect_value(t, view.worktree_current, -1)
+	testing.expect_value(t, view.worktree_rows[0].files, 1)
+	click(&f.state, w, views.changes_worktree_row_rect(g, &pane.state, 0))
+	testing.expect_value(t, pane.worktree_pick, "C:/work/wt-a")
 	testing.expect(t, pane.state.panel_open)
-	click(&f.state, w, g.worktree_chips[0])
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	testing.expect_value(t, view.worktree_current, 0)
+	click(&f.state, w, views.changes_worktree_other_rect(g, &pane.state))
+	testing.expect(t, pane.worktree_other_open)
+	testing.expect_value(t, len(pane.model.worktree_list), 2)
+	// Pressing the worktrees' search sends the keys there: Down and Enter pick, Escape empties it.
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	click(&f.state, w, g.worktree_search)
+	type_text(&f.state, w, "wt")
+	testing.expect_value(t, ui.field_string(&pane.worktree_search), "wt")
+	testing.expect_value(t, ui.field_string(&pane.source_search), "")
+	if !testing.expect_value(t, len(pane.model.worktree_list), 2) {return}
+	testing.expect_value(t, pane.worktree_highlight, 0)
+	tap(&f.state, w, .Arrow_Down)
+	testing.expect_value(t, pane.worktree_highlight, 1)
+	tap(&f.state, w, .Enter)
+	testing.expect_value(t, pane.worktree_pick, "C:/work/wt-b")
+	tap(&f.state, w, .Escape)
+	testing.expect_value(t, ui.field_string(&pane.worktree_search), "")
+	testing.expect(t, pane.state.panel_open)
+	g = app.changes_geometry_of(&f.state, w, pane, shown)
+	click(&f.state, w, g.worktree_follow)
 	testing.expect_value(t, pane.worktree_pick, "")
 }
 

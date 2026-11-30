@@ -18,9 +18,6 @@ import "cosmos:host"
 // result; the view borrows the diff from it, and owns the arrays that sit beside it.
 
 @(private = "file")
-WORKTREE_FOLLOW_LABEL :: "Follow the agent"
-
-@(private = "file")
 LIVE_DETAIL :: "Working\u2026"
 
 // An agent the panel lists, kept from the last result that read them. What the worker said of it is
@@ -159,13 +156,13 @@ changes_age_text :: proc(at_ms: i64, now: time.Time) -> string {
 	return fmt.tprintf("%s ago", status_age(at, now))
 }
 
-@(private = "file", require_results)
+@(require_results)
 changes_minute :: proc(now: time.Time) -> i64 {
 	return time.to_unix_seconds(now) / 60
 }
 
 // The name the toolbar shows: the last folder of the pane's directory.
-@(private = "file", require_results)
+@(require_results)
 changes_folder_name :: proc(directory: string) -> string {
 	trimmed := strings.trim_right(directory, "/\\")
 	if trimmed == "" {return ""}
@@ -812,7 +809,7 @@ changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	changes_text_set(&view.repository, label)
 	changes_text_set(&view.worktree, label)
 	view.following = r.error == .None && r.following
-	changes_worktrees_set(model, r.worktrees)
+	changes_worktrees_set(app, pane, r)
 	view.first, view.last, view.omitted = -1, -1, r.omitted
 	pane.anchor, pane.cursor = -1, -1
 	model.loaded, model.shown = true, pane.scope
@@ -831,59 +828,6 @@ changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	changes_notice_set(model, notice, detail)
 }
 
-@(private = "file")
-changes_worktrees_release :: proc(model: ^Changes_Model) {
-	for label in model.worktree_labels {delete(label)}
-	delete(model.worktree_labels)
-	for path in model.worktree_paths {delete(path)}
-	delete(model.worktree_paths)
-	model.worktree_labels, model.worktree_paths = nil, nil
-}
-
-// The chips the worktree section lists: "Follow the agent", then each worktree by its folder name,
-// with the parent folder added where two share a name. Kept in the model because the view borrows them.
-@(private = "file")
-changes_worktrees_set :: proc(model: ^Changes_Model, paths: []string) {
-	changes_worktrees_release(model)
-	if len(paths) == 0 {return}
-	labels, labels_error := make([]string, len(paths) + 1)
-	kept, kept_error := make([]string, len(paths))
-	if labels_error != nil || kept_error != nil {
-		delete(labels)
-		delete(kept)
-		return
-	}
-	labels[0] = changes_clone_text(WORKTREE_FOLLOW_LABEL)
-	for path, i in paths {
-		kept[i] = changes_clone_text(path)
-		name := changes_folder_name(path)
-		shared := false
-		for other, j in paths {
-			if j != i && changes_folder_name(other) == name {shared = true}
-		}
-		if shared {
-			trimmed := strings.trim_right(path, "/\\")
-			parent := changes_folder_name(trimmed[:len(trimmed) - len(name)])
-			labels[i + 1] = changes_clone_text(fmt.tprintf("%s \u00b7 %s", name, parent))
-		} else {
-			labels[i + 1] = changes_clone_text(name)
-		}
-	}
-	model.worktree_labels, model.worktree_paths = labels, kept
-}
-
-// The chip of the picked worktree: 0 follows the agent, which is also where a pick the result no longer
-// lists falls back to.
-@(require_results)
-changes_worktree_current :: proc(pane: ^Changes_Pane) -> int {
-	model := &pane.model
-	if pane.worktree_pick == "" {return 0}
-	for path, i in model.worktree_paths {
-		if path == pane.worktree_pick {return i + 1}
-	}
-	return 0
-}
-
 // The index of the pane's own agent among the repository's agents, or -1 while the result lists none of
 // the pane's.
 @(require_results)
@@ -892,18 +836,6 @@ changes_own_agent :: proc(pane: ^Changes_Pane) -> int {
 		if changes_session_same(agent.session, pane.agent) {return i}
 	}
 	return -1
-}
-
-// Picks a worktree chip: 0 follows the agent, the others a worktree. Asks again when it changed.
-changes_worktree_pick :: proc(app: ^App, pane: ^Changes_Pane, choice: int) {
-	model := &pane.model
-	pick := ""
-	if choice > 0 && choice <= len(model.worktree_paths) {pick = model.worktree_paths[choice - 1]}
-	if pick == pane.worktree_pick {return}
-	cloned := changes_clone_text(pick)
-	delete(pane.worktree_pick)
-	pane.worktree_pick = cloned
-	changes_model_changed(app, pane)
 }
 
 // Drops the content the pane shows, so the next result starts from an empty view.
@@ -1022,7 +954,7 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 		pane_id, request = r.pane, r.request
 	case Result_Plain:
 		pane_id, request = r.pane, r.request
-	case nil, Result_Saved, Result_Live, Result_Deleted, Result_Failure:
+	case nil, Result_Counts, Result_Saved, Result_Live, Result_Deleted, Result_Failure:
 		return
 	}
 	pane := changes_find(app, pane_id)
@@ -1046,7 +978,7 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 			turn_worker_view_watch(app, pane.id, r.worktree)
 			changes_text_set(&model.watched, r.worktree)
 		}
-	case nil, Result_Dirty, Result_Saved, Result_Live, Result_Deleted, Result_Failure:
+	case nil, Result_Counts, Result_Dirty, Result_Saved, Result_Live, Result_Deleted, Result_Failure:
 	}
 	changes_comments_reanchor(pane)
 	changes_list_refilter(pane, kept, highlighted)
@@ -1098,6 +1030,7 @@ changes_model_poll :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
 		return false
 	}
 	changed := changes_sources_refresh(app, pane)
+	changed = changes_worktrees_age(app, pane) || changed
 	wall := host.clock_wall(&app.clock)
 	minute := changes_minute(wall)
 	if minute != model.aged && len(model.details) > 0 {
