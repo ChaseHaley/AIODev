@@ -56,6 +56,7 @@ cursor_transition_start :: proc(t: ^Cursor_Transition, from, to: Cursor_Paint, e
 			active = caret.effects_active(effects) && (from.head != to.target || from.tail != to.target),
 		},
 	}
+	caret.motion_plan(&t.motion)
 	if !t.motion.active {caret.motion_place(&t.motion, 1)}
 	if to.minimum_contrast > 1 {
 		t.text_color = colour.minimum_contrast(to.text_color, to.color, to.minimum_contrast)
@@ -84,14 +85,18 @@ cursor_transition_commit :: proc(t: ^Cursor_Transition) {
 	}
 }
 
-// The window's content clip, deliberately not the destination pane's clip.
-cursor_transition_draw :: proc(t: ^Cursor_Transition, list: ^render.Draw_List, clip: render.Rect) {
+// The window's content clip, deliberately not the destination pane's clip. `dust` is the window's ring,
+// which a Stardust flight sheds into; without one a flight sheds none.
+cursor_transition_draw :: proc(
+	t: ^Cursor_Transition, list: ^render.Draw_List, clip: render.Rect, dust: ^caret.Dust_Ring = nil,
+) {
 	if render.push_layer(list, clip) != .None {return}
 	p := t.paint
 	p.head, p.tail = t.motion.head, t.motion.tail
-	turn := t.motion.active ? caret.smooth(t.motion.progress) : 1
+	turn := t.motion.active ? caret.smooth(t.motion.travelled) : 1
 	p.color = caret.mix_colors(t.color_from, p.color, turn)
-	cursor_draw_body(list, p, nil, t.motion.effects, t.motion.progress)
+	caret.dust_shed(dust, &t.motion)
+	caret.motion_body_draw(list, &t.motion, p, dust)
 	if p.shape == .Block_Hollow {
 		cursor_outline(list, p)
 	} else {
@@ -246,6 +251,7 @@ cursor_begin :: proc(v: ^View, b: ^Builder) {
 	}
 	b.cursor_moving = true
 	caret.motion_place(&c.motion, b.cursor_t)
+	caret.dust_shed(b.style.cursor_dust, &c.motion)
 	b.cursor_row = int(math.floor((c.head.y - b.origin.y) / m.cell_height))
 }
 
@@ -264,13 +270,12 @@ cursor_outline :: proc(list: ^render.Draw_List, p: Cursor_Paint, hollow := false
 	caret.shape_draw(list, p.shape, p.stroke, p.head, p.color, hollow)
 }
 
-// Draws the cursor partway along its motion: the smear or trail under the text, then the head above
-// it. A block head draws the text it covers again in the cursor text colour, clipped to itself, so the
+// Draws the cursor partway along its motion: what follows it under the text, then the head above it.
+// A block head draws the text it covers again in the cursor text colour, clipped to itself, so the
 // text stays legible wherever the head is.
 @(private)
 cursor_draw_moving :: proc(v: ^View, b: ^Builder, paint: Cursor_Paint) {
-	corners := caret.motion_corners(&v.cursor.motion)
-	cursor_draw_body(b.list, paint, corners, b.style.cursor_effects, b.cursor_t)
+	caret.motion_body_draw(b.list, &v.cursor.motion, paint, b.style.cursor_dust)
 	layer := b.list.layers[len(b.list.layers) - 1]
 	if render.push_layer(b.list, layer.clip, layer.radius) != .None {return}
 	if paint.shape != .Block {
@@ -288,13 +293,6 @@ cursor_draw_moving :: proc(v: ^View, b: ^Builder, paint: Cursor_Paint) {
 			if b.list.error != .None {return}
 		}
 	}
-}
-
-@(private)
-cursor_draw_body :: proc(
-	list: ^render.Draw_List, p: Cursor_Paint, corners: []render.Rect, e: caret.Effects, progress: f32,
-) {
-	caret.paint_body_draw(list, p, corners, e, progress)
 }
 
 @(private)

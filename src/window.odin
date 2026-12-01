@@ -1042,6 +1042,8 @@ terminal_style :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> term_vi
 		cursor_suppressed = content_focused && ui.caret_holds(&w.carets, terminal_caret_owner(pane.content)),
 		cursor_hidden = !content_focused && pane_cursor_held_elsewhere(app, w, pane),
 		cursor_effects = cursor_effects(app),
+		cursor_trail = app.theme.caret_trail,
+		cursor_dust = &w.carets.dust,
 		hover = link_hover_range(w, pane.content),
 	}
 }

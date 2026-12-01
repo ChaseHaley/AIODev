@@ -187,6 +187,10 @@ neovim_record_holds_the_theme_and_its_colors :: proc(t: ^testing.T) {
 		testing.expectf(t, is_text && len(text) == 7 && text[0] == '#', "colors.%s is %v", key, colors[key])
 	}
 	testing.expect_value(t, json_text(colors["pane_border"]), "#3760bf17")
+	// A theme without its own trail colour sends the cursor's; the further trail colours follow theirs.
+	testing.expect_value(t, json_text(colors["cursor_trail"]), json_text(colors["cursor"]))
+	testing.expect_value(t, json_text(colors["cursor_trail_2"]), json_text(colors["info"]))
+	testing.expect_value(t, json_text(colors["cursor_trail_3"]), json_text(colors["success"]))
 	for key in ([?]string{"selection", "border", "diff_added", "code_background"}) {
 		text, is_text := colors[key].(json.String)
 		testing.expectf(t, is_text && len(text) == 9 && text[0] == '#', "colors.%s is %v", key, colors[key])

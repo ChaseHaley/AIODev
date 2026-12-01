@@ -77,6 +77,10 @@ neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.a
 		case .Cursor_Text:
 			rgb := theme_api.cursor_text(theme)
 			value = {rgb.r, rgb.g, rgb.b, 255}
+		case .Cursor_Trail:
+			rgb, set := theme_api.cursor_trail(theme)
+			if !set {rgb = theme_api.cursor(theme)}
+			value = {rgb.r, rgb.g, rgb.b, 255}
 		}
 		if value.a == 0 {continue}
 		text := colour.format_translucent(value, buffer[:])

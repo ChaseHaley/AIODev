@@ -37,6 +37,11 @@ Style :: struct {
 	hover:                                                            Maybe(term.Link_Range),
 	// The zero value draws the cursor only where the terminal puts it.
 	cursor_effects:                                                   caret.Effects,
+	// What follows a moving cursor is drawn in these (caret.Paint.trail); a zero first one follows the
+	// cursor's colour, including one a program set.
+	cursor_trail:                                                     [3]render.Color,
+	// The window's Stardust ring, which a moving cursor sheds into and draws; nil draws no dust.
+	cursor_dust:                                                      ^caret.Dust_Ring,
 }
 
 Frame :: struct {
@@ -770,7 +775,8 @@ build_cursor :: proc(v: ^View, b: ^Builder) -> Maybe(Cursor_Paint) {
 	paint := Cursor_Paint {
 		head = cell, tail = cell, target = cell,
 		shape = cursor_shape(c.visual_style), color = b.cursor_color, text_color = b.style.cursor_text,
-		stroke = max(1, m.underline_thickness), minimum_contrast = b.style.minimum_contrast,
+		trail = b.style.cursor_trail, stroke = max(1, m.underline_thickness),
+		minimum_contrast = b.style.minimum_contrast,
 	}
 	if b.style.cursor_suppressed {return paint}
 	if v.cursor.present {

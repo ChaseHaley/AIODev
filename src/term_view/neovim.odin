@@ -51,6 +51,10 @@ Neovim_Style :: struct {
 	cursor_text:      render.Color,
 	minimum_contrast: f32,
 	cursor_effects:   caret.Effects,
+	// What follows a moving cursor is drawn in these (caret.Paint.trail).
+	cursor_trail:     [3]render.Color,
+	// The window's Stardust ring, which a moving cursor sheds into and draws; nil draws no dust.
+	cursor_dust:      ^caret.Dust_Ring,
 	// Windows scroll smoothly; off, they jump as in a terminal.
 	smooth_scroll:    bool,
 	// A window or float Neovim moves slides to its new place; off, it jumps there.
@@ -558,11 +562,13 @@ neovim_build :: proc(
 				if render.push_layer(list, layer.clip, layer.radius) != .None {return}
 			}
 		}
-		// A moving cursor's smear goes over its own grid's backgrounds and under its text.
-		body: Maybe(Neovim_Cursor_Body)
-		if grid.id == s.cursor_grid && cursor.moving {body = Neovim_Cursor_Body{cursor.paint, style.cursor_effects}}
+		// What follows a moving cursor goes over its own grid's backgrounds and under its text.
+		body: Maybe(Cursor_Paint)
+		if grid.id == s.cursor_grid && cursor.moving {body = cursor.paint}
 		start := len(list.glyphs)
-		result = neovim_grid_draw(v, &b, client, s, &grid, draw, style.family, layer, body, hook)
+		result = neovim_grid_draw(
+			v, &b, client, s, &grid, draw, style.family, layer, body, style.cursor_dust, hook,
+		)
 		if result != .Ok || list.error != .None {return}
 		if grid.id == s.cursor_grid {cursor_text = {start, len(list.glyphs)}}
 		if grid.kind == .Window && hook.window_drawn != nil {
@@ -678,12 +684,6 @@ Neovim_Cursor_Placed :: struct {
 }
 
 @(private)
-Neovim_Cursor_Body :: struct {
-	paint:   Cursor_Paint,
-	effects: caret.Effects,
-}
-
-@(private)
 neovim_cursor_place :: proc(
 	v: ^Neovim_View,
 	s: ^neovim.Screen,
@@ -747,7 +747,8 @@ neovim_grid_draw :: proc(
 	draw: Neovim_Grid_Draw,
 	family: font.Family,
 	pane: render.Layer,
-	body: Maybe(Neovim_Cursor_Body),
+	body: Maybe(Cursor_Paint),
+	dust: ^caret.Dust_Ring,
 	hook: Neovim_Window_Hook = {},
 ) -> render.Build_Status {
 	if reserve(&v.paints, grid.columns) != nil {
@@ -775,10 +776,7 @@ neovim_grid_draw :: proc(
 					return result
 				}
 			}
-			if smear, ok := body.?; ok {
-				corners := caret.motion_corners(&v.cursor.motion)
-				caret.paint_body_draw(b.list, smear.paint, corners, smear.effects, v.cursor.progress)
-			}
+			if paint, ok := body.?; ok {caret.motion_body_draw(b.list, &v.cursor.motion, paint, dust)}
 			return .Ok
 		}
 	}
@@ -810,10 +808,7 @@ neovim_grid_draw :: proc(
 			}
 		}
 	}
-	if smear, ok := body.?; ok {
-		corners := caret.motion_corners(&v.cursor.motion)
-		caret.paint_body_draw(b.list, smear.paint, corners, smear.effects, v.cursor.progress)
-	}
+	if paint, ok := body.?; ok {caret.motion_body_draw(b.list, &v.cursor.motion, paint, dust)}
 	if moving {_ = render.push_layer(b.list, pane.clip, pane.radius)}
 	return .Ok
 }
@@ -949,7 +944,7 @@ neovim_cursor_begin :: proc(
 	paint = {
 		head = cell, tail = cell, target = cell, shape = .Block,
 		stroke = max(1, metrics.underline_thickness), color = style.cursor_color,
-		text_color = style.cursor_text, minimum_contrast = style.minimum_contrast,
+		text_color = style.cursor_text, trail = style.cursor_trail, minimum_contrast = style.minimum_contrast,
 	}
 	share := f32(s.mode.percentage > 0 ? s.mode.percentage : 25) / 100
 	#partial switch s.mode.shape {
@@ -988,6 +983,7 @@ neovim_cursor_begin :: proc(
 	} else {
 		moving = true
 		caret.motion_place(&c.motion, t)
+		caret.dust_shed(style.cursor_dust, &c.motion)
 	}
 	paint.head, paint.tail = c.head, c.tail
 	return

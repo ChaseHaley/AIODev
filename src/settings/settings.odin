@@ -43,32 +43,67 @@ Cursor_Animation :: enum int {
 	Smooth,
 	Smear,
 	Trail,
+	Liquid,
+	Comet,
+	Stardust,
+	Slingshot,
+	Teleport,
+	Ion,
+	Aurora,
 }
 CURSOR_ANIMATION_NAME :: [Cursor_Animation]string {
-	.Off    = "off",
-	.Smooth = "smooth",
-	.Smear  = "smear",
-	.Trail  = "trail",
+	.Off       = "off",
+	.Smooth    = "smooth",
+	.Smear     = "smear",
+	.Trail     = "trail",
+	.Liquid    = "liquid",
+	.Comet     = "comet",
+	.Stardust  = "stardust",
+	.Slingshot = "slingshot",
+	.Teleport  = "teleport",
+	.Ion       = "ion",
+	.Aurora    = "aurora",
 }
 // What Settings shows for each animation.
 CURSOR_ANIMATION_LABEL :: [Cursor_Animation]string {
-	.Off    = "Off",
-	.Smooth = "Smooth",
-	.Smear  = "Smear",
-	.Trail  = "Trail",
+	.Off       = "Off",
+	.Smooth    = "Smooth",
+	.Smear     = "Smear",
+	.Trail     = "Trail",
+	.Liquid    = "Liquid",
+	.Comet     = "Comet",
+	.Stardust  = "Stardust",
+	.Slingshot = "Slingshot",
+	.Teleport  = "Teleport",
+	.Ion       = "Ion trail",
+	.Aurora    = "Aurora",
 }
-#assert(len(Cursor_Animation) == 4)
+#assert(len(Cursor_Animation) == 11)
 CURSOR_ANIMATION_NAMES :: []string {
 	CURSOR_ANIMATION_NAME[Cursor_Animation(0)],
 	CURSOR_ANIMATION_NAME[Cursor_Animation(1)],
 	CURSOR_ANIMATION_NAME[Cursor_Animation(2)],
 	CURSOR_ANIMATION_NAME[Cursor_Animation(3)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(4)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(5)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(6)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(7)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(8)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(9)],
+	CURSOR_ANIMATION_NAME[Cursor_Animation(10)],
 }
 CURSOR_ANIMATION_LABELS :: []string {
 	CURSOR_ANIMATION_LABEL[Cursor_Animation(0)],
 	CURSOR_ANIMATION_LABEL[Cursor_Animation(1)],
 	CURSOR_ANIMATION_LABEL[Cursor_Animation(2)],
 	CURSOR_ANIMATION_LABEL[Cursor_Animation(3)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(4)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(5)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(6)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(7)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(8)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(9)],
+	CURSOR_ANIMATION_LABEL[Cursor_Animation(10)],
 }
 Font_Settings :: struct {
 	family:            string,
@@ -711,9 +746,9 @@ Cursor_Settings :: struct {
 	// Milliseconds a blinking cursor stays shown, and then hidden.
 	blink_interval:     int,
 	animation:          Cursor_Animation,
-	// Milliseconds one animation lasts.
+	// Milliseconds the cursor takes to reach its new place.
 	animation_duration: int,
-	// Percent strength of the smear or trail.
+	// Percent strength of the smear, trail, band, dust or ions.
 	animation_strength: int,
 	// Glide the cursor to its new place; off moves it at once.
 	animation_movement: bool,
@@ -2085,10 +2120,12 @@ SCHEMA :: [?]Schema_Entry {
 		default_value = "off",
 		names = CURSOR_ANIMATION_NAMES,
 		labels = CURSOR_ANIMATION_LABELS,
-		description = "Cursor animation preset for the terminal cursor and the caret of every text field: " +
-			"off, smooth, smear or trail. Off draws the cursor in place and turns every other cursor " +
-			"animation setting off. Smooth glides the cursor without a trail; smear stretches it toward " +
-			"its new place; trail leaves a fading trail behind it.",
+		description = "Cursor animation preset for the terminal cursor and the caret of every text field. " +
+			"Off draws the cursor in place and turns every other cursor animation setting off. Smooth glides " +
+			"it; smear stretches it toward its new place; trail leaves a fading trail. Liquid pulls a " +
+			"teardrop; comet leaves a tail of light; stardust sheds twinkling dust; slingshot curves long " +
+			"moves; teleport beams across long moves; ion trail spirals two strands of ions; aurora leaves " +
+			"a soft band of shifting colour. Colors › Shell text › Trail, Trail 2 and Trail 3 colour them.",
 	},
 	{
 		key = "cursor.animation_duration",
@@ -2097,17 +2134,19 @@ SCHEMA :: [?]Schema_Entry {
 		offset = offset_of(Settings, cursor) + offset_of(Cursor_Settings, animation_duration),
 		default_value = "100",
 		valid = {20, 500},
-		description = "How long one cursor animation lasts, in milliseconds.",
+		description = "How long the cursor takes to reach its new place, in milliseconds. A slingshot's " +
+			"curve and a teleport's jump take a little longer.",
 	},
 	{
 		key = "cursor.animation_strength",
-		title = "Cursor smear and trail strength (%)",
+		title = "Cursor animation strength (%)",
 		kind = .Int,
 		offset = offset_of(Settings, cursor) + offset_of(Cursor_Settings, animation_strength),
 		default_value = "65",
 		valid = {0, 100},
-		description = "How strong the smear or trail is, in percent, independent of cursor movement. Zero " +
-			"removes the smear or trail; smooth has none.",
+		description = "How strong the smear, trail, band, dust or ions are, in percent, independent of cursor " +
+			"movement; for liquid onward also how long they linger after the cursor lands. Zero removes " +
+			"them; smooth and teleport have none to remove.",
 	},
 	{
 		key = "cursor.animation_movement",
@@ -2115,8 +2154,8 @@ SCHEMA :: [?]Schema_Entry {
 		kind = .Bool,
 		offset = offset_of(Settings, cursor) + offset_of(Cursor_Settings, animation_movement),
 		default_value = "true",
-		description = "Glide the cursor to its new place. Off moves it there at once, while smear and trail " +
-			"still draw at their own strength.",
+		description = "Glide the cursor to its new place. Off moves it there at once, while what follows it " +
+			"still draws at its own strength.",
 	},
 	{
 		key = "cursor.animation_across_panes",

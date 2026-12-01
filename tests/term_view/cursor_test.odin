@@ -350,3 +350,79 @@ blink_hidden_moves_show_every_selected_preset_and_resume_idle_blinking :: proc(t
 		testing.expect(t, !term_view.cursor_animating(&f.view) && slice.equal(landed, hidden))
 	}
 }
+
+// Whether any pixel in `box` is mostly green: the comet's trail colour here, never the cursor's or the
+// text's.
+@(private = "file")
+green_in :: proc(f: ^Fixture, pixels: []u8, box: render.Rect) -> bool {
+	for y in int(box.y) ..< int(box.y + box.height) {
+		for x in int(box.x) ..< int(box.x + box.width) {
+			p := cell_pixel(f, pixels, 0, 0, f32(x), f32(y))
+			if p[1] > 40 && int(p[0]) * 2 < int(p[1]) && int(p[2]) * 2 < int(p[1]) {return true}
+		}
+	}
+	return false
+}
+
+// A comet's tail is drawn in the trail colour, not the cursor's, along the path behind the head. It
+// lingers after the head lands, and once it is gone the cursor draws as with no effects.
+@(test)
+comet_trail_takes_its_own_colour_and_lingers_after_landing :: proc(t: ^testing.T) {
+	f, ok := headless_create(t)
+	defer fixture_destroy(&f)
+	if !ok {return}
+	m := f.metrics
+	style := effects_style(&f, .Comet)
+	style.cursor_trail = {{0, 1, 0, 1}, {}, {}}
+	render_frame(t, &f, style, frame_at(0))
+	write(&f, "\x1b[4;20H")
+	render_frame(t, &f, style, frame_at(1))
+	testing.expect(t, term_view.cursor_animating(&f.view))
+	// The head travels for five refreshes from frame 0; by frame 6 it has landed and the tail remains.
+	landed, pixels := render_frame(t, &f, style, frame_at(6))
+	testing.expect(t, term_view.cursor_animating(&f.view), "the tail must linger after the head lands")
+	paint, shown := landed.cursor.?
+	if testing.expect(t, shown) {testing.expect_value(t, paint.head, paint.target)}
+	// Around the middle of the way from the top left cell to the bottom right one.
+	middle := render.Rect{9.5 * m.cell_width, 1.5 * m.cell_height, 2 * m.cell_width, 1.5 * m.cell_height}
+	testing.expect(t, green_in(&f, pixels, middle), "the tail must be drawn in the trail colour")
+	// At full strength the comet lingers 520 ms, 26 refreshes, after its five of travel.
+	for n in 7 ..< 31 {render_frame(t, &f, style, frame_at(n))}
+	_, settled := render_frame(t, &f, style, frame_at(32))
+	testing.expect(t, !term_view.cursor_animating(&f.view))
+	settled = slice.clone(settled, context.temp_allocator)
+	testing.expect(t, slice.equal(settled, render_still(t, &f)), "a settled comet draws as with no effects")
+}
+
+// Every preset after Trail ends: what follows the cursor goes, the view stops asking for frames, and the
+// settled cursor draws exactly as with no effects, after a long move and after a short one.
+@(test)
+every_new_preset_settles_to_the_still_cursor :: proc(t: ^testing.T) {
+	f, ok := headless_create(t)
+	defer fixture_destroy(&f)
+	if !ok {return}
+	for preset in ([7]caret.Preset{.Liquid, .Comet, .Stardust, .Slingshot, .Teleport, .Ion, .Aurora}) {
+		for move in ([2]string{"\x1b[4;20H", "\x1b[4;19H"}) {
+			term_view.cursor_reset(&f.view)
+			write(&f, "\x1b[2J\x1b[1;1H")
+			dust: caret.Dust_Ring
+			style := effects_style(&f, preset)
+			style.cursor_dust = &dust
+			render_frame(t, &f, style, frame_at(0))
+			write(&f, move)
+			render_frame(t, &f, style, frame_at(1))
+			testing.expectf(t, term_view.cursor_animating(&f.view), "%v must animate a move", preset)
+			// The longest is Stardust's 1.1 s of dust, 55 refreshes, after its five of travel.
+			n := 2
+			for ; n < 80 && term_view.cursor_animating(&f.view); n += 1 {
+				render_frame(t, &f, style, frame_at(n))
+			}
+			testing.expectf(t, !term_view.cursor_animating(&f.view), "%v must settle", preset)
+			testing.expectf(t, n < 70, "%v took %d refreshes", preset, n)
+			_, settled := render_frame(t, &f, style, frame_at(n + 1))
+			settled = slice.clone(settled, context.temp_allocator)
+			still := slice.equal(settled, render_still(t, &f))
+			testing.expectf(t, still, "%v settled must draw as still", preset)
+		}
+	}
+}

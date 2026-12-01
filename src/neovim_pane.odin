@@ -478,6 +478,8 @@ neovim_pane_draw :: proc(
 		cursor_text      = colour.rgba(app.settings.colors.cursor_text),
 		minimum_contrast = minimum_contrast,
 		cursor_effects   = cursor_effects(app),
+		cursor_trail     = app.theme.caret_trail,
+		cursor_dust      = &w.carets.dust,
 		smooth_scroll    = app.animations && app.settings.neovim.smooth_scroll,
 		animate_moves    = app.animations && app.settings.neovim.animate_moves,
 		overlay_opacity  = f32(app.settings.neovim.overlay_opacity) / 100,

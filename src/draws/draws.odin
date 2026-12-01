@@ -106,16 +106,24 @@ write_rects :: proc(
 	first, last := owned_range(layer.rect_start, layer.rect_count, len(list.rects))
 	for i in first ..< last {
 		instance := list.rects[i]
+		// A ribbon's points are its data, reported with it; the ribbon shows its head end's colour.
+		if instance.fill == render.RECT_FILL_RIBBON_POINT {continue}
 		if !intersects(instance.rect, region) {continue}
+		kind, color := "rect", instance.color
+		if instance.fill & 255 == render.RECT_FILL_RIBBON {
+			kind = "ribbon"
+			if head := i + int(instance.fill >> 8); head < last {color = list.rects[head].color}
+		}
 		fmt.sbprintf(
 			out,
-			"rect %d %d,%d %dx%d %s radius=%g\n",
+			"%s %d %d,%d %dx%d %s radius=%g\n",
+			kind,
 			i,
 			rounded(instance.rect.x),
 			rounded(instance.rect.y),
 			rounded(instance.rect.width),
 			rounded(instance.rect.height),
-			format_color(instance.color),
+			format_color(color),
 			instance.radius,
 		)
 	}

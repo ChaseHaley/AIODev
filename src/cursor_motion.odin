@@ -18,10 +18,17 @@ cursor_effects :: proc(app: ^App) -> caret.Effects {
 	preset := caret.Preset.Off
 	if app.animations {
 		switch c.animation {
-		case .Off:    preset = .Off
-		case .Smooth: preset = .Smooth
-		case .Smear:  preset = .Smear
-		case .Trail:  preset = .Trail
+		case .Off:       preset = .Off
+		case .Smooth:    preset = .Smooth
+		case .Smear:     preset = .Smear
+		case .Trail:     preset = .Trail
+		case .Liquid:    preset = .Liquid
+		case .Comet:     preset = .Comet
+		case .Stardust:  preset = .Stardust
+		case .Slingshot: preset = .Slingshot
+		case .Teleport:  preset = .Teleport
+		case .Ion:       preset = .Ion
+		case .Aurora:    preset = .Aurora
 		}
 	}
 	return {
@@ -199,7 +206,7 @@ cursor_crossing_draw :: proc(app: ^App, w: ^Window) {
 		c.phase = term_view.cursor_transition_active(&c.transition) ? .Flying : .Final
 	}
 	clip := render.Rect{0, 0, f32(w.width), f32(w.height)}
-	term_view.cursor_transition_draw(&c.transition, &w.list, clip)
+	term_view.cursor_transition_draw(&c.transition, &w.list, clip, &w.carets.dust)
 	// Between two terminals a block head draws the text it covers in the cursor text colour. Replay
 	// text in the same bottom-to-top order as the cards. Each pane clears the head's intersection
 	// under its original rounded mask before replaying its own cached glyphs. Other surfaces have no
