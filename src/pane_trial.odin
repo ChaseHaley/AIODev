@@ -36,21 +36,41 @@ pane_trial_evaluate :: proc(
 	before, before_error := make([dynamic]layout.Pane_Rect, 0, len(original.nodes), allocator)
 	if before_error != nil {return {error = .Allocation}}
 	defer delete(before)
-	// Judged by the split view panes return to once the change has ended any fill.
+	// Fit is judged by the split view panes return to once any view ends.
 	g := window_geometry(app, w, .None)
 	layout.place_shown(trial, g, .None, &rects)
 	layout.place_shown(original, g, .None, &before)
 	if !pane_minimum_allows(app, w, rects[:], before[:], notify_failure) {return {error = .Minimum}}
-	// A carried tab or place shows where all its shown panes land together.
-	outline: layout.Rect
-	found := false
+	outline, found := pane_trial_outline(trial, added, rects[:])
+	if !found {return {error = .Invalid}}
+	// The outline is where the window shows the pane in the view the change leaves: a Zoom of the place it
+	// lands in stays, so the pane takes its share of that place, not of the split view.
+	view := layout.pane_view_pending(trial)
+	if shows := layout.pane_view_shows(view); shows != .None {
+		if fill, _ := layout.pane_view_parts(view); fill != .None {g = window_geometry(app, w, fill)}
+		layout.place_shown(trial, g, shows, &rects)
+		if shown, in_view := pane_trial_outline(trial, added, rects[:]); in_view {outline = shown}
+	}
+	return {rect = outline}
+}
+
+// Where the panes under `added` show among `rects`: a carried tab or place shows where all its shown panes
+// land together.
+@(private = "file")
+pane_trial_outline :: proc(
+	trial: ^layout.Layout,
+	added: layout.Node_Id,
+	rects: []layout.Pane_Rect,
+) -> (
+	outline: layout.Rect,
+	found: bool,
+) {
 	for pane in rects {
 		if !node_under(trial, added, pane.node) {continue}
 		outline = found ? pane_trial_union(outline, pane.rect) : pane.rect
 		found = true
 	}
-	if !found {return {error = .Invalid}}
-	return {rect = outline}
+	return
 }
 
 @(private = "file")
@@ -120,6 +140,12 @@ pane_trial_operation :: proc(
 	}
 	if !moved {return {error = .Invalid}}
 	if op.slot == layout.INVALID_NODE {
+		// The receiving tab shows the moved pane focused (pane_move_finish), which picks the place a Zoom shows.
+		if op.source != op.destination {
+			if focused := layout.find_content(&trial, content); focused != layout.INVALID_NODE {
+				trial.focus = focused
+			}
+		}
 		return pane_trial_evaluate(app, w, &op.destination.tree, &trial, added, false)
 	}
 	before := layout.Layout{nodes = make([dynamic]layout.Node, allocator)}

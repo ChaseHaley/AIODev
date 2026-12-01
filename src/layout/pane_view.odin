@@ -198,6 +198,15 @@ pane_view_shows :: proc(view: Pane_View) -> Pane_Zoom {
 	return fill == .None ? zoom : .Pane
 }
 
+// The view the tab shows at its next layout: its own, taken where the table says by the change to its panes
+// that panes_changed recorded, which the window applies then. A trial reads it to show a change as the
+// window will.
+@(require_results)
+pane_view_pending :: proc(l: ^Layout) -> Pane_View {
+	view := pane_view_of(l.fill, l.zoom)
+	return l.panes_changed ? PANE_VIEW_TRANSITIONS[view][l.panes_event] : view
+}
+
 // Records `event`, a change to the tab's panes (Panes_Changed or Place_Panes_Changed), which takes the
 // tiling's zoom where the table says now; a fill showing a floating pane ends.
 @(private)
