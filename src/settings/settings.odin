@@ -2124,8 +2124,9 @@ SCHEMA :: [?]Schema_Entry {
 			"Off draws the cursor in place and turns every other cursor animation setting off. Smooth glides " +
 			"it; smear stretches it toward its new place; trail leaves a fading trail. Liquid pulls a " +
 			"teardrop; comet leaves a tail of light; stardust sheds twinkling dust; slingshot curves long " +
-			"moves; teleport beams across long moves; ion trail spirals two strands of ions; aurora leaves " +
-			"a soft band of shifting colour. Colors › Shell text › Trail, Trail 2 and Trail 3 colour them.",
+			"moves; teleport jumps long moves and leaves a beam along the cursor's path; ion trail spirals " +
+			"two strands of ions; aurora leaves a soft band of shifting colour. Colors › Shell text › " +
+			"Trail, Trail 2 and Trail 3 colour them.",
 	},
 	{
 		key = "cursor.animation_duration",
@@ -2144,9 +2145,9 @@ SCHEMA :: [?]Schema_Entry {
 		offset = offset_of(Settings, cursor) + offset_of(Cursor_Settings, animation_strength),
 		default_value = "65",
 		valid = {0, 100},
-		description = "How strong the smear, trail, band, dust or ions are, in percent, independent of cursor " +
-			"movement; for liquid onward also how long they linger after the cursor lands. Zero removes " +
-			"them; smooth and teleport have none to remove.",
+		description = "How strong the smear, trail, band, dust, ions or beam are, in percent, independent of " +
+			"cursor movement; for liquid onward also how long they linger after the cursor lands. Zero " +
+			"removes them, except teleport's beam, which only stops lingering; smooth has none to remove.",
 	},
 	{
 		key = "cursor.animation_movement",
