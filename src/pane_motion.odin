@@ -92,8 +92,8 @@ Pane_Stage_Place :: struct {
 	index:    int,
 }
 
-// How many places with tabs a stage remembers; a tab shown in any further place takes its place at once.
-PANE_STAGE_PLACES :: 16
+// How many places a stage remembers; a tab shown in any further place takes its place at once.
+PANE_STAGE_PLACES :: 32
 
 // A pane sliding as its place shows another tab, by its motion key, and the inside of its place's plate,
 // which keeps what it draws.
@@ -984,11 +984,12 @@ pane_place_slide_begin :: proc(
 	return true
 }
 
-// Whether the pane keyed `key` is in the place at `root` of `tree`, shown or not.
+// Whether the pane keyed `key` lies inside the place at `root` of `tree`, shown or not (including inside
+// nested places within `root`).
 @(private = "file")
 pane_motion_in_place :: proc(tree: ^layout.Layout, key: u64, root: layout.Node_Id) -> bool {
 	node := pane_motion_node(tree, key)
-	return node != layout.INVALID_NODE && layout.stack_root(tree, node) == root
+	return node != layout.INVALID_NODE && layout.place_holds(tree, root, node)
 }
 
 // The pane of `tree` keyed `key`, or INVALID_NODE for any other key.
@@ -1008,12 +1009,11 @@ pane_motion_node_key :: proc(tree: ^layout.Layout, node: layout.Node_Id) -> u64 
 	return pane_motion_place_key(tree, node)
 }
 
-// The motion key of the place with tabs at `root` of `tree`, its strip and plate together: named by the
-// least content in it (layout.place_name), so it stays while its tabs reorder or another tab shows; zero
-// for a node holding no pane.
+// The motion key of the Place at `root` of `tree`, its strip and plate together: named by its permanent
+// Place.id (D-116), so nested places never collide with outer ones; zero when `root` is not a Place.
 pane_motion_place_key :: proc(tree: ^layout.Layout, root: layout.Node_Id) -> u64 {
-	name, found := layout.place_name(tree, root)
-	return found ? PANE_MOTION_PLACE | pane_motion_key(name) : 0
+	pid := layout.place_id(tree, root)
+	return pid != 0 ? PANE_MOTION_PLACE | pid : 0
 }
 
 // Where a place with tabs lies: its strip and the plate below it.

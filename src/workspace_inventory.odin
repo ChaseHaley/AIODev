@@ -75,6 +75,11 @@ workspace_status_panes :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Pa
 	return {app = app, workspace = workspace, scope = .Status}
 }
 
+// Every pane that is not Terminal, in tab order.
+workspace_other_panes :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Pane_Walk {
+	return {app = app, workspace = workspace, scope = .Other}
+}
+
 // Every pane in one tab tree that reports program status.
 tab_status_panes :: proc(app: ^App, tree: ^layout.Layout, tab: int) -> Workspace_Pane_Walk {
 	return {app = app, tree = tree, tab = tab, scope = .Status}

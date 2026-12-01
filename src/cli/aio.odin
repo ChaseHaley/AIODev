@@ -29,12 +29,13 @@ USAGE_FORMAT :: `Usage: aio [--instance <name>] [--json] <command> [options] [--
        aio version
        aio agent-session (claude | codex | agy)
        aio turn-hook (claude | codex | agy) (prompt | stop | edit)
+       aio resume
 
 Runs AIODev commands from scripts and coding agents. Every command in the everything palette
 runs by name, such as aio tab.next; aio commands lists AIODev's commands, and aio help
 <command> explains one's options, their defaults and an example of each, for aio's own wait,
-events, exec, config, types, commands, help, version, agent-session and turn-hook too. aio version prints
-aio's build and the running AIODev's, and aio warns on stderr when the two differ.
+events, exec, config, types, commands, help, version, agent-session, turn-hook and resume too.
+aio version prints aio's build and the running AIODev's, and aio warns on stderr when the two differ.
 
 Panes   --pane takes a pane id, a pane name, here or focused. Inside an AIODev pane the
         default is here, the pane aio runs in; elsewhere it is the focused pane.
@@ -103,6 +104,8 @@ Hooks   aio agent-session runs from a Claude Code or Codex SessionStart hook, or
         or an agy PreInvocation, Stop or PreToolUse hook, and tells AIODev when a turn starts or
         ends and which files it is about to edit, while "Record agent turns" is on; the
         "Install agent turn hooks" command sets it up.
+Resume  aio resume runs the command a program in the pane reported to resume itself with (OSC 7577),
+        once; AIODev types it into a restored pane's shell.
 Exit    %d ok, %d failed, %d bad command line, %d pane missing or ambiguous,
         %d AIODev unreachable, %d control pipe server unverified, %d interrupted.
 
@@ -314,7 +317,7 @@ local_commands := [?]cli_protocol.Command_Report {
 			{
 				option = "<command>",
 				description = "the command to explain: any name aio commands lists, or wait, events, exec, " +
-				"config, types, commands, help, version, agent-session or turn-hook",
+				"config, types, commands, help, version, agent-session, turn-hook or resume",
 				default = "none (prints aio's usage)",
 				example = "pane.split",
 			},
@@ -367,6 +370,16 @@ local_commands := [?]cli_protocol.Command_Report {
 				example = "prompt",
 			},
 		},
+	},
+	{
+		name = "resume",
+		title = "Resume a pane's program",
+		usage = "resume",
+		summary = "Typed by AIODev into a restored pane's shell: runs the command a program in the pane " +
+		"reported to resume itself with (OSC 7577), as the shell's foreground program, and exits with its " +
+		"exit code. The command comes from the file AIODEV_RESUME names, which aio deletes before it runs " +
+		"the command, so it runs once. A bare program name is found on PATH as a .com or .exe file; .bat " +
+		"and .cmd files are not run. Needs no control pipe; fails when the pane has nothing to resume.",
 	},
 }
 

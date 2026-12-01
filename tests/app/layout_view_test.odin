@@ -3,6 +3,7 @@ package app_test
 import app "../../src"
 import "aio:cli_protocol"
 import "aio:commands"
+import "aio:layout"
 import "cosmos:platform"
 import "core:encoding/json"
 import "core:fmt"
@@ -224,4 +225,102 @@ layout_view_round_trips_trees_floats_and_targeted_edits :: proc(t: ^testing.T) {
 		testing.expect_value(t, len(workspace.tabs), tabs)
 		testing.expect_value(t, len(state.sessions), sessions)
 	}
+}
+
+// Panes of every kind enter the trees by what they show, and contents says what each one shows.
+@(test)
+layout_view_reports_every_pane_kind :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "view-kinds", second_window = false) {return}
+	s := &f.state
+	w := s.windows[0]
+	app.handle_event(s, platform.Focus_Event{w.id, true})
+	terminal, _ := app.window_focused_content(w)
+	markdown := app.markdown_pane_create(s, "C:/aio-test/notes.md", false)
+	web := app.web_pane_create(s, "https://example.com/a")
+	changes := app.changes_pane_create(s, {}, "C:/aio-test", .Repository)
+	neovim := app.neovim_pane_create(s, "C:/aio-test/main.odin", "C:/aio-test")
+	if !testing.expect(t, markdown != nil && web != nil && changes != nil && neovim != nil) {return}
+	// Neovim never starts here; the pane stands in for one whose Neovim has exited.
+	neovim.exited = true
+	Step :: struct {
+		content:   layout.Content,
+		placement: app.Pane_Placement,
+	}
+	// The terminal beside Markdown over a place of Neovim and Agent changes, and a web page floating.
+	steps := [?]Step {
+		{{.Markdown, markdown.id}, .Split_Right},
+		{{.Neovim, neovim.id}, .Split_Down},
+		{{.Changes, changes.id}, .Stack},
+		{{.Web, web.id}, .Float},
+	}
+	for step in steps {
+		tree := app.window_tree(w)
+		placed := app.pane_place(s, w, w.workspace, w.workspace.selected, tree.focus, step.content,
+			step.placement, true)
+		if !testing.expectf(t, placed, "placing %v", step.content) {return}
+	}
+	view := layout_view_snapshot(t, s)
+	if !testing.expect_value(t, len(view.workspaces), 1) {return}
+	tab := view.workspaces[0].tabs[0]
+	Ref :: cli_protocol.View_Content_Ref
+	focused, has_focus := tab.focused_content.?
+	testing.expect(t, has_focus)
+	testing.expect_value(t, focused, Ref{"web", web.id})
+	testing.expect_value(t, tab.focused_pane, 0)
+
+	root := layout_view_node(tab, tab.root)
+	testing.expect_value(t, root.split, "right")
+	left := layout_view_node(tab, root.first)
+	testing.expect_value(t, left.pane, terminal.id)
+	testing.expect_value(t, left.content.? or_else {}, Ref{"terminal", terminal.id})
+	right := layout_view_node(tab, root.second)
+	testing.expect_value(t, right.split, "down")
+	upper, place := layout_view_node(tab, right.first), layout_view_node(tab, right.second)
+	testing.expect_value(t, upper.pane, 0)
+	testing.expect_value(t, upper.content.? or_else {}, Ref{"markdown", markdown.id})
+	testing.expect_value(t, place.pane, 0)
+	testing.expect_value(t, len(place.tabs), 0)
+	testing.expect_value(t, place.content.? or_else {}, Ref{"changes", changes.id})
+	testing.expect(t, slice.equal(place.tab_contents, []Ref{{"neovim", neovim.id}, {"changes", changes.id}}),
+		"the place lists its tabs in order")
+	if !testing.expect_value(t, len(tab.floats), 1) {return}
+	floating := layout_view_node(tab, tab.floats[0].root)
+	testing.expect_value(t, floating.content.? or_else {}, Ref{"web", web.id})
+
+	testing.expect_value(t, len(view.panes), 1)
+	if !testing.expect_value(t, len(view.contents), 4) {return}
+	seen := 0
+	for content in view.contents {
+		testing.expect_value(t, content.workspace, view.workspaces[0].id)
+		testing.expect_value(t, content.tab, 1)
+		testing.expect_value(t, content.focused, content.kind == "web")
+		testing.expect_value(t, content.hidden, content.kind == "neovim")
+		switch content.kind {
+		case "markdown":
+			testing.expect_value(t, content.id, markdown.id)
+			testing.expect_value(t, content.file, "C:/aio-test/notes.md")
+			testing.expect_value(t, content.title, "notes.md")
+			testing.expect(t, content.rect != nil, "a shown pane has a rect")
+		case "neovim":
+			testing.expect_value(t, content.id, neovim.id)
+			testing.expect_value(t, content.file, "C:/aio-test/main.odin")
+			testing.expect_value(t, content.directory, "C:/aio-test")
+			testing.expect(t, content.exited)
+			testing.expect(t, content.rect == nil, "a hidden tab has no rect")
+		case "changes":
+			testing.expect_value(t, content.id, changes.id)
+			testing.expect_value(t, content.scope, "Repository")
+			testing.expect_value(t, content.directory, "C:/aio-test")
+		case "web":
+			testing.expect_value(t, content.id, web.id)
+			testing.expect_value(t, content.url, "https://example.com/a")
+		case:
+			testing.expectf(t, false, "unexpected kind %q", content.kind)
+			continue
+		}
+		seen += 1
+	}
+	testing.expect_value(t, seen, 4)
 }

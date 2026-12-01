@@ -159,7 +159,11 @@ pane_header_layout :: proc(w: ^Window, pane: layout.Pane_Rect) -> Pane_Header_La
 	if !CONTENT_POLICY[pane.content.kind].commands {shown -= {.Commands}}
 	if !CONTENT_POLICY[pane.content.kind].file {shown -= {.Edit, .Default_App}}
 	tree := window_tree(w)
-	if tree != nil && layout.stack_count(tree, pane.node) >= 2 {shown -= {.Add_Tab}}
+	// Hide Add tab only when this pane is already a solo tab of a place (its strip's + adds tabs);
+	// panes sharing a split inside a tab keep Add tab so they can start a nested tabbed place (D-116).
+	if tree != nil && layout.has_place(tree, pane.node) && layout.stack_tab(tree, pane.node) == pane.node {
+		shown -= {.Add_Tab}
+	}
 	ends := PANE_HEADER_GROUP_ENDS
 	// Without a Commands button, Links ends the first group; without Add tab, Split down ends the splits.
 	if .Commands not_in shown {ends += {.Links}}
@@ -183,8 +187,9 @@ pane_header_view :: proc(w: ^Window, pane: layout.Pane_Rect) -> layout.Pane_View
 pane_header_zoom :: proc(w: ^Window, pane: layout.Pane_Rect) -> (to, from: layout.Pane_View, tabs: bool) {
 	tree := window_tree(w)
 	if tree == nil {return .Split, .Split, false}
+	ev := layout.pane_view_zoom_event(tree, pane.node)
 	to, _ = layout.pane_view_next(tree, pane.node, .Toggle_Zoom)
-	tabs = layout.pane_view_zoom_event(tree, pane.node) == .Toggle_Zoom
+	tabs = ev == .Toggle_Zoom || ev == .Toggle_Zoom_Nested
 	return to, layout.pane_view_at(tree, pane.node), tabs
 }
 
@@ -501,7 +506,7 @@ pane_header_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if !hit || selection_active(w) {return}
 	gesture_swallow(w, e.button, .Pane_Header)
 	if e.button == .Right {
-		pane_header_menu_press(app, w, pane, target)
+		pane_header_menu_press(app, w, pane, target, f32(e.x), f32(e.y))
 		return
 	}
 	if e.button != .Left {return}
@@ -528,9 +533,20 @@ pane_header_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if target == nil {pane_drag_press(app, w, pane.node, f32(e.x), f32(e.y))}
 }
 
-// A right press opens the content menu of the split it names, or of the tab Add tab would open.
+// A right press opens the content menu of the split it names, of the tab Add tab would open, or the pane
+// header context menu (Group pane / Group parent split, D-116) on the header title.
 @(private = "file")
-pane_header_menu_press :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, target: Pane_Header_Target) {
+pane_header_menu_press :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: layout.Pane_Rect,
+	target: Pane_Header_Target,
+	x, y: f32,
+) {
+	if target == nil {
+		pane_header_context_menu_open(app, w, pane, x, y)
+		return
+	}
 	button, is_button := target.(Pane_Header_Button)
 	if !is_button || pane_header_refused(w, pane, button) != .None {return}
 	anchor := pane_header_menu_anchor(w, pane, button)
@@ -539,7 +555,7 @@ pane_header_menu_press :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, ta
 		direction: layout.Direction = button == .Split_Right ? .Right : .Down
 		profile_menu_open(app, w, Profile_Menu_Split{pane.content, direction}, anchor.x, anchor.y)
 	case .Add_Tab:
-		profile_menu_open(app, w, Profile_Menu_Add_Tab{pane.content}, anchor.x, anchor.y)
+		profile_menu_open(app, w, Profile_Menu_Add_Tab{pane.content, 0, true}, anchor.x, anchor.y)
 	}
 }
 

@@ -27,19 +27,24 @@ Content_Policy :: struct {
 	icon:              ui.Icon,
 	// What the kind is called where it has no title of its own.
 	display_name:      string,
+	// What app.view calls the kind.
+	word:              string,
 }
 
 @(rodata)
 CONTENT_POLICY := [layout.Content_Kind]Content_Policy {
 	.Terminal = {
 		owns_session = true, reports_status = true, linkable = true, documents = true, commands = true,
-		display_name = "Terminal",
+		display_name = "Terminal", word = "terminal",
 	},
-	.Settings = {one_per_workspace = true, icon = .Settings, display_name = "Settings"},
-	.Markdown = {linkable = true, documents = true, file = true, icon = .Markdown, display_name = "Markdown"},
-	.Changes = {linkable = true, icon = .Changes, display_name = "Agent changes"},
-	.Web = {linkable = true, documents = true, icon = .Globe, display_name = "Web"},
-	.Neovim = {reports_status = true, linkable = true, icon = .Code, display_name = "Neovim"},
+	.Settings = {one_per_workspace = true, icon = .Settings, display_name = "Settings", word = "settings"},
+	.Markdown = {
+		linkable = true, documents = true, file = true, icon = .Markdown, display_name = "Markdown",
+		word = "markdown",
+	},
+	.Changes = {linkable = true, icon = .Changes, display_name = "Agent changes", word = "changes"},
+	.Web = {linkable = true, documents = true, icon = .Globe, display_name = "Web", word = "web"},
+	.Neovim = {reports_status = true, linkable = true, icon = .Code, display_name = "Neovim", word = "neovim"},
 }
 
 // The title of content that does not title itself through a session.

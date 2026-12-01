@@ -282,13 +282,15 @@ place_tab_menu_offers_the_close_rows :: proc(t: ^testing.T) {
 	strip_click(s, w, .Right, x, y)
 	if !testing.expect(t, app.tab_menu_shown(w)) {return}
 	rows := labels(w)
-	if testing.expect_value(t, len(rows), 3) {
-		testing.expect_value(t, rows[0], "Close to the right")
-		testing.expect_value(t, rows[1], "Close others")
-		testing.expect_value(t, rows[2], "Close")
+	if testing.expect_value(t, len(rows), 5) {
+		testing.expect_value(t, rows[0], "Zoom tab area")
+		testing.expect_value(t, rows[1], "")
+		testing.expect_value(t, rows[2], "Close to the right")
+		testing.expect_value(t, rows[3], "Close others")
+		testing.expect_value(t, rows[4], "Close")
 	}
 	// Close to the right closes the last two tabs.
-	ui.menu_select(&w.tab_menu.menu, 0)
+	ui.menu_select(&w.tab_menu.menu, 2)
 	app.tab_menu_choose(s, w)
 	testing.expect_value(t, layout.stack_count(tree, layout.find_content(tree, left[0])), 2)
 	testing.expect_value(t, layout.find_content(tree, left[3]), layout.INVALID_NODE)
@@ -301,11 +303,13 @@ place_tab_menu_offers_the_close_rows :: proc(t: ^testing.T) {
 	strip_click(s, w, .Left, x, y, {.Control})
 	strip_click(s, w, .Right, x, y)
 	rows = labels(w)
-	if testing.expect_value(t, len(rows), 2) {
-		testing.expect_value(t, rows[0], "Close others")
-		testing.expect_value(t, rows[1], "Close 2 selected tabs")
+	if testing.expect_value(t, len(rows), 4) {
+		testing.expect_value(t, rows[0], "Zoom tab area")
+		testing.expect_value(t, rows[1], "")
+		testing.expect_value(t, rows[2], "Close others")
+		testing.expect_value(t, rows[3], "Close 2 selected tabs")
 	}
-	testing.expect(t, !app.tab_menu_enabled(w, 0), "no other tab to close")
+	testing.expect(t, !app.tab_menu_enabled(w, 2), "no other tab to close")
 	app.overlay_close(s, w)
 }
 
@@ -641,39 +645,44 @@ drag_key :: proc(s: ^app.App, w: ^app.Window, key: input.Key, pressed: bool, hel
 	app.handle_event(s, input.Key_Event{window = w.id, key = key, pressed = pressed, modifiers = held})
 }
 
-// Resting on a hidden tab of a place's strip for the hover delay shows that tab. A plain drop over the
-// place's panes still lands beside the whole place; a Ctrl drop lands beside the pane under the pointer,
-// inside the tab now shown.
+// Resting on a hidden tab of a place's strip for the hover delay shows that tab and strip-locks drops into
+// that place (D-116). Moving directly onto a place's panes without crossing its strip lands beside the whole
+// place; holding Ctrl drops beside the pane under the pointer inside the shown tab.
 @(test)
 a_ctrl_drop_lands_inside_a_place_and_a_plain_one_beside_it :: proc(t: ^testing.T) {
-	for ctrl in ([?]bool{false, true}) {
+	for mode in 0 ..< 3 {
+		// 0 = plain direct drop (beside place), 1 = Ctrl direct drop (inside), 2 = strip-locked drop (inside)
 		f: Palette_Fixture
 		defer palette_fixture_destroy(t, &f)
-		left, right, ok := strip_places(t, &f, ctrl ? "place-drop-ctrl" : "place-drop-plain")
+		left, right, ok := strip_places(t, &f, mode == 0 ? "place-drop-plain" : (mode == 1 ? "place-drop-ctrl" : "place-drop-lock"))
 		if !ok {return}
 		s, w := &f.state, f.state.windows[0]
 		tree := app.window_tree(w)
 		point, found := strip_of(t, s, w)
 		if !found {return}
-		_, tx, ty := strip_tab(point, 0)
-		testing.expect(t, layout.pane_hidden(tree, layout.find_content(tree, left[0])))
 		header_hold(s, w, right)
-		_ = app.pane_drag_move(s, w, tx, ty, false, ctrl)
-		testing.expect_value(t, drop_now(w).place, app.Pane_Place.Join)
-		time.sleep(400 * time.Millisecond)
-		_ = app.pane_drag_move(s, w, tx + 1, ty, false, ctrl)
-		shown := layout.find_content(tree, left[0])
-		testing.expect(t, !layout.pane_hidden(tree, shown), "resting on a hidden tab shows it")
+		shown := layout.find_content(tree, left[1])
+		if mode == 2 {
+			_, tx, ty := strip_tab(point, 0)
+			testing.expect(t, layout.pane_hidden(tree, layout.find_content(tree, left[0])))
+			_ = app.pane_drag_move(s, w, tx, ty, false, false)
+			testing.expect_value(t, drop_now(w).place, app.Pane_Place.Join)
+			time.sleep(400 * time.Millisecond)
+			_ = app.pane_drag_move(s, w, tx + 1, ty, false, false)
+			shown = layout.find_content(tree, left[0])
+			testing.expect(t, !layout.pane_hidden(tree, shown), "resting on a hidden tab shows it")
+		}
 		root := layout.stack_root(tree, shown)
 		whole, _ := app.place_rect_of(w, root)
 		x, y := whole.x + whole.width - 40, whole.y + whole.height / 2
+		ctrl := mode == 1
 		_ = app.pane_drag_move(s, w, x, y, false, ctrl)
 		drop := drop_now(w)
 		testing.expect_value(t, drop.place, app.Pane_Place.Beside)
-		testing.expect_value(t, drop.target, ctrl ? shown : root)
+		testing.expect_value(t, drop.target, mode == 0 ? root : shown)
 		strip_button(s, w, .Left, false, x, y, ctrl ? {.Control} : {})
 		moved := layout.find_content(tree, right)
-		if ctrl {
+		if mode != 0 {
 			testing.expect_value(t, layout.stack_root(tree, moved), root)
 			testing.expect_value(t, layout.stack_tab(tree, moved), layout.stack_tab(tree, shown))
 		} else {
@@ -706,8 +715,8 @@ ctrl_over_a_pane_outside_a_place_drops_as_plain :: proc(t: ^testing.T) {
 	_ = app.gesture_cancel(s, w)
 }
 
-// A whole place, carried from its strip's empty part, and a block of marked tabs land beside a place with
-// tabs even with Ctrl held; a single tab with Ctrl lands inside it.
+// Under D-116 recursive places, Ctrl lets a whole place, a block of marked tabs, or a single tab nest inside
+// another place's shown tab, and scrolling the wheel while holding Ctrl steps the drop target outward.
 @(test)
 ctrl_nests_a_tab_but_not_a_whole_place_or_a_block :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -719,6 +728,7 @@ ctrl_nests_a_tab_but_not_a_whole_place_or_a_block :: proc(t: ^testing.T) {
 	if !testing.expect(t, app.pane_tab_add_shell(s, w, layout.find_content(tree, right))) {return}
 	app.update_motion(s)
 	other := layout.stack_root(tree, layout.find_content(tree, right))
+	other_shown := layout.tab_pane(tree, layout.stack_shown_tab(tree, other))
 	source := layout.stack_root(tree, layout.find_content(tree, left[0]))
 	whole, found := app.place_rect_of(w, other)
 	if !testing.expect(t, found) {return}
@@ -731,7 +741,13 @@ ctrl_nests_a_tab_but_not_a_whole_place_or_a_block :: proc(t: ^testing.T) {
 	gesture_button(s, w, .Left, true, ex, ey)
 	_ = app.pane_drag_move(s, w, ex - 12, ey + 12, false, true)
 	_ = app.pane_drag_move(s, w, x, y, false, true)
+	testing.expect_value(t, drop_now(w).target, other_shown)
+	// Ctrl+wheel up steps outward from the inner pane to the enclosing place.
+	testing.expect(t, app.pane_drag_wheel(s, w, 1, true))
 	testing.expect_value(t, drop_now(w).target, other)
+	// Ctrl+wheel down steps back inward to the inner pane.
+	testing.expect(t, app.pane_drag_wheel(s, w, -1, true))
+	testing.expect_value(t, drop_now(w).target, other_shown)
 	_ = app.gesture_cancel(s, w)
 	gesture_button(s, w, .Left, false, x, y)
 
@@ -743,7 +759,7 @@ ctrl_nests_a_tab_but_not_a_whole_place_or_a_block :: proc(t: ^testing.T) {
 	gesture_button(s, w, .Left, true, tx, ty)
 	_ = app.pane_drag_move(s, w, tx + 12, ty + 12, false, true)
 	_ = app.pane_drag_move(s, w, x, y, false, true)
-	testing.expect_value(t, drop_now(w).target, other)
+	testing.expect_value(t, drop_now(w).target, other_shown)
 	_ = app.gesture_cancel(s, w)
 	gesture_button(s, w, .Left, false, x, y)
 	strip_click(s, w, .Left, tx, ty)
@@ -785,5 +801,213 @@ drag_modifiers_retarget_the_drop_without_a_move :: proc(t: ^testing.T) {
 	testing.expect_value(t, drop.target, shown)
 	drag_key(s, w, .Control_Left, false, {.Control})
 	testing.expect_value(t, drop_now(w).target, root)
+	_ = app.gesture_cancel(s, w)
+}
+
+// 1-tab groups (D-116 Option A): created from right-click on a split divider ("Group these panes") or on a
+// pane header title ("Group pane" / "Group parent split"), shown with a strip even with 1 tab, and
+// ungrouped from the strip context menu or command.
+@(test)
+one_tab_group_menus_and_ungroup :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "one-tab-group-menus") {return}
+	s, w := &f.state, f.state.windows[0]
+	app.window_resize(s, w, 1600, 900)
+	app.pane_split(s, w, .Right, 0.5)
+	app.update_motion(s)
+	tree := app.window_tree(w)
+	testing.expect_value(t, len(w.stacks), 0)
+	if !testing.expect(t, len(w.dividers) >= 1) {return}
+
+	// Right-clicking the split divider opens "Group these panes" and wraps both panes into a 1-tab place.
+	bar := w.dividers[0].rect
+	dx, dy := bar.x + bar.width / 2, bar.y + bar.height / 2
+	strip_click(s, w, .Right, dx, dy)
+	testing.expect(t, app.dock_divider_menu_shown(w))
+	if testing.expect_value(t, len(w.divider_menu.items), 1) {
+		testing.expect_value(t, w.divider_menu.items[0].label, "Group these panes")
+	}
+	app.dock_divider_menu_choose(s, w)
+	app.update_motion(s)
+	testing.expect_value(t, len(w.stacks), 1)
+	testing.expect_value(t, layout.stack_count(tree, w.stacks[0].root), 1)
+
+	// Right-clicking the 1-tab place's empty strip offers "Ungroup" and dissolves it.
+	sr := w.stacks[0].strip
+	strip_click(s, w, .Right, sr.x + sr.width - 4, sr.y + sr.height / 2)
+	testing.expect(t, app.tab_menu_shown(w))
+	if testing.expect_value(t, len(w.tab_menu.items), 1) {
+		testing.expect_value(t, w.tab_menu.items[0].label, "Ungroup")
+	}
+	app.tab_menu_choose(s, w)
+	app.update_motion(s)
+	testing.expect_value(t, len(w.stacks), 0)
+
+	// Right-clicking a pane header title offers "Group pane" and "Group parent split".
+	pane := w.panes[0]
+	hx, hy := pane.rect.x + 80, pane.rect.y + 10
+	strip_click(s, w, .Right, hx, hy)
+	testing.expect(t, app.dock_divider_menu_shown(w))
+	if testing.expect_value(t, len(w.divider_menu.items), 2) {
+		testing.expect_value(t, w.divider_menu.items[0].label, "Group pane")
+		testing.expect_value(t, w.divider_menu.items[1].label, "Group parent split")
+	}
+	app.dock_divider_menu_choose(s, w)
+	app.update_motion(s)
+	testing.expect_value(t, len(w.stacks), 1)
+	testing.expect_value(t, layout.stack_count(tree, w.stacks[0].root), 1)
+}
+
+// Nested places (D-116): panes sharing a split inside a tab keep Add tab and start a nested place at
+// depth 2; closing the sibling keeps it nested; Promote tabs up (and dragging its empty strip onto the
+// parent strip) merges its tabs into the parent place.
+@(test)
+nested_places_stay_nested_promote_and_strip_drag_merge :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	left, _, ok := strip_places(t, &f, "nested-places-promote")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+	tree := app.window_tree(w)
+	outer := layout.stack_root(tree, layout.find_content(tree, left[1]))
+	app.pane_focus(s, w, layout.find_content(tree, left[1]))
+	app.pane_split(s, w, .Down, 0.5)
+	app.update_motion(s)
+	// Panes sharing a split tab keep Add tab in their header.
+	split_pane: layout.Pane_Rect
+	for p in w.panes {if p.node == tree.focus {split_pane = p}}
+	testing.expect(t, app.pane_header_layout(w, split_pane).buttons[.Add_Tab].width > 0)
+
+	// Add tab on the split pane starts a nested 2-tab place at depth 2.
+	testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus))
+	app.update_motion(s)
+	inner := layout.stack_root(tree, tree.focus)
+	testing.expect(t, inner != outer && layout.parent_place(tree, inner) == outer)
+	testing.expect_value(t, len(w.stacks), 2)
+	testing.expect_value(t, w.stacks[0].depth, 1)
+	testing.expect_value(t, w.stacks[1].depth, 2)
+
+	// Closing the sibling beside the nested place keeps it nested.
+	sibling := layout.find_content(tree, left[1])
+	app.pane_close_at(s, w.workspace, w.workspace.selected, sibling)
+	app.update_motion(s)
+	testing.expect_value(t, len(w.stacks), 2)
+	testing.expect_value(t, layout.parent_place(tree, inner), outer)
+
+	// Dragging the nested place's empty strip onto the outer place's strip merges its tabs up.
+	outer_strip := strip_of_root(t, s, w, outer)
+	inner_strip := strip_of_root(t, s, w, inner)
+	ex, ey := inner_strip.strip.x + inner_strip.strip.width - 4, inner_strip.strip.y + inner_strip.strip.height / 2
+	ox, oy := outer_strip.strip.x + outer_strip.strip.width - 4, outer_strip.strip.y + outer_strip.strip.height / 2
+	_ = strip_drag(s, w, ex, ey, ox, oy)
+	app.update_motion(s)
+	testing.expect_value(t, len(w.stacks), 1)
+	testing.expect_value(t, layout.stack_count(tree, outer), 3)
+}
+
+// Anchored outer zoom & closest-first drill-down (D-116): zooming an outer place from its strip menu stays
+// anchored when focus enters a nested place inside it, and pressing Zoom then drills outer -> inner -> pane
+// -> Split.
+@(test)
+anchored_outer_zoom_drills_into_nested_place :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	left, right, ok := strip_places(t, &f, "anchored-outer-zoom")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+	tree := app.window_tree(w)
+	outer := layout.stack_root(tree, layout.find_content(tree, left[1]))
+	app.pane_focus(s, w, layout.find_content(tree, left[1]))
+	app.pane_split(s, w, .Down, 0.5)
+	testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus))
+	app.update_motion(s)
+	inner_pane := tree.focus
+	inner := layout.stack_root(tree, inner_pane)
+	outer_direct := layout.find_content(tree, left[1])
+	outside := layout.find_content(tree, right)
+	testing.expect(t, inner != outer)
+
+	// Closest-first zoom from inner_pane: Split -> inner -> inner_pane -> Split.
+	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_unit(w), inner)
+	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_unit(w), inner_pane)
+	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+
+	// Zooming outer directly (via strip context menu -> "Zoom tab area") anchors zoom on outer.
+	outer_strip := strip_of_root(t, s, w, outer)
+	strip_click(s, w, .Right, outer_strip.strip.x + outer_strip.strip.width - 4,
+		outer_strip.strip.y + outer_strip.strip.height / 2)
+	testing.expect(t, app.tab_menu_shown(w))
+	testing.expect_value(t, w.tab_menu.items[0].label, "Zoom tab area")
+	app.tab_menu_choose(s, w)
+	app.update_motion(s)
+	testing.expect_value(t, app.pane_view_unit(w), outer)
+	testing.expect(t, layout.find_content(tree, right) == outside)
+
+	// Moving focus from outer_direct into inner_pane keeps outer zoomed (anchored).
+	app.pane_focus(s, w, outer_direct)
+	testing.expect_value(t, app.pane_view_unit(w), outer)
+	app.pane_focus(s, w, inner_pane)
+	testing.expect_value(t, app.pane_view_unit(w), outer)
+
+	// Pressing Zoom again drills outer -> inner -> inner_pane -> Split.
+	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_unit(w), inner)
+	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_unit(w), inner_pane)
+	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+}
+
+// Strip-lock + Ctrl+wheel across 2 levels of nesting (D-116 D3): plain drag targets outer, strip-lock on
+// outer targets inner, strip-lock on inner targets leaf pane, and Ctrl+wheel steps pane -> inner -> outer.
+@(test)
+strip_lock_and_ctrl_wheel_step_across_nesting_levels :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	left, right, ok := strip_places(t, &f, "strip-lock-ctrl-wheel")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+	tree := app.window_tree(w)
+	outer := layout.stack_root(tree, layout.find_content(tree, left[1]))
+	app.pane_focus(s, w, layout.find_content(tree, left[1]))
+	app.pane_split(s, w, .Down, 0.5)
+	testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus))
+	app.update_motion(s)
+	leaf := tree.focus
+	inner := layout.stack_root(tree, leaf)
+	leaf_rect: layout.Rect
+	for p in w.panes {if p.node == leaf {leaf_rect = p.rect}}
+	lx, ly := leaf_rect.x + leaf_rect.width - 40, leaf_rect.y + leaf_rect.height / 2
+
+	header_hold(s, w, right)
+	// Plain direct drag over leaf targets outermost place.
+	_ = app.pane_drag_move(s, w, lx, ly, false, false)
+	testing.expect_value(t, drop_now(w).target, outer)
+
+	// Crossing outer's strip locks drops into outer (beside inner).
+	os := strip_of_root(t, s, w, outer)
+	_ = app.pane_drag_move(s, w, os.strip.x + os.strip.width - 8, os.strip.y + os.strip.height / 2, false, false)
+	_ = app.pane_drag_move(s, w, lx, ly, false, false)
+	testing.expect_value(t, drop_now(w).target, inner)
+
+	// Crossing inner's strip locks drops into inner (beside leaf).
+	is := strip_of_root(t, s, w, inner)
+	_ = app.pane_drag_move(s, w, is.strip.x + is.strip.width - 8, is.strip.y + is.strip.height / 2, false, false)
+	_ = app.pane_drag_move(s, w, lx, ly, false, false)
+	testing.expect_value(t, drop_now(w).target, leaf)
+
+	// Holding Ctrl starts at leaf; wheel up steps leaf -> inner -> outer; wheel down steps back to inner.
+	_ = app.pane_drag_move(s, w, lx, ly, false, true)
+	testing.expect_value(t, drop_now(w).target, leaf)
+	testing.expect(t, app.pane_drag_wheel(s, w, 1, true))
+	testing.expect_value(t, drop_now(w).target, inner)
+	testing.expect(t, app.pane_drag_wheel(s, w, 1, true))
+	testing.expect_value(t, drop_now(w).target, outer)
+	testing.expect(t, app.pane_drag_wheel(s, w, -1, true))
+	testing.expect_value(t, drop_now(w).target, inner)
 	_ = app.gesture_cancel(s, w)
 }

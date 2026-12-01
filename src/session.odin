@@ -6,6 +6,7 @@ import "aio:layout"
 import "aio:localpath"
 import "cosmos:platform"
 import "aio:pty"
+import "aio:resume"
 import "aio:settings"
 import "aio:term"
 import "core:fmt"
@@ -47,6 +48,11 @@ Session_Entry :: struct {
 	// The program its icon names and a reopened pane remembers, as process polling sees it.
 	program:             Program,
 	documents:           Document_List,
+	// What the pane's programs reported about resuming them, and a restored command its shell has not
+	// started yet with the file that holds it; see program_resume.odin.
+	resume_records:      [dynamic]Resume_Record,
+	resume_file:         string,
+	resume_pending:      resume.Command,
 }
 
 // Release only the entry's owned memory; callers own removal from app.sessions.
@@ -58,6 +64,8 @@ session_entry_destroy :: proc(entry: ^Session_Entry) {
 	delete(entry.key)
 	status_release(entry)
 	program_forget(entry)
+	program_resume_forget(entry)
+	delete(entry.resume_records)
 	term.destroy(entry.session)
 }
 
@@ -111,6 +119,7 @@ session_config :: proc(
 	geometry: term.Geometry,
 	profile: ^settings.Profile,
 	command_override: string = "",
+	resume_file: string = "",
 ) -> term.Config {
 	base := settings.profile_base(&app.settings.profiles)
 	directory_text, command, title := base.directory, base.command, ""
@@ -123,7 +132,7 @@ session_config :: proc(
 		log.errorf("expanding the shell directory failed: %v", err)
 		directory = directory_text
 	}
-	environment := make([dynamic]pty.Env_Var, 0, 7, context.temp_allocator)
+	environment := make([dynamic]pty.Env_Var, 0, 9, context.temp_allocator)
 	append(&environment, pty.Env_Var{PANE_VARIABLE, fmt.tprintf("%d", pane)})
 	if app.options.name != "" {append(&environment, pty.Env_Var{INSTANCE_VARIABLE, app.options.name})}
 	if app.cli_directory != "" {
@@ -142,6 +151,7 @@ session_config :: proc(
 	if record := theme_record_path(app); record != "" {
 		append(&environment, pty.Env_Var{settings.NEOVIM_RECORD_VARIABLE, record})
 	}
+	if resume_file != "" {append(&environment, pty.Env_Var{resume.RESUME_VARIABLE, resume_file})}
 	return {
 		command_line = settings.shell_command_line(command, app.settings.shell.integration),
 		title = title,
@@ -170,6 +180,7 @@ session_open :: proc(
 	last_command: string = "",
 	key: string = "",
 	start_later := false,
+	resume_file: string = "",
 ) -> (
 	id: u32,
 	ok: bool,
@@ -178,7 +189,7 @@ session_open :: proc(
 	geometry := initial_geometry(app)
 	owned_key, claimed := pane_key_claim(app, key)
 	if !claimed {return 0, false}
-	config := session_config(app, app.next_session_id + 1, owned_key, geometry, profile, command)
+	config := session_config(app, app.next_session_id + 1, owned_key, geometry, profile, command, resume_file)
 	// A reopened pane notes what it was running above the fresh shell's first prompt.
 	if shown := printable_command(last_command, context.temp_allocator); shown != "" {
 		config.preface = fmt.tprintf("\x1b[2mLast running: %s\x1b[0m\r\n", shown)
@@ -305,6 +316,7 @@ session_restart :: proc(app: ^App, entry: ^Session_Entry) {
 // launch and the status what the new process reports.
 session_relaunch :: proc(app: ^App, entry: ^Session_Entry, config: term.Config) {
 	term.restart(entry.session, config)
+	program_resume_forget(entry)
 	entry.event_exited = false
 	pane_header_launch(&entry.header, config, entry.session)
 	pane_header_refresh(app, entry)
@@ -351,6 +363,7 @@ update_sessions :: proc(app: ^App) {
 			status_settle(app, entry)
 			mark_all_dirty(app)
 		}
+		program_resume_reports(app, entry)
 		if term.take_shell_mode_change(s) {
 			if app.settings.pane.shell_mode_badge == .Footer {
 				for window in app.windows {
@@ -418,7 +431,7 @@ close_exited_session :: #force_no_inline proc(app: ^App, id: u32) -> bool {
 	if entry := session_find(app, id); entry != nil && entry.keep_open {return false}
 	workspace, pane, found := session_pane_find(app, id)
 	if !found {return false}
-	if len(workspace.tabs) == 1 && workspace.tabs[pane.tab].tree.root == pane.node {return false}
+	if len(workspace.tabs) == 1 && layout.pane_count(&workspace.tabs[pane.tab].tree) <= 1 {return false}
 	pane_close_at(app, workspace, pane.tab, pane.node)
 	return true
 }

@@ -478,6 +478,7 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 		return
 	}
 	if drag_wheel(app, w, e.delta_y) {return}
+	if pane_drag_wheel(app, w, e.delta_y, .Control in e.modifiers) {return}
 	kind := overlay_kind(app, w)
 	if kind in OVERLAY_FIRST {
 		overlay_input(app, w, kind, Overlay_Wheel{delta = e.delta_y})

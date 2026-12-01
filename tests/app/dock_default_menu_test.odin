@@ -38,7 +38,7 @@ dock_menu_saves_current_sizes_in_setting_units_and_cancel_preserves_file :: proc
 			gesture_button(s, w, .Right, false, x, y)
 			divider, shown := w.overlay.(app.Overlay_Divider_Menu)
 			testing.expect(t, shown)
-			testing.expect_value(t, divider.edge, edge)
+			testing.expect_value(t, divider.target, app.Divider_Menu_Target(edge))
 			testing.expect_value(t, len(w.divider_menu.items), 1)
 			testing.expect_value(t, w.divider_menu.items[0].label, "Set as default size")
 			testing.expect_value(t, divider_count(w), 0)

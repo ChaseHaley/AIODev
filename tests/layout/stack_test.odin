@@ -286,12 +286,14 @@ a_tab_moves_out_beside_a_pane_and_a_place_stays_out_of_tabs :: proc(t: ^testing.
 	testing.expect(t, !layout.pane_hidden(&l, b))
 	testing.expect(t, !layout.pane_hidden(&l, c))
 	testing.expect_value(t, len(placed(&l)), 4)
-	// A place beside a pane of a tab would put a stack inside that tab.
+	// Under D-116, a place can move beside a pane inside another tab, nesting cleanly.
 	e, err := layout.stack_insert(&l, a, 1, terminal(5))
 	testing.expect_value(t, err, nil)
 	_, err = layout.stack_insert(&l, b, 1, terminal(6))
 	testing.expect_value(t, err, nil)
-	testing.expect(t, !layout.subtree_move(&l, layout.stack_root(&l, b), e, .Right))
+	nested := layout.stack_root(&l, b)
+	testing.expect(t, layout.subtree_move(&l, nested, e, .Right))
+	testing.expect_value(t, layout.parent_place(&l, nested), layout.stack_root(&l, e))
 }
 
 @(test)
@@ -532,7 +534,14 @@ restoring_repairs_stacks_and_refuses_stacks_inside_tabs :: proc(t: ^testing.T) {
 		{content = terminal(3)},
 		{content = terminal(4)},
 	}
-	testing.expect(t, !layout.unflatten(&l, stack_inside_tab, 1, {.Terminal}))
+	testing.expect(t, layout.unflatten(&l, stack_inside_tab, 5, {.Terminal}))
+	defer layout.destroy(&l)
+	testing.expect_value(t, len(stacks_of(&l)), 2)
+	testing.expect_value(t, stacks_of(&l)[0].depth, 1)
+	testing.expect_value(t, stacks_of(&l)[1].depth, 2)
+	testing.expect(t, layout.pane_hidden(&l, 1))
+	testing.expect(t, !layout.pane_hidden(&l, 5))
+	testing.expect(t, layout.pane_hidden(&l, 6))
 }
 
 // A pane goes beside a whole place: out of a tab holding a split, from beside the place, and as a whole tab
@@ -574,4 +583,80 @@ a_pane_moves_beside_a_whole_place :: proc(t: ^testing.T) {
 		testing.expect(t, !layout.pane_hidden(&l, b))
 		testing.expect_value(t, len(placed(&l)), 3)
 	}
+}
+
+@(test)
+one_tab_places_wrap_splits_keep_on_multi_pane_close_and_ungroup :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	testing.expect_value(t, layout.init(&l, terminal(1)), nil)
+	a := l.root
+	b, err := layout.split(&l, a, .Horizontal, 0.5, terminal(2))
+	testing.expect_value(t, err, nil)
+	c, err2 := layout.split(&l, b, .Vertical, 0.5, terminal(3))
+	testing.expect_value(t, err2, nil)
+	// Wrap the split holding b/c into a 1-tab place.
+	split_node := layout.find_group(&l, {terminal(2), terminal(3)})
+	group, wrap_err := layout.place_wrap(&l, split_node)
+	testing.expect_value(t, wrap_err, nil)
+	testing.expect(t, layout.has_place(&l, b))
+	testing.expect(t, layout.has_place(&l, c))
+	testing.expect_value(t, layout.stack_count(&l, group), 1)
+	testing.expect_value(t, len(stacks_of(&l)), 1)
+	testing.expect_value(t, stacks_of(&l)[0].root, group)
+	testing.expect_value(t, stacks_of(&l)[0].depth, 1)
+	// Round-trips cleanly through flatten/unflatten.
+	flat := make([dynamic]layout.Flat_Node, context.temp_allocator)
+	focus, flat_ok := layout.flatten(&l, &flat)
+	testing.expect(t, flat_ok)
+	restored: layout.Layout
+	defer layout.destroy(&restored)
+	testing.expect(t, layout.unflatten(&restored, flat[:], focus, {.Terminal}))
+	testing.expect_value(t, len(stacks_of(&restored)), 1)
+	testing.expect_value(t, layout.stack_count(&restored, layout.find_content(&restored, terminal(2))), 1)
+	// Ungrouping removes the strip and keeps all panes.
+	testing.expect(t, layout.place_ungroup(&l, group))
+	testing.expect(t, !layout.has_place(&l, b))
+	testing.expect_value(t, len(stacks_of(&l)), 0)
+	testing.expect_value(t, len(placed(&l)), 3)
+}
+
+@(test)
+nested_places_stay_nested_on_sibling_close_and_promote_up :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	// A | Outer[ Tab1(B / Inner[ P | Q ]), Tab2(X) ]
+	_, x, b, p := tree_with_split_tab(t, &l)
+	outer := layout.stack_root(&l, b)
+	q, err := layout.stack_insert(&l, p, 1, terminal(5), nest = true)
+	testing.expect_value(t, err, nil)
+	inner := layout.stack_root(&l, p)
+	testing.expect(t, inner != outer)
+	testing.expect_value(t, layout.parent_place(&l, inner), outer)
+	testing.expect_value(t, layout.outermost_place(&l, q), outer)
+	stacks := stacks_of(&l)
+	testing.expect_value(t, len(stacks), 2)
+	testing.expect_value(t, stacks[0].root, outer)
+	testing.expect_value(t, stacks[0].depth, 1)
+	testing.expect_value(t, stacks[1].root, inner)
+	testing.expect_value(t, stacks[1].depth, 2)
+	// Switching Outer to Tab2 hides both inner tabs; focusing deeply hidden P reveals both Outer and Inner.
+	testing.expect(t, layout.stack_show(&l, x))
+	testing.expect(t, layout.pane_hidden(&l, p))
+	testing.expect(t, layout.pane_hidden(&l, q))
+	_ = layout.focus_set(&l, p)
+	testing.expect(t, !layout.pane_hidden(&l, p))
+	testing.expect(t, layout.pane_hidden(&l, q))
+	testing.expect(t, layout.pane_hidden(&l, x))
+	// Closing B leaves Inner directly inside OuterTab 1 (stay nested!).
+	testing.expect(t, layout.remove(&l, b))
+	testing.expect_value(t, layout.parent_place(&l, inner), outer)
+	testing.expect_value(t, len(stacks_of(&l)), 2)
+	// Promoting Inner moves its tabs up into Outer cleanly.
+	testing.expect(t, layout.place_promote(&l, inner))
+	testing.expect_value(t, len(stacks_of(&l)), 1)
+	testing.expect_value(t, layout.stack_count(&l, outer), 3)
+	testing.expect(t, !layout.pane_hidden(&l, p))
+	testing.expect(t, layout.pane_hidden(&l, q))
+	testing.expect(t, layout.pane_hidden(&l, x))
 }

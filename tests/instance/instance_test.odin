@@ -94,17 +94,17 @@ name_alphabet_and_boundaries :: proc(t: ^testing.T) {
 
 @(test)
 identities :: proc(t: ^testing.T) {
-	Case :: struct { name, id, log, layout, palette, agents, turns: string }
+	Case :: struct { name, id, log, layout, palette, agents, turns, resume: string }
 	for item in ([]Case{
 		{"", "AIODev", `C:\local\AIODev\logs\aiodev.log`, `C:\local\AIODev\layout.json`,
 			`C:\local\AIODev\palette.json`, `C:\local\AIODev\agent-sessions`,
-			`C:\local\AIODev\agent-turns`},
+			`C:\local\AIODev\agent-turns`, `C:\local\AIODev\program-resume`},
 		{"test", "AIODev.test", `C:\local\AIODev\logs\aiodev.test.log`, `C:\local\AIODev\layout.test.json`,
 			`C:\local\AIODev\palette.test.json`, `C:\local\AIODev\agent-sessions.test`,
-			`C:\local\AIODev\agent-turns.test`},
+			`C:\local\AIODev\agent-turns.test`, `C:\local\AIODev\program-resume.test`},
 		{"A-0_z", "AIODev.A-0_z", `C:\local\AIODev\logs\aiodev.A-0_z.log`, `C:\local\AIODev\layout.A-0_z.json`,
 			`C:\local\AIODev\palette.A-0_z.json`, `C:\local\AIODev\agent-sessions.A-0_z`,
-			`C:\local\AIODev\agent-turns.A-0_z`},
+			`C:\local\AIODev\agent-turns.A-0_z`, `C:\local\AIODev\program-resume.A-0_z`},
 	}) {
 		options := instance.Options{name = item.name}
 		id, id_error := instance.app_id(options, context.allocator)
@@ -119,6 +119,8 @@ identities :: proc(t: ^testing.T) {
 		testing.expect_value(t, paths.palette, item.palette)
 		testing.expect_value(t, paths.agents, item.agents)
 		testing.expect_value(t, paths.turns, item.turns)
+		// Each instance prunes its own resume files, so named instances never share the folder.
+		testing.expect_value(t, paths.resume, item.resume)
 		// Named instances share the default instance's roaming settings file.
 		testing.expect_value(t, paths.settings, `C:\roaming\AIODev\settings.ini`)
 		testing.expect_value(t, paths.captures, "")

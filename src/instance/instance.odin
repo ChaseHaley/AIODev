@@ -31,6 +31,7 @@ LOGS_DIRECTORY :: "logs"
 CAPTURES_DIRECTORY :: "captures"
 AGENTS_DIRECTORY :: "agent-sessions"
 TURNS_DIRECTORY :: "agent-turns"
+RESUME_DIRECTORY :: "program-resume"
 
 Options :: struct {
 	name:      string,
@@ -136,6 +137,8 @@ Paths :: struct {
 	agents:   string,
 	// What agent turns recorded, the hook inbox and the recording marker; see package turns.
 	turns:    string,
+	// The commands restored panes' shells are about to resume, one file each; see program_resume.odin.
+	resume:   string,
 	// <--data-dir>\settings.ini, else the roaming AIODev\settings.ini, which named instances share
 	// with the default instance.
 	settings: string,
@@ -189,6 +192,9 @@ paths_resolve :: proc(
 	turns_name := strings.concatenate({TURNS_DIRECTORY, suffix, options.name}, allocator) or_return
 	defer delete(turns_name, allocator)
 	p.turns = filepath.join({p.local, turns_name}, allocator) or_return
+	resume_name := strings.concatenate({RESUME_DIRECTORY, suffix, options.name}, allocator) or_return
+	defer delete(resume_name, allocator)
+	p.resume = filepath.join({p.local, resume_name}, allocator) or_return
 	return p, nil
 }
 
@@ -200,6 +206,7 @@ paths_destroy :: proc(p: ^Paths, allocator := context.allocator) {
 	delete(p.palette, allocator)
 	delete(p.agents, allocator)
 	delete(p.turns, allocator)
+	delete(p.resume, allocator)
 	delete(p.settings, allocator)
 	delete(p.captures, allocator)
 	p^ = {}

@@ -113,11 +113,9 @@ agent_panes_resume_their_session_on_reopen :: proc(t: ^testing.T) {
 	system := os.get_env("SystemRoot", context.temp_allocator)
 	claude_home := fmt.aprintf(`%s\claude`, directory, allocator = keep)
 	codex_home := fmt.aprintf(`%s\codex`, directory, allocator = keep)
-	omp_home := fmt.aprintf(`%s\omp`, directory, allocator = keep)
 	redirected := [?][2]string {
 		{"CLAUDE_CONFIG_DIR", claude_home},
 		{"CODEX_HOME", codex_home},
-		{"PI_CODING_AGENT_DIR", omp_home},
 		{"PATH", fmt.aprintf(`%s;%s\System32`, programs, system, allocator = keep)},
 	}
 	previous: [len(redirected)]Maybe(string)
@@ -191,19 +189,12 @@ agent_panes_resume_their_session_on_reopen :: proc(t: ^testing.T) {
 	arguments, _ := procinfo.process_arguments(resumed, term.process_id(reopened.session), context.temp_allocator)
 	testing.expectf(t, len(arguments) == 5 && arguments[3] == "--resume" && arguments[4] == SESSION, "%v", arguments)
 
-	// omp: its breadcrumb for the pane's key names the session file.
+	// omp reports its own resume command (OSC 7577), so it never gets a resume line.
 	other_pane := &state.sessions[0]
 	other_key := strings.clone(other_pane.key, keep)
-	omp := agent_start(t, &state, other_pane, fmt.tprintf(`%s\omp.exe`, programs), "--thinking high explain")
+	omp := agent_start(t, &state, other_pane, fmt.tprintf(`%s\omp.exe`, programs), "--thinking high --resume 01a1bd8b")
 	testing.expect(t, omp != 0)
 	testing.expect_value(t, saved_resume(t, &state, other_key), "")
-	session_file := fmt.tprintf(`%s\sessions\-w\2026-11-08T23-43-39-835Z_01a1bd8b-d33b.jsonl`, omp_home)
-	write_file(t, session_file, "{}\n")
-	crumb := fmt.tprintf(`%s\terminal-sessions\apple-%s`, omp_home, other_key)
-	write_file(t, crumb, fmt.tprintf("C:\\w\n%s\n", session_file))
-	testing.expect_value(t, saved_resume(t, &state, other_key), "omp --thinking high --resume 01a1bd8b-d33b")
-	testing.expect_value(t, os.remove(session_file), nil)
-	testing.expect_value(t, saved_resume(t, &state, other_key), "") // the breadcrumb's session file is gone
 
 	// Codex without a hook record: the one interactive rollout begun in its directory since it started.
 	split := invoke(&state, "pane.split", "--pane", fmt.tprintf("%d", other_pane.id))

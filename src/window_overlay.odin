@@ -97,17 +97,32 @@ Overlay_Group_Name :: struct {
 }
 
 // The right-clicked tab, or the right-clicked chip's group and that group's first tab, or the right-clicked
-// tab of a place by its key (place_tab_key). The menu acts on the tab, or on its marked group, or on the
-// group, without activating anything.
+// place strip (`place_id`, with `place` naming the right-clicked tab by key, or nil on the empty strip).
+// The menu acts on the tab, or on its marked group, or on the group, without activating anything.
 Overlay_Tab_Menu :: struct {
-	tab:   u32,
-	group: u32,
-	place: Maybe(layout.Content),
+	tab:      u32,
+	group:    u32,
+	place_id: u64,
+	place:    Maybe(layout.Content),
 }
 
-// A dock edge's menu, which offers to keep the edge's current size. Its rows are w.divider_menu.
+// A dock edge's, split divider's, or pane header's context menu. Its rows are w.divider_menu.
 Overlay_Divider_Menu :: struct {
-	edge: Dock_Edge,
+	target: Divider_Menu_Target,
+}
+
+Divider_Menu_Target :: union #no_nil {
+	Dock_Edge,
+	Divider_Split_Target,
+	Pane_Header_Menu_Target,
+}
+
+Divider_Split_Target :: struct {
+	split: layout.Node_Id,
+}
+
+Pane_Header_Menu_Target :: struct {
+	pane: layout.Content,
 }
 
 // One of the Activity header's menus. Its rows are w.activity_menu.

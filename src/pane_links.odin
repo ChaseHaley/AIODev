@@ -205,14 +205,20 @@ pane_link_tab_add :: proc(
 	content: layout.Content,
 	focus: bool,
 	index: Maybe(int) = nil,
+	place_id: u64 = 0,
+	nest := false,
 ) -> bool {
 	beside, is_pane := layout.pane_content(window_tree(w), node)
 	if !is_pane || !pane_link_reconcile(app, w) {return false}
 	home, found := pane_link_home(app, beside)
 	if !found {return false}
 	tree := &home.tab.tree
-	at := index.? or_else pane_tab_after_shown(tree, home.node)
-	if _, err := layout.stack_insert(tree, home.node, at, content); err != nil {return false}
+	target := place_id != 0 ? layout.find_place(tree, place_id) : home.node
+	if target == layout.INVALID_NODE {target = home.node}
+	at := index.? or_else pane_tab_after_shown(tree, target)
+	if _, err := layout.stack_insert(tree, target, at, content, nest = nest && place_id == 0); err != nil {
+		return false
+	}
 	pane_link_joined(app, w, content, focus)
 	return true
 }

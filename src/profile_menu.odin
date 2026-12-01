@@ -30,9 +30,11 @@ Profile_Menu_Split :: struct {
 	direction: layout.Direction,
 }
 
-// A new tab of the place showing `pane`, after the tab it shows.
+// A new tab of the place showing `pane` (or Place `place_id` when nonzero), after the tab it shows.
 Profile_Menu_Add_Tab :: struct {
-	pane: layout.Content,
+	pane:     layout.Content,
+	place_id: u64,
+	nest:     bool,
 }
 
 Profile_Menu_Action :: enum {

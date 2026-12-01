@@ -19,17 +19,16 @@ import "core:time"
 
 // The most places with tabs whose strips keep their motion and marks; more strips draw at rest.
 @(private = "file")
-PLACE_STRIP_STATES :: 16
+PLACE_STRIP_STATES :: 32
 
 // A place's strip: its tabs by key in order, which marks and motion are aligned with, the tab Shift marks
 // from, the tab shown and where the strip lay at the last sync.
 //
-// A state belongs to a place by its tabs' keys, not by node id: a stack's root can be a different node after
-// a reorder, a join or a closed tab, while the tabs that stay keep their keys. Each sync gives every place
-// the state that shares the most of its tabs, so a place keeps its motion and marks while its tabs change,
-// and a state no place claims frees.
+// A state belongs to a place by its permanent Place.id (`place_id`), so nested places with shared leftmost
+// panes never collide and each place keeps its motion and marks while its tabs change.
 Place_Strip_State :: struct {
-	// The place it belonged to at the last sync. A state without keys is free.
+	// The place it belonged to at the last sync. A state with place_id == 0 is free.
+	place_id:      u64,
 	root:          layout.Node_Id,
 	keys:          [dynamic]layout.Content,
 	marked:        [dynamic]bool,
@@ -59,9 +58,10 @@ Place_Strip_Hover :: struct {
 	target: Place_Strip_Target,
 }
 
-// A Left press on the tab with key `key`, which its release finishes when no drag started: unless it changed
-// the marks, the marks come back to the shown tab alone.
+// A Left press on the tab with key `key` of place `place_id`, which its release finishes when no drag
+// started: unless it changed the marks, the marks come back to the shown tab alone.
 Place_Strip_Press :: struct {
+	place_id: u64,
 	key:      layout.Content,
 	modified: bool,
 }
@@ -69,9 +69,10 @@ Place_Strip_Press :: struct {
 // A drag of marked tabs along their own strip, which moves them live. `order` is the place's tabs as they
 // were, which leaving the strip or a cancel puts back; `grabbed` is the tab the pointer holds.
 Place_Strip_Reorder :: struct {
-	order:   [dynamic]layout.Content,
-	grabbed: layout.Content,
-	active:  bool,
+	place_id: u64,
+	order:    [dynamic]layout.Content,
+	grabbed:  layout.Content,
+	active:   bool,
 }
 
 // The window's strips: each place's state, the control under the pointer, whether a Left press on a strip is
@@ -111,18 +112,34 @@ place_rect :: proc(r: layout.Rect) -> render.Rect {
 place_tab_key :: proc(tree: ^layout.Layout, tab: layout.Node_Id) -> layout.Content {
 	node := tab
 	for int(node) < len(tree.nodes) {
-		split, is_split := tree.nodes[node].(layout.Split)
-		if !is_split {break}
-		node = split.first
+		#partial switch n in tree.nodes[node] {
+		case layout.Split:
+			node = n.first
+		case layout.Place:
+			node = n.child
+		case:
+			content, _ := layout.pane_content(tree, node)
+			return content
+		}
 	}
 	content, _ := layout.pane_content(tree, node)
 	return content
 }
 
+// The tab of Place `place_id` (or the nearest Place when `place_id` is 0) with key `key`, or INVALID_NODE.
+place_tab_in :: proc(tree: ^layout.Layout, place_id: u64, key: layout.Content) -> layout.Node_Id {
+	node := layout.find_content(tree, key)
+	if node == layout.INVALID_NODE {return layout.INVALID_NODE}
+	if place_id != 0 {
+		root := layout.find_place(tree, place_id)
+		return root == layout.INVALID_NODE ? layout.INVALID_NODE : layout.stack_tab_in(tree, root, node)
+	}
+	return layout.stack_tab(tree, node)
+}
+
 // The tab of w's tree with key `key`, or INVALID_NODE.
 place_tab_of :: proc(tree: ^layout.Layout, key: layout.Content) -> layout.Node_Id {
-	node := layout.find_content(tree, key)
-	return node == layout.INVALID_NODE ? node : layout.stack_tab(tree, node)
+	return place_tab_in(tree, 0, key)
 }
 
 place_key_index :: proc(keys: []layout.Content, key: layout.Content) -> int {
@@ -135,9 +152,11 @@ place_key_index :: proc(keys: []layout.Content, key: layout.Content) -> int {
 place_strip_bar :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> views.Tab_Bar {
 	tree := window_tree(w)
 	room := stack.floating ? app.theme.tab_bar : app.theme.window
+	if stack.depth > 1 {room = views.place_plate_color(app.theme, stack.depth - 1)}
+	plate := views.place_plate_color(app.theme, stack.depth)
 	incoming := place_strip_gap(app, w, stack.root) >= 0 ? 1 : 0
 	count := layout.stack_count(tree, stack.root)
-	return views.place_strip_bar(place_rect(stack.strip), count, incoming, room, app.theme.plate, w.scale)
+	return views.place_strip_bar(place_rect(stack.strip), count, incoming, room, plate, w.scale)
 }
 
 // The strip under x, y, unless a pane of another float covers it there.
@@ -158,7 +177,7 @@ place_strip_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	return on_strip
 }
 
-// Gives each place with tabs its strip state, matched by its tabs' keys (see Place_Strip_State), and aligns
+// Gives each place with tabs its strip state, matched by its permanent Place.id (`stack.id`), and aligns
 // the state's keys, marks and motion with the place's tabs as they are now: a tab that moved takes its motion
 // and mark along, a new one rests in its place unmarked, and one that left takes them away. A new state lands
 // at rest with the shown tab marked; a shown tab that changed while unmarked becomes the only one marked, as
@@ -170,23 +189,18 @@ place_strips_sync :: proc(w: ^Window) {
 	states := &w.place_strips.states
 	claimed: [PLACE_STRIP_STATES]bool
 	for stack in w.stacks {
-		best, score := -1, 0
+		best := -1
 		for &state, i in states {
-			if claimed[i] {continue}
-			shared := 0
-			for key in state.keys {
-				node := layout.find_content(tree, key)
-				if node != layout.INVALID_NODE && layout.stack_root(tree, node) == stack.root {shared += 1}
-			}
-			if shared > score {best, score = i, shared}
+			if !claimed[i] && state.place_id != 0 && state.place_id == stack.id {best = i; break}
 		}
 		fresh := best < 0
 		if fresh {
-			for state, i in states {if !claimed[i] && len(state.keys) == 0 {best = i; break}}
+			for state, i in states {if !claimed[i] && state.place_id == 0 && len(state.keys) == 0 {best = i; break}}
 			if best < 0 {continue}
 		}
 		claimed[best] = true
 		state := &states[best]
+		state.place_id = stack.id
 		state.root = stack.root
 		// A strip that moved or changed its tab count moves its tabs under a still pointer, so the strips
 		// forget the hover until the pointer moves, as the title bar's strip does when its count changes.
@@ -207,7 +221,8 @@ place_strips_sync :: proc(w: ^Window) {
 		if !state.marked[index] {place_strip_mark_only(state, index)}
 	}
 	for &state, i in states {
-		if claimed[i] || len(state.keys) == 0 {continue}
+		if claimed[i] || (state.place_id == 0 && len(state.keys) == 0) {continue}
+		state.place_id = 0
 		clear(&state.keys)
 		clear(&state.marked)
 		tab_strip_motion_clear(&state.motion)
@@ -261,9 +276,19 @@ place_strip_state :: proc(w: ^Window, root: layout.Node_Id) -> ^Place_Strip_Stat
 	return nil
 }
 
-// The state of the place holding the tab with key `key` in w.
+place_strip_state_by_id :: proc(w: ^Window, place_id: u64) -> ^Place_Strip_State {
+	if place_id == 0 {return nil}
+	place_strips_sync(w)
+	for &state in w.place_strips.states {
+		if len(state.keys) > 0 && state.place_id == place_id {return &state}
+	}
+	return nil
+}
+
+// The state of the place holding the tab with key `key` in w (in `place_id` when nonzero).
 @(private = "file")
-place_strip_state_of :: proc(w: ^Window, key: layout.Content) -> ^Place_Strip_State {
+place_strip_state_of :: proc(w: ^Window, place_id: u64, key: layout.Content) -> ^Place_Strip_State {
+	if place_id != 0 {return place_strip_state_by_id(w, place_id)}
 	place_strips_sync(w)
 	tree := window_tree(w)
 	node := layout.find_content(tree, key)
@@ -275,7 +300,8 @@ place_strip_state_of :: proc(w: ^Window, key: layout.Content) -> ^Place_Strip_St
 @(private = "file")
 place_strip_lifted :: proc(w: ^Window, state: ^Place_Strip_State) -> bool {
 	reorder := w.place_strips.reorder
-	return state != nil && reorder.active && place_key_index(state.keys[:], reorder.grabbed) >= 0
+	return state != nil && reorder.active && state.place_id == reorder.place_id &&
+		place_key_index(state.keys[:], reorder.grabbed) >= 0
 }
 
 // Where tab `index` of the strip `bar` draws: following its motion, or in its slot without a state.
@@ -294,7 +320,7 @@ place_strip_gap :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> int {
 		_, carry := pane_drag_state(source)
 		if carry == nil {continue}
 		drop, placed := carry.destination.(Pane_Drop)
-		if !placed || drop.window != w.id || drop.fit != .Fits || drop.place != .Join {continue}
+		if !placed || drop.window != w.id || drop.fit != .Fits || drop.place != .Join || drop.nest {continue}
 		if int(drop.target) >= len(tree.nodes) || layout.stack_root(tree, drop.target) != root {continue}
 		return drop.index
 	}
@@ -328,10 +354,10 @@ place_strips_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> boo
 		changed = ui.motion_update(&state.motion.tab_underline, frame) || changed
 		hovered: Maybe(layout.Content)
 		on_new := false
-		if over, found := w.place_strips.hover.?; found {
+		if over, found := w.place_strips.hover.?; found && over.root == stack.root {
 			switch t in over.target {
 			case Place_Strip_Tab: if place_key_index(state.keys[:], t.key) >= 0 {hovered = t.key}
-			case Place_Strip_New: on_new = over.root == stack.root
+			case Place_Strip_New: on_new = true
 			}
 		}
 		changed = tab_strip_controls_update(&state.motion, hovered, pressed, animate, frame) || changed
@@ -366,18 +392,22 @@ place_strips_draw :: proc(
 	skip := layout.INVALID_NODE,
 ) -> render.Build_Status {
 	place_strips_sync(w)
+	tree := window_tree(w)
 	for stack in w.stacks {
-		if stack.floating != floating || (floating && stack.group != group) || stack.root == skip {continue}
+		if stack.floating != floating || (floating && stack.group != group) {continue}
+		if skip != layout.INVALID_NODE && layout.place_holds(tree, skip, stack.root) {continue}
 		if result := place_strip_draw(app, w, stack); result != .Ok {return result}
 	}
 	return .Ok
 }
 
-// Draws the plate and strip of the tiled place at `root`, which draws above the other tiled panes while
-// they move (pane_motion_raised_place).
+// Draws the plate and strip of the tiled place at `root` and any nested places inside it, which draw above
+// the other tiled panes while they move (pane_motion_raised_place).
 place_strip_draw_raised :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> render.Build_Status {
+	tree := window_tree(w)
 	for stack in w.stacks {
-		if !stack.floating && stack.root == root {return place_strip_draw(app, w, stack)}
+		if stack.floating || !layout.place_holds(tree, root, stack.root) {continue}
+		if result := place_strip_draw(app, w, stack); result != .Ok {return result}
 	}
 	return .Ok
 }
@@ -403,7 +433,7 @@ place_strip_draw :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> ren
 	at := region.shown
 	strip := stack.strip.height
 	plate := render.Rect{at.x, at.y + strip, at.width, max(0, at.height - strip)}
-	views.place_plate_draw(&w.list, app.theme, plate, first, w.scale)
+	views.place_plate_draw(&w.list, app.theme, plate, first, w.scale, stack.depth)
 	pane_motion_region_content(w, &region)
 	if render.push_layer(&w.list, window) != .None {return .Ok}
 	lifted := place_strip_lifted(w, state)
@@ -448,7 +478,8 @@ place_strip_draw :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> ren
 @(private = "file")
 place_marked_shown :: proc(w: ^Window, state: ^Place_Strip_State, index: int) -> bool {
 	if state == nil || index >= len(state.marked) {return false}
-	if key, open := tab_menu_place(w).?; open {
+	place_id, place_key := tab_menu_place(w)
+	if key, open := place_key.?; open && (place_id == 0 || place_id == state.place_id) {
 		target := place_key_index(state.keys[:], key)
 		if target >= 0 && !state.marked[target] {return index == target}
 	}
@@ -500,6 +531,8 @@ place_tab_other_pane :: proc(tree: ^layout.Layout, id, not: layout.Node_Id) -> l
 	case layout.Vacant:
 	case layout.Pane:
 		if id != not {return id}
+	case layout.Place:
+		return place_tab_other_pane(tree, node.child, not)
 	case layout.Split:
 		if found := place_tab_other_pane(tree, node.first, not); found != layout.INVALID_NODE {return found}
 		return place_tab_other_pane(tree, node.second, not)
@@ -514,6 +547,8 @@ place_tab_status :: proc(app: ^App, tree: ^layout.Layout, id: layout.Node_Id, su
 	case layout.Pane:
 		status_summary_add(app, summary, content_status(app, node.content,
 			workspace_session_for_content(app, node.content)))
+	case layout.Place:
+		place_tab_status(app, tree, node.child, summary)
 	case layout.Split:
 		place_tab_status(app, tree, node.first, summary)
 		place_tab_status(app, tree, node.second, summary)
@@ -587,11 +622,16 @@ place_strip_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) ->
 		_ = tab_strip_press(app, Place_Tab_Strip{w, point.root}, hit, e, anchor)
 		return true
 	}
-	if e.button != .Left {return true}
 	tree := window_tree(w)
+	place_id := layout.place_id(tree, point.root)
+	if e.button == .Right {
+		place_strip_menu_open(app, w, place_id, x, y)
+		return true
+	}
+	if e.button != .Left {return true}
 	pane := layout.tab_pane(tree, point.root)
 	pane_focus(app, w, pane)
-	pane_drag_press(app, w, pane, x, y, span = .Place)
+	pane_drag_press(app, w, pane, x, y, span = .Place, place_id = place_id)
 	return true
 }
 
@@ -616,8 +656,8 @@ place_strip_tab_hit :: proc(
 place_strip_index :: proc(w: ^Window, root: layout.Node_Id, key: layout.Content) -> int {
 	if state := place_strip_state(w, root); state != nil {return place_key_index(state.keys[:], key)}
 	tree := window_tree(w)
-	tab := place_tab_of(tree, key)
-	return tab == layout.INVALID_NODE ? -1 : layout.stack_index(tree, tab)
+	tab := place_tab_in(tree, layout.place_id(tree, root), key)
+	return tab == layout.INVALID_NODE ? -1 : layout.stack_index_in(tree, root, tab)
 }
 
 // Shows tab `index` of the place at `root`, keeping its marks.
@@ -645,15 +685,16 @@ place_strip_drag_begin :: proc(
 	tree := window_tree(w)
 	tab := layout.stack_tab_at(tree, root, index)
 	if tab == layout.INVALID_NODE {return}
+	place_id := layout.place_id(tree, root)
 	key := place_tab_key(tree, tab)
-	point, found := place_strip_point_of(app, w, key)
+	point, found := place_strip_point_for(app, w, root)
 	if !found {return}
 	state := place_strip_state(w, point.root)
 	count := 0
 	if state != nil {for mark in state.marked {if mark {count += 1}}}
-	w.place_strips.press = Place_Strip_Press{key, modified}
+	w.place_strips.press = Place_Strip_Press{place_id, key, modified}
 	offset := x - place_tab_x(state, point.bar, index, w.scale)
-	pane_drag_press(app, w, layout.tab_pane(tree, tab), x, y, offset, .Tab, count > 1)
+	pane_drag_press(app, w, layout.tab_pane(tree, tab), x, y, offset, .Tab, count > 1, place_id)
 }
 
 // Finishes a strip press when it is released, as the title bar's strip finishes one: a close button pressed
@@ -665,52 +706,59 @@ place_strip_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event, 
 	press, pressed := strips.press.?
 	strips.held, strips.press = false, nil
 	released: Maybe(layout.Content)
+	released_root := layout.INVALID_NODE
 	if point, on_strip := place_strip_at(app, w, f32(e.x), f32(e.y)); on_strip {
 		hit := place_strip_hit(app, w, point, f32(e.x), f32(e.y))
-		if t, on_tab := hit.(Place_Strip_Tab); on_tab && t.close {released = t.key}
+		if t, on_tab := hit.(Place_Strip_Tab); on_tab && t.close {released, released_root = t.key, point.root}
 	}
 	for &state in strips.states {
 		if !ui.armed_down(state.motion.tab_close_armed) {continue}
 		index := -1
-		if key, over := released.?; over {index = place_key_index(state.keys[:], key)}
+		if key, over := released.?; over && released_root == state.root {
+			index = place_key_index(state.keys[:], key)
+		}
 		_ = tab_strip_close_release(app, Place_Tab_Strip{w, state.root}, index)
 		return
 	}
 	if !pressed || dragged {return}
-	if state := place_strip_state_of(w, press.key); state != nil {
+	if state := place_strip_state_of(w, press.place_id, press.key); state != nil {
 		tab_strip_click_end(Place_Tab_Strip{w, state.root}, press.modified)
 	}
 }
 
-// The tabs closing the tab with key `key` closes: every marked tab of its place when it is marked, else it
-// alone; in temporary memory.
-place_tab_scope :: proc(w: ^Window, key: layout.Content) -> []layout.Node_Id {
+// The tabs closing the tab with key `key` in place `place_id` closes: every marked tab of its place when it
+// is marked, else it alone; in temporary memory.
+place_tab_scope :: proc(w: ^Window, place_id: u64, key: layout.Content) -> []layout.Node_Id {
 	tree := window_tree(w)
 	tabs := make([dynamic]layout.Node_Id, 0, 8, context.temp_allocator)
-	state := place_strip_state_of(w, key)
+	state := place_strip_state_of(w, place_id, key)
 	index := state != nil ? place_key_index(state.keys[:], key) : -1
 	if index >= 0 && state.marked[index] {
 		for marked, i in state.marked {
-			if marked {append(&tabs, place_tab_of(tree, state.keys[i]))}
+			if marked {append(&tabs, place_tab_in(tree, place_id, state.keys[i]))}
 		}
 	} else {
-		append(&tabs, place_tab_of(tree, key))
+		append(&tabs, place_tab_in(tree, place_id, key))
 	}
 	return tabs[:]
 }
 
-// Closes the tab with key `key`, or every marked tab with it, asking once for them all.
-place_tab_close_request :: proc(app: ^App, w: ^Window, key: layout.Content) {
-	place_tabs_close(app, w, place_tab_scope(w, key))
+// Closes the tab with key `key` of place `place_id`, or every marked tab with it, asking once for them all.
+place_tab_close_request :: proc(app: ^App, w: ^Window, place_id: u64, key: layout.Content) {
+	place_tabs_close(app, w, place_tab_scope(w, place_id, key))
 }
 
-// The tabs of the place holding the tab with key `key` in order, in temporary memory.
-place_tabs_around :: proc(w: ^Window, key: layout.Content) -> []layout.Node_Id {
+// The tabs of place `place_id` (or the place holding `key` when `place_id` is 0) in order, in temp memory.
+place_tabs_around :: proc(w: ^Window, place_id: u64, key: layout.Content) -> []layout.Node_Id {
 	tree := window_tree(w)
-	tab := place_tab_of(tree, key)
-	if tab == layout.INVALID_NODE {return nil}
-	tabs := make([]layout.Node_Id, layout.stack_count(tree, tab), context.temp_allocator)
-	_ = layout.stack_tabs(tree, tab, tabs)
+	root := place_id != 0 ? layout.find_place(tree, place_id) : layout.INVALID_NODE
+	if root == layout.INVALID_NODE {
+		tab := place_tab_of(tree, key)
+		if tab == layout.INVALID_NODE {return nil}
+		root = layout.stack_root(tree, tab)
+	}
+	tabs := make([]layout.Node_Id, layout.stack_count(tree, root), context.temp_allocator)
+	_ = layout.stack_tabs(tree, root, tabs)
 	return tabs
 }
 
@@ -729,15 +777,20 @@ place_strip_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> (string, bool) 
 // Returns how many other tabs come before the block.
 place_strip_drag_along :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x: f32) -> int {
 	tree := window_tree(w)
-	grabbed := place_tab_key(tree, layout.stack_tab(tree, carry.node))
-	state := place_strip_state_of(w, grabbed)
-	point, found := place_strip_point_of(app, w, grabbed)
+	root := carry.place_id != 0 ? layout.find_place(tree, carry.place_id) : layout.stack_root(tree, carry.node)
+	if root == layout.INVALID_NODE {return 0}
+	place_id := layout.place_id(tree, root)
+	tab := layout.stack_tab_in(tree, root, carry.node)
+	if tab == layout.INVALID_NODE {tab = layout.stack_tab(tree, carry.node)}
+	grabbed := place_tab_key(tree, tab)
+	state := place_strip_state_of(w, place_id, grabbed)
+	point, found := place_strip_point_for(app, w, root)
 	if state == nil || !found {return 0}
 	reorder := &w.place_strips.reorder
 	if !reorder.active {
 		clear(&reorder.order)
 		append(&reorder.order, ..state.keys[:])
-		reorder.grabbed, reorder.active = grabbed, true
+		reorder.place_id, reorder.grabbed, reorder.active = place_id, grabbed, true
 	}
 	bar := point.bar
 	count, rank := 0, 0
@@ -759,7 +812,7 @@ place_strip_drag_along :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x: f32
 			keys[to] = state.keys[original]
 			moved ||= original != to
 		}
-		if moved && place_tabs_arrange(app, w, keys) {state = place_strip_state_of(w, grabbed)}
+		if moved && place_tabs_arrange(app, w, place_id, keys) {state = place_strip_state_of(w, place_id, grabbed)}
 	}
 	if state == nil {return slot}
 	first, ahead := start / bar.tab_width, 0
@@ -772,13 +825,9 @@ place_strip_drag_along :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x: f32
 	return slot
 }
 
-// The strip of the place holding the tab with key `key` in w.
+// The strip of the place at `root` in w.
 @(private = "file")
-place_strip_point_of :: proc(app: ^App, w: ^Window, key: layout.Content) -> (Place_Strip_Point, bool) {
-	tree := window_tree(w)
-	node := layout.find_content(tree, key)
-	if node == layout.INVALID_NODE {return {}, false}
-	root := layout.stack_root(tree, node)
+place_strip_point_for :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (Place_Strip_Point, bool) {
 	for stack in w.stacks {
 		if stack.root == root {return {root, place_strip_bar(app, w, stack), place_rect(stack.strip)}, true}
 	}
@@ -796,18 +845,22 @@ place_rect_of :: proc(w: ^Window, root: layout.Node_Id) -> (layout.Rect, bool) {
 }
 
 // Follows a pane drag `carry` over w at x, y across places' strips. Resting on a tab of a place's strip for
-// DRAG_HOVER_DELAY, as on an app tab, shows that tab, so a Ctrl drop can land beside a pane it holds. In its
-// own place, `own`, a drag rests only on the tab it carries from, as showing another would hide what it
-// carries.
+// DRAG_HOVER_DELAY, as on an app tab, shows that tab, so a drop can land beside a pane it holds. In its own
+// place, `own`, a drag rests only on the tab it carries from, as showing another would hide what it carries.
 place_drag_hover :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x, y: f32, own: bool, now: time.Tick) {
 	tree := window_tree(w)
 	if tree == nil {return}
+	over_place: u64
 	over: Maybe(layout.Content)
 	if point, on_strip := place_strip_at(app, w, x, y); on_strip {
 		if t, on_tab := place_strip_hit(app, w, point, x, y).(Place_Strip_Tab); on_tab {
-			carried := own ? layout.stack_tab(tree, carry.node) : layout.INVALID_NODE
-			mine := carried != layout.INVALID_NODE && layout.stack_root(tree, carried) == point.root
-			if !mine || place_tab_of(tree, t.key) == carried {over = t.key}
+			carried := own ? pane_span_root(tree, carry.node, carry.span, carry.place_id) : layout.INVALID_NODE
+			inside_carried := carried != layout.INVALID_NODE && layout.place_holds(tree, carried, point.root)
+			pid := layout.place_id(tree, point.root)
+			mine := carried != layout.INVALID_NODE && layout.parent_place(tree, carried) == point.root
+			if !inside_carried && (!mine || place_tab_in(tree, pid, t.key) == carried) {
+				over_place, over = pid, t.key
+			}
 		}
 	}
 	key, resting := over.?
@@ -816,11 +869,11 @@ place_drag_hover :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x, y: f32, o
 		return
 	}
 	hover, armed := carry.place_hover.?
-	if !armed || hover.key != key {
-		carry.place_hover = Place_Hover{key, time.tick_add(now, DRAG_HOVER_DELAY)}
+	if !armed || hover.place_id != over_place || hover.key != key {
+		carry.place_hover = Place_Hover{over_place, key, time.tick_add(now, DRAG_HOVER_DELAY)}
 	} else if time.tick_diff(now, hover.at) <= 0 {
 		carry.place_hover = nil
-		_ = place_tab_show(app, w, place_tab_of(tree, key))
+		_ = place_tab_show(app, w, place_tab_in(tree, hover.place_id, hover.key))
 	}
 }
 
@@ -830,7 +883,7 @@ place_strip_drag_back :: proc(app: ^App, w: ^Window) {
 	reorder := &w.place_strips.reorder
 	if !reorder.active {return}
 	reorder.active = false
-	_ = place_tabs_arrange(app, w, reorder.order[:])
+	_ = place_tabs_arrange(app, w, reorder.place_id, reorder.order[:])
 }
 
 // A drag along a strip was dropped there: the tabs stay where it moved them and ease into their slots.
@@ -838,14 +891,24 @@ place_strip_drag_done :: proc(w: ^Window) {
 	w.place_strips.reorder.active = false
 }
 
-// The other marked tabs of the place in w holding the pane `carried` shows, which a pane drag of its tab
-// carries along, by key in their order, and how many of them come before its tab; in temporary memory.
-place_strip_block :: proc(w: ^Window, carried: layout.Content) -> (others: []layout.Content, before: int) {
+// The other marked tabs of place `place_id` in w holding the pane `carried` shows, which a pane drag of its
+// tab carries along, by key in their order, and how many of them come before its tab; in temporary memory.
+place_strip_block :: proc(
+	w: ^Window,
+	carried: layout.Content,
+	place_id: u64 = 0,
+) -> (
+	others: []layout.Content,
+	before: int,
+) {
 	tree := window_tree(w)
 	node := layout.find_content(tree, carried)
 	if node == layout.INVALID_NODE {return}
-	grabbed := place_tab_key(tree, layout.stack_tab(tree, node))
-	state := place_strip_state_of(w, grabbed)
+	root := place_id != 0 ? layout.find_place(tree, place_id) : layout.stack_root(tree, node)
+	tab := layout.stack_tab(tree, node)
+	if root != layout.INVALID_NODE && layout.is_place(tree, root) {tab = layout.stack_tab_in(tree, root, node)}
+	grabbed := place_tab_key(tree, tab)
+	state := place_strip_state_of(w, place_id, grabbed)
 	held := state != nil ? place_key_index(state.keys[:], grabbed) : -1
 	if held < 0 || !state.marked[held] {return}
 	block := make([dynamic]layout.Content, 0, len(state.keys), context.temp_allocator)
@@ -870,15 +933,27 @@ place_strip_carry_block :: proc(
 	carried: layout.Content,
 	block: []layout.Content,
 	before: int,
+	source_place_id: u64 = 0,
+	dest_place_id: u64 = 0,
 ) {
 	if len(block) == 0 {return}
 	for key, k in block {
 		home, node := place_pane_home(w, carried)
 		moving := layout.find_content(&source.tree, key)
 		if home == nil || moving == layout.INVALID_NODE {continue}
-		index := layout.stack_index(&home.tree, node) + (k < before ? 0 : 1 + k - before)
-		drop := Pane_Drop{window = w.id, tab = home, place = .Join, target = node, fit = .Fits, index = index}
-		if !pane_drop_commit(app, source_window, {source, moving}, w, drop, .Tab) {
+		target := node
+		if dest_place_id != 0 {
+			if dest := layout.find_place(&home.tree, dest_place_id); dest != layout.INVALID_NODE {
+				target = dest
+			}
+		}
+		is_p := layout.is_place(&home.tree, target)
+		tab := is_p ? layout.stack_tab_in(&home.tree, target, node) : layout.stack_tab(&home.tree, node)
+		base := is_p ? layout.stack_index_in(&home.tree, target, tab) : layout.stack_index(&home.tree, node)
+		if base < 0 {base = 0}
+		index := base + (k < before ? 0 : 1 + k - before)
+		drop := Pane_Drop{window = w.id, tab = home, place = .Join, target = target, fit = .Fits, index = index}
+		if !pane_drop_commit(app, source_window, {source, moving}, w, drop, .Tab, source_place_id) {
 			notify(app, .Error, "Could not move every marked tab.")
 			break
 		}
@@ -919,6 +994,8 @@ when AIO_CONTROL {
 			state_rect(r, state_key("place.%d.drawn", n), drawn)
 			state_rect(r, state_key("place.%d.strip", n), strip)
 			state_rect(r, state_key("place.%d.plate", n), plate)
+			state_value(r, state_key("place.%d.id", n), stack.id)
+			state_value(r, state_key("place.%d.depth", n), stack.depth)
 			state_value(r, state_key("place.%d.tabs", n), bar.count)
 			state_value(r, state_key("place.%d.shown", n),
 				layout.stack_index(tree, layout.stack_shown_tab(tree, stack.root)))
@@ -934,7 +1011,7 @@ when AIO_CONTROL {
 				marked := state != nil && i < len(state.marked) && state.marked[i]
 				state_value(r, state_key("place.%d.tab.%d.marked", n, j), marked)
 				if marked {marks += 1}
-				if over, found := w.place_strips.hover.?; found && state != nil {
+				if over, found := w.place_strips.hover.?; found && over.root == stack.root && state != nil {
 					if t, on_tab := over.target.(Place_Strip_Tab); on_tab && t.key == state.keys[i] {
 						hovered = state_key("%d:%d", n, j)
 					}

@@ -248,6 +248,7 @@ app_init :: proc(app: ^App) -> bool {
 	if fresh != nil && !window_open(app, fresh) {return false}
 	turns_apply_settings(app)
 	agent_records_prune(app)
+	program_resume_prune(app)
 	when AIO_CONTROL {verify_start(app)}
 	control_cli_sync(app)
 	remote_sync(app)

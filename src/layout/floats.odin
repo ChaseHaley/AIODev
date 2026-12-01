@@ -19,9 +19,10 @@ Float :: struct {
 	// Names the group while it floats, through every split and close inside it; nonzero.
 	id:        u64,
 	// How much of the group shows, filling its frame; see float_zoomed_root. Not saved, like a tab's view.
-	zoom:      Pane_Zoom,
+	zoom:       Pane_Zoom,
+	zoom_place: u64,
 	// The pane of the group focus last held, which a zoomed group shows while focus is elsewhere.
-	focus:     Node_Id,
+	focus:      Node_Id,
 }
 
 // The smallest share of the content area either side of a floating pane may take.
@@ -48,6 +49,8 @@ node_float :: proc(l: ^Layout, id: Node_Id) -> (^Float, bool) {
 		if node.floating {return &node.float, true}
 	case Split:
 		if node.floating {return &node.float, true}
+	case Place:
+		if node.floating {return &node.float, true}
 	}
 	return nil, false
 }
@@ -59,6 +62,8 @@ node_set_float :: proc(l: ^Layout, id: Node_Id, floating: bool, value: Float = {
 	case Pane:
 		node.floating, node.float = floating, floating ? value : Float{}
 	case Split:
+		node.floating, node.float = floating, floating ? value : Float{}
+	case Place:
 		node.floating, node.float = floating, floating ? value : Float{}
 	}
 }
@@ -85,6 +90,9 @@ pane_first :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	case Vacant:
 	case Pane:
 		if !node.hidden {return id}
+	case Place:
+		if node.hidden {return INVALID_NODE}
+		return pane_first(l, node.child)
 	case Split:
 		if node.hidden {return INVALID_NODE}
 		if pane := pane_first(l, node.first); pane != INVALID_NODE {return pane}
@@ -106,6 +114,8 @@ pane_order_first :: proc(l: ^Layout, id: Node_Id) -> u64 {
 		return max(u64)
 	case Pane:
 		return node.order
+	case Place:
+		return pane_order_first(l, node.child)
 	case Split:
 		return min(pane_order_first(l, node.first), pane_order_first(l, node.second))
 	}
@@ -286,6 +296,23 @@ focus_set :: proc(l: ^Layout, node: Node_Id) -> (floats_changed: bool) {
 		}
 	}
 	l.focus = node
+	// Keep anchored zoom when focus stays inside the anchored place; re-anchor to closest place once focus
+	// leaves it (D-116).
+	if pane_tiled(l, node) {
+		if l.zoom == .Place && l.zoom_place != 0 {
+			anchor := find_place(l, l.zoom_place)
+			if anchor == INVALID_NODE || !node_holds(l, anchor, node) {
+				l.zoom_place = has_place(l, node) ? place_id(l, stack_root(l, node)) : 0
+			}
+		}
+	} else if root := float_root(l, node); root != INVALID_NODE {
+		if floating, ok := node_float(l, root); ok && floating.zoom == .Place && floating.zoom_place != 0 {
+			anchor := find_place(l, floating.zoom_place)
+			if anchor == INVALID_NODE || !node_holds(l, anchor, node) {
+				floating.zoom_place = has_place(l, node) ? place_id(l, stack_root(l, node)) : 0
+			}
+		}
+	}
 	return
 }
 
@@ -295,8 +322,8 @@ float_zoomed :: proc(l: ^Layout, node: Node_Id) -> bool {
 	return ok && floating.zoom != .None
 }
 
-// The node the floating group at `root` shows under its zoom: the whole group, the place holding the pane
-// float_shown names, or that pane alone.
+// The node the floating group at `root` shows under its zoom: the whole group, the anchored or closest place
+// holding the pane float_shown names, or that pane alone.
 @(private)
 float_zoomed_root :: proc(l: ^Layout, root: Node_Id) -> Node_Id {
 	floating, _ := node_float(l, root)
@@ -304,7 +331,14 @@ float_zoomed_root :: proc(l: ^Layout, root: Node_Id) -> Node_Id {
 	case .None:
 		return root
 	case .Place:
-		return stack_root(l, float_shown(l, root))
+		shown := float_shown(l, root)
+		if floating.zoom_place != 0 {
+			if anchor := find_place(l, floating.zoom_place);
+			   anchor != INVALID_NODE && !node_hidden_any(l, anchor) && node_holds(l, anchor, shown) {
+				return anchor
+			}
+		}
+		return stack_root(l, shown)
 	case .Pane:
 		return float_shown(l, root)
 	}
@@ -357,6 +391,7 @@ float_place :: proc(
 	group: u64,
 	out: ^[dynamic]Pane_Rect,
 	stacks: ^[dynamic]Stack_Rect,
+	depth := 1,
 ) {
 	switch node in l.nodes[id] {
 	case Vacant:
@@ -364,19 +399,24 @@ float_place :: proc(
 		if !node.linked && !node.hidden {
 			append(out, Pane_Rect{id, node.content, area, node.order, true, group})
 		}
+	case Place:
+		if node.hidden {return}
+		strip, plate, inside := stack_area(area, frame)
+		if stacks != nil {append(stacks, Stack_Rect{id, node.id, strip, plate, depth, true, group})}
+		if tab := stack_first_shown(l, node.child); tab != INVALID_NODE {
+			float_place(l, tab, inside, gap, frame, group, out, stacks, depth + 1)
+		}
 	case Split:
 		if node.hidden {return}
 		if node.stacked {
-			strip, plate, inside := stack_area(area, frame)
-			if stacks != nil {append(stacks, Stack_Rect{id, strip, plate, true, group})}
 			if tab := stack_first_shown(l, id); tab != INVALID_NODE {
-				float_place(l, tab, inside, gap, frame, group, out, stacks)
+				float_place(l, tab, area, gap, frame, group, out, stacks, depth)
 			}
 			return
 		}
 		p := partition(area, node.axis, node.ratio, gap)
-		float_place(l, node.first, p.first, gap, frame, group, out, stacks)
-		float_place(l, node.second, p.second, gap, frame, group, out, stacks)
+		float_place(l, node.first, p.first, gap, frame, group, out, stacks, depth)
+		float_place(l, node.second, p.second, gap, frame, group, out, stacks, depth)
 	}
 }
 
@@ -437,19 +477,25 @@ float_place_dividers :: proc(
 	frame: Stack_Frame,
 	out: ^[dynamic]Divider,
 ) {
-	if split, ok := l.nodes[id].(Split); ok {
-		if split.hidden {return}
-		if split.stacked {
-			_, _, inside := stack_area(area, frame)
+	#partial switch n in l.nodes[id] {
+	case Place:
+		if n.hidden {return}
+		_, _, inside := stack_area(area, frame)
+		if tab := stack_first_shown(l, n.child); tab != INVALID_NODE {
+			float_place_dividers(l, tab, inside, gap, frame, out)
+		}
+	case Split:
+		if n.hidden {return}
+		if n.stacked {
 			if tab := stack_first_shown(l, id); tab != INVALID_NODE {
-				float_place_dividers(l, tab, inside, gap, frame, out)
+				float_place_dividers(l, tab, area, gap, frame, out)
 			}
 			return
 		}
-		p := partition(area, split.axis, split.ratio, gap)
-		append(out, Divider{id, split.axis, area, p.bar})
-		float_place_dividers(l, split.first, p.first, gap, frame, out)
-		float_place_dividers(l, split.second, p.second, gap, frame, out)
+		p := partition(area, n.axis, n.ratio, gap)
+		append(out, Divider{id, n.axis, area, p.bar})
+		float_place_dividers(l, n.first, p.first, gap, frame, out)
+		float_place_dividers(l, n.second, p.second, gap, frame, out)
 	}
 }
 

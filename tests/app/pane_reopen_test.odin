@@ -293,6 +293,10 @@ reopen_describe_node :: proc(state: ^app.App, tree: ^layout.Layout, node: layout
 	case layout.Pane:
 		entry := app.session_find(state, n.content.id)
 		strings.write_string(b, entry != nil ? entry.name : "?")
+	case layout.Place:
+		strings.write_string(b, "[")
+		reopen_describe_node(state, tree, n.child, b)
+		strings.write_string(b, "]")
 	case layout.Split:
 		fmt.sbprintf(b, "(%s %.2f ", n.axis == .Horizontal ? "H" : "V", n.ratio)
 		reopen_describe_node(state, tree, n.first, b)

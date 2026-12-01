@@ -25,15 +25,31 @@ Pane_Operation :: struct {
 	direction:           layout.Direction,
 	index:               int,
 	span:                Pane_Span,
+	place_id:            u64,
+	nest:                bool,
 }
 
-// The node a drag of pane `node` with `span` moves: the pane, the tab holding it, or its whole place.
-pane_span_root :: proc(tree: ^layout.Layout, node: layout.Node_Id, span: Pane_Span) -> layout.Node_Id {
+// The node a drag of pane `node` with `span` (in Place `place_id` when nonzero) moves: the pane, the tab
+// holding it, or its whole place.
+pane_span_root :: proc(
+	tree: ^layout.Layout,
+	node: layout.Node_Id,
+	span: Pane_Span,
+	place_id: u64 = 0,
+) -> layout.Node_Id {
 	switch span {
 	case .Pane:
 	case .Tab:
+		if place_id != 0 {
+			if root := layout.find_place(tree, place_id); root != layout.INVALID_NODE {
+				if tab := layout.stack_tab_in(tree, root, node); tab != layout.INVALID_NODE {return tab}
+			}
+		}
 		return layout.stack_tab(tree, node)
 	case .Place:
+		if place_id != 0 {
+			if root := layout.find_place(tree, place_id); root != layout.INVALID_NODE {return root}
+		}
 		return layout.stack_root(tree, node)
 	}
 	return node
@@ -60,13 +76,13 @@ pane_operation_apply :: proc(
 	layout.Node_Id,
 	bool,
 ) {
-	if moved := pane_span_root(source, op.node, op.span); moved != op.node {
+	if moved := pane_span_root(source, op.node, op.span, op.place_id); moved != op.node {
 		return pane_subtree_apply(op, moved, source, destination)
 	}
 	edge := op.place == .Edge
 	within := op.source == op.destination
 	linked := op.slot != layout.INVALID_NODE
-	// A pane dropped on a place with tabs goes beside the whole place, whose root is a split.
+	// A pane dropped on a place with tabs goes beside the whole place, whose root is a Place node.
 	if op.place == .Beside && !linked && int(op.target) < len(destination.nodes) {
 		if _, beside_pane := destination.nodes[op.target].(layout.Pane); !beside_pane {
 			if within {return layout.move_pane_beside(source, op.node, op.target, op.direction)}
@@ -83,8 +99,8 @@ pane_operation_apply :: proc(
 		return layout.dock_pane(source, op.node, op.direction, op.target)
 	case op.place == .Join || op.place == .Reorder:
 		if linked {return layout.INVALID_NODE, false}
-		if within {return layout.stack_join(source, op.node, op.target, op.index)}
-		return layout.transfer_to_stack(source, destination, op.node, op.target, op.index)
+		if within {return layout.stack_join(source, op.node, op.target, op.index, op.nest)}
+		return layout.transfer_to_stack(source, destination, op.node, op.target, op.index, op.nest)
 	case linked && within:
 		return layout.slot_take_pane(source, op.node, op.slot, op.target, op.direction, edge)
 	case linked:
@@ -110,19 +126,34 @@ pane_subtree_apply :: proc(
 	bool,
 ) {
 	if op.slot != layout.INVALID_NODE {return layout.INVALID_NODE, false}
+	carried, _ := layout.pane_content(source, op.node)
 	join := op.place == .Join || op.place == .Reorder
 	target := op.place == .Edge ? destination.root : op.target
+	result := layout.INVALID_NODE
+	ok := false
 	if source == destination {
 		#partial switch op.place {
 		case .Join, .Reorder:
-			return moved, layout.tab_move(source, moved, target, op.index)
+			ok = layout.tab_move(source, moved, target, op.index, op.nest)
+			result = moved
 		case .Beside, .Edge:
-			return moved, layout.subtree_move(source, moved, target, op.direction)
+			ok = layout.subtree_move(source, moved, target, op.direction)
+			result = moved
 		}
-		return layout.INVALID_NODE, false
+	} else if op.place == .Beside || op.place == .Edge || join {
+		result, ok = layout.transfer_subtree(source, destination, moved, target, op.direction, op.index, join,
+			op.nest)
 	}
-	if op.place != .Beside && op.place != .Edge && !join {return layout.INVALID_NODE, false}
-	return layout.transfer_subtree(source, destination, moved, target, op.direction, op.index, join)
+	if !ok {return layout.INVALID_NODE, false}
+	// Merging a whole Place into another unwraps and vacates the Place node; report the shown tab that holds
+	// the carried pane so trials and outlines measure it cleanly.
+	if int(result) >= len(destination.nodes) {return layout.INVALID_NODE, false}
+	if _, vacant := destination.nodes[result].(layout.Vacant); vacant {
+		if node := layout.find_content(destination, carried); node != layout.INVALID_NODE {
+			result = layout.stack_tab(destination, node)
+		}
+	}
+	return result, true
 }
 
 // Whether a drop from `source_window` into `w` reaches across a linked window, so the panes involved are
@@ -153,6 +184,7 @@ pane_drop_operation :: proc(
 	w: ^Window,
 	drop: Pane_Drop,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> (
 	Pane_Operation,
 	bool,
@@ -168,6 +200,8 @@ pane_drop_operation :: proc(
 		direction = drop.direction,
 		index     = drop.index,
 		span      = span,
+		place_id  = place_id,
+		nest      = drop.nest,
 	}
 	if !pane_drop_crosses_link(source_window, w) {
 		if drop.tab == source || drop.place == .Swap {
@@ -179,7 +213,7 @@ pane_drop_operation :: proc(
 	}
 	// A place's tabs and a carried tab or place stay out of linked windows: their slots hold single panes.
 	if drop.place == .Swap || drop.place == .Region || drop.place == .Join || drop.place == .Reorder ||
-	   pane_span_root(&source.tree, node, span) != node {
+	   pane_span_root(&source.tree, node, span, place_id) != node {
 		return {}, false
 	}
 	home, source_linked, allowed := pane_source_leaves(app, source, node)
@@ -250,18 +284,21 @@ pane_drop_commit :: proc(
 	w: ^Window,
 	drop: Pane_Drop,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> bool {
 	content, is_pane := layout.pane_content(&grab.source.tree, grab.node)
 	if !is_pane {return false}
 	if drop.place == .New_Tab {
-		if !window_linked(source_window) {return pane_to_tab(app, w, grab.source, grab.node, span, drop.index)}
-		if pane_span_root(&grab.source.tree, grab.node, span) != grab.node {return false}
+		if !window_linked(source_window) {
+			return pane_to_tab(app, w, grab.source, grab.node, span, drop.index, place_id)
+		}
+		if pane_span_root(&grab.source.tree, grab.node, span, place_id) != grab.node {return false}
 		if window_linked(w) || !pane_link_reconcile(app, source_window) {return false}
 		home, linked := pane_link_home(app, content)
 		return linked && pane_to_tab(app, w, home.tab, home.node, at = drop.index)
 	}
 	if !pane_drop_crosses_link(source_window, w) {
-		op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop, span)
+		op, resolved := pane_drop_operation(app, source_window, grab.source, grab.node, w, drop, span, place_id)
 		if !resolved {return false}
 		if op.source == op.destination {return pane_rearrange(app, w, op)}
 		return pane_operation_move(app, w, op)
@@ -272,7 +309,7 @@ pane_drop_commit :: proc(
 	settled := drop
 	if targeted {settled.target = layout.find_content(&drop.tab.tree, target)}
 	node := layout.find_content(&grab.source.tree, content)
-	op, resolved := pane_drop_operation(app, source_window, grab.source, node, w, settled, span)
+	op, resolved := pane_drop_operation(app, source_window, grab.source, node, w, settled, span, place_id)
 	return resolved && pane_operation_move(app, w, op)
 }
 
@@ -456,8 +493,9 @@ pane_to_tab_reorders :: proc(
 	source: ^Tab,
 	node: layout.Node_Id,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> bool {
-	moved := pane_span_root(&source.tree, node, span)
+	moved := pane_span_root(&source.tree, node, span, place_id)
 	return moved == source.tree.root && pane_source_workspace(app, source) == w.workspace
 }
 
@@ -472,12 +510,13 @@ pane_to_tab :: proc(
 	node: layout.Node_Id,
 	span := Pane_Span.Pane,
 	at := -1,
+	place_id: u64 = 0,
 ) -> bool {
 	source_workspace := pane_source_workspace(app, source)
 	if source_workspace == nil || int(node) >= len(source.tree.nodes) {return false}
 	workspace := w.workspace
 	slot := at < 0 ? len(workspace.tabs) : min(at, len(workspace.tabs))
-	if pane_to_tab_reorders(app, w, source, node, span) {
+	if pane_to_tab_reorders(app, w, source, node, span, place_id) {
 		for tab, index in workspace.tabs {
 			if tab != source {continue}
 			to := slot > index ? slot - 1 : slot
@@ -501,7 +540,7 @@ pane_to_tab :: proc(
 	move := pane_move_begin(app, w, source, node)
 	tree: layout.Layout
 	separated: bool
-	if moved := pane_span_root(&source.tree, node, span); moved == node {
+	if moved := pane_span_root(&source.tree, node, span, place_id); moved == node {
 		tree, separated = layout.separate_pane(&source.tree, node)
 	} else {
 		tree, separated = layout.separate_subtree(&source.tree, moved)
@@ -565,7 +604,7 @@ pane_remove :: proc(
 	for current, i in workspace.tabs {if current == tab {tab_index = i; break}}
 	content, is_pane := layout.pane_content(&tab.tree, node)
 	if !is_pane {return}
-	if tab.tree.root == node {
+	if tab.tree.root == node || layout.pane_count(&tab.tree) <= 1 {
 		workspace_close_tab(app, workspace, tab_index)
 		workspace_close_empty(app, workspace)
 		return

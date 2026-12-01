@@ -125,14 +125,20 @@ dock_edge_reset :: proc(w: ^Window, edge: Dock_Edge) {
 	}
 }
 
-// What a dock edge's menu offers; each row's payload names one.
+// What a dock edge's, split divider's, or pane header's menu offers; each row's payload names one.
 Dock_Divider_Choice :: enum u32 {
 	Save_Default,
+	Group_Split,
+	Group_Pane,
+	Group_Parent_Split,
 }
 
 @(private = "file", rodata)
 DOCK_DIVIDER_CHOICE_LABELS := [Dock_Divider_Choice]string {
-	.Save_Default = "Set as default size",
+	.Save_Default       = "Set as default size",
+	.Group_Split        = "Group these panes",
+	.Group_Pane         = "Group pane",
+	.Group_Parent_Split = "Group parent split",
 }
 
 dock_divider_menu_shown :: proc(w: ^Window) -> bool {
@@ -140,27 +146,78 @@ dock_divider_menu_shown :: proc(w: ^Window) -> bool {
 	return shown
 }
 
+@(private = "file")
+divider_menu_open_choices :: proc(
+	app: ^App,
+	w: ^Window,
+	target: Divider_Menu_Target,
+	choices: []Dock_Divider_Choice,
+	x, y: f32,
+) {
+	if len(choices) == 0 || !gesture_cancel(app, w) {return}
+	overlay_open(app, w, Overlay_Divider_Menu{target = target})
+	menu := &w.divider_menu
+	ui.menu_clear(menu)
+	ui.menu_anchor(menu, x, y)
+	for choice in choices {
+		label := DOCK_DIVIDER_CHOICE_LABELS[choice]
+		item := ui.Menu_Item{label = label, enabled = true, payload = u32(choice)}
+		if added, err := ui.menu_add(menu, item); !added {
+			log.errorf("adding a divider menu row failed: %v", err)
+			overlay_close(app, w)
+			return
+		}
+	}
+	ui.menu_select(menu, 0)
+	ui.menu_reveal(menu, f32(w.width), f32(w.height), w.scale)
+}
+
 dock_divider_menu_open :: proc(app: ^App, w: ^Window, x, y: f32) {
 	hits: [DIVIDER_HITS_MAX]Divider_Hit
 	count := divider_hits(w, x, y, hits[:])
 	for hit in hits[:count] {
 		edge := hit.target.(Dock_Edge) or_continue
-		if !gesture_cancel(app, w) {return}
-		overlay_open(app, w, Overlay_Divider_Menu{edge = edge})
-		menu := &w.divider_menu
-		ui.menu_clear(menu)
-		ui.menu_anchor(menu, x, y)
-		for choice in Dock_Divider_Choice {
-			label := DOCK_DIVIDER_CHOICE_LABELS[choice]
-			item := ui.Menu_Item{label = label, enabled = true, payload = u32(choice)}
-			if added, err := ui.menu_add(menu, item); !added {
-				log.errorf("adding a dock edge menu row failed: %v", err)
-				overlay_close(app, w)
-				return
-			}
-		}
+		choices := [?]Dock_Divider_Choice{.Save_Default}
+		divider_menu_open_choices(app, w, edge, choices[:], x, y)
 		return
 	}
+	tree := window_tree(w)
+	if tree == nil {return}
+	for hit in hits[:count] {
+		split_node := hit.target.(layout.Node_Id) or_continue
+		if int(split_node) >= len(tree.nodes) {continue}
+		s, is_split := tree.nodes[split_node].(layout.Split)
+		if !is_split || s.stacked || layout.link_root(tree, split_node) != layout.INVALID_NODE {continue}
+		if parent := layout.parent_of(tree, split_node);
+		   parent != layout.INVALID_NODE && layout.is_place(tree, parent) {
+			continue
+		}
+		choices := [?]Dock_Divider_Choice{.Group_Split}
+		divider_menu_open_choices(app, w, Divider_Split_Target{split_node}, choices[:], x, y)
+		return
+	}
+}
+
+// Opens the pane header title context menu (Group pane / Group parent split, D-116).
+pane_header_context_menu_open :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, x, y: f32) {
+	tree := window_tree(w)
+	if tree == nil || int(pane.node) >= len(tree.nodes) {return}
+	if layout.link_root(tree, pane.node) != layout.INVALID_NODE {return}
+	choices: [2]Dock_Divider_Choice
+	n := 0
+	if !(layout.has_place(tree, pane.node) && layout.stack_tab(tree, pane.node) == pane.node) {
+		choices[n] = .Group_Pane
+		n += 1
+	}
+	if split := pane_parent_split(tree, pane.node); split != layout.INVALID_NODE {
+		parent := layout.parent_of(tree, split)
+		if parent == layout.INVALID_NODE || !layout.is_place(tree, parent) {
+			choices[n] = .Group_Parent_Split
+			n += 1
+		}
+	}
+	if n == 0 {return}
+	divider_menu_open_choices(app, w, Pane_Header_Menu_Target{pane.content}, choices[:n], x, y)
 }
 
 dock_divider_menu_choose :: proc(app: ^App, w: ^Window) {
@@ -172,7 +229,24 @@ dock_divider_menu_choose :: proc(app: ^App, w: ^Window) {
 	overlay_close(app, w)
 	switch Dock_Divider_Choice(item.payload) {
 	case .Save_Default:
-		dock_edge_save_default(app, w, divider.edge)
+		if edge, ok := divider.target.(Dock_Edge); ok {dock_edge_save_default(app, w, edge)}
+	case .Group_Split:
+		if s, ok := divider.target.(Divider_Split_Target); ok {_ = pane_group_split(app, w, s.split)}
+	case .Group_Pane:
+		if p, ok := divider.target.(Pane_Header_Menu_Target); ok {
+			if node := layout.find_content(window_tree(w), p.pane); node != layout.INVALID_NODE {
+				_ = pane_group_pane(app, w, node)
+			}
+		}
+	case .Group_Parent_Split:
+		if p, ok := divider.target.(Pane_Header_Menu_Target); ok {
+			tree := window_tree(w)
+			if node := layout.find_content(tree, p.pane); node != layout.INVALID_NODE {
+				if split := pane_parent_split(tree, node); split != layout.INVALID_NODE {
+					_ = pane_group_split(app, w, split)
+				}
+			}
+		}
 	}
 }
 

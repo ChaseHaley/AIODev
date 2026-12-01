@@ -147,6 +147,56 @@ pane_trial_move_dock_and_transfer_preserve_inputs_and_match_commit :: proc(t: ^t
 	}
 }
 
+// A pane moved beside another inside a zoomed place keeps the zoom, so the trial measures it in that place
+// as the window will show it: half the place, not a quarter of the tab's split view.
+@(test)
+pane_trial_move_inside_a_zoomed_place_matches_the_zoomed_view :: proc(t: ^testing.T) {
+	tab: app.Tab
+	tree := &tab.tree
+	testing.expect_value(t, layout.init(tree, {.Terminal, 1}), nil)
+	defer layout.destroy(tree)
+	right, _ := layout.split_direction(tree, 0, .Right, 0.5, {.Terminal, 2})
+	upper, tab_error := layout.stack_insert(tree, right, 1, {.Terminal, 3})
+	testing.expect_value(t, tab_error, nil)
+	_ = layout.focus_set(tree, upper)
+	lower, _ := layout.split_direction(tree, upper, .Down, 0.5, {.Terminal, 4})
+	_ = layout.focus_set(tree, lower)
+	testing.expect(t, layout.pane_view_zoom_place(tree, layout.stack_root(tree, lower)))
+	tree.panes_changed = false
+	snapshot := trial_clone(tree)
+	defer layout.destroy(&snapshot)
+	workspace: app.Workspace
+	append(&workspace.tabs, &tab)
+	defer delete(workspace.tabs)
+	state: app.App
+	state.settings.pane.gap = 5
+	w := app.Window{workspace = &workspace, scale = 1, width = 1000, height = 650}
+	op := app.Pane_Operation {
+		place       = .Beside,
+		source      = &tab,
+		destination = &tab,
+		node        = lower,
+		target      = upper,
+		slot        = layout.INVALID_NODE,
+		direction   = .Right,
+	}
+	result := app.pane_trial_operation(&state, &w, op)
+	testing.expect_value(t, result.error, app.Pane_Trial_Error.None)
+	trial_unchanged(t, tree, &snapshot)
+
+	added, moved := layout.move_pane(&snapshot, lower, upper, .Right)
+	testing.expect(t, moved)
+	testing.expect_value(t, snapshot.zoom, layout.Pane_Zoom.Place)
+	rects := make([dynamic]layout.Pane_Rect)
+	defer delete(rects)
+	layout.place_shown(&snapshot, app.window_geometry(&state, &w, .None), .Place, &rects)
+	committed: layout.Rect
+	for pane in rects {if pane.node == added {committed = pane.rect}}
+	testing.expect_value(t, result.rect, committed)
+	area := app.window_content_area(&state, &w)
+	testing.expect(t, result.rect.width > area.width / 3, "the pane takes half the zoomed place")
+}
+
 @(test)
 pane_trial_minimum_keeps_unchanged_exemption_and_process_header_dpi_policy :: proc(t: ^testing.T) {
 	for scale in ([?]f32{1, 1.5, 1.75}) {

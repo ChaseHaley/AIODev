@@ -44,7 +44,7 @@ Step_Region :: struct {
 @(require_results)
 step_plan :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> Step {
 	if int(node) >= len(l.nodes) {return nil}
-	if stack_tab(l, node) == node && stack_count(l, node) > 1 {return Step_Region{stack_root(l, node)}}
+	if stack_tab(l, node) == node && has_place(l, node) {return Step_Region{stack_root(l, node)}}
 	axis, before := direction_parts(direction)
 	top := INVALID_NODE
 	// No split that divides lies between the pane and x yet, so x stands for the pane alone.
@@ -52,9 +52,10 @@ step_plan :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> Step {
 	for x := node; !float_is_root(l, x) && !node_linked(l, x); {
 		parent := parent_of(l, x)
 		if parent == INVALID_NODE {break}
-		s := l.nodes[parent].(Split)
+		s, is_split := l.nodes[parent].(Split)
+		if !is_split {x = parent; continue}
 		switch {
-		case !split_divides(l, s):
+		case s.stacked || !split_divides(l, s):
 		case s.axis == axis:
 			if (s.first == x) != before {
 				ahead := before ? s.first : s.second
@@ -81,16 +82,27 @@ step_plan :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> Step {
 edge_pane :: proc(l: ^Layout, region: Node_Id, facing, along: Direction) -> Node_Id {
 	x := region
 	for {
-		s, is_split := l.nodes[x].(Split)
-		if !is_split {return x}
-		if !split_divides(l, s) {
-			x = first_shown(l, s.first) != INVALID_NODE ? s.first : s.second
-			continue
+		switch n in l.nodes[x] {
+		case Vacant, Pane:
+			return x
+		case Place:
+			x = stack_first_shown(l, n.child)
+			if x == INVALID_NODE {return INVALID_NODE}
+		case Split:
+			if n.stacked {
+				x = stack_first_shown(l, x)
+				if x == INVALID_NODE {return INVALID_NODE}
+				continue
+			}
+			if !split_divides(l, n) {
+				x = first_shown(l, n.first) != INVALID_NODE ? n.first : n.second
+				continue
+			}
+			toward := along
+			if axis, _ := direction_parts(facing); n.axis == axis {toward = facing}
+			_, before := direction_parts(toward)
+			x = before ? n.first : n.second
 		}
-		toward := along
-		if axis, _ := direction_parts(facing); s.axis == axis {toward = facing}
-		_, before := direction_parts(toward)
-		x = before ? s.first : s.second
 	}
 }
 
@@ -106,13 +118,15 @@ opposite :: proc(direction: Direction) -> Direction {
 // a whole tab of its place would leave it.
 @(require_results)
 spans_edge :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> bool {
-	if int(node) >= len(l.nodes) || (stack_tab(l, node) == node && stack_count(l, node) > 1) {return false}
+	if int(node) >= len(l.nodes) || (stack_tab(l, node) == node && has_place(l, node)) {return false}
 	axis, before := direction_parts(direction)
 	for x := node; !float_is_root(l, x) && !node_linked(l, x); {
 		parent := parent_of(l, x)
 		if parent == INVALID_NODE {break}
-		s := l.nodes[parent].(Split)
-		if split_divides(l, s) && (s.axis != axis || (s.first == x) != before) {return false}
+		if s, is_split := l.nodes[parent].(Split);
+		   is_split && !s.stacked && split_divides(l, s) && (s.axis != axis || (s.first == x) != before) {
+			return false
+		}
 		x = parent
 	}
 	return true
@@ -127,8 +141,7 @@ rotate_split :: proc(l: ^Layout, node: Node_Id) -> bool {
 	for x := node; !float_is_root(l, x) && !node_linked(l, x); {
 		parent := parent_of(l, x)
 		if parent == INVALID_NODE {return false}
-		s := &l.nodes[parent].(Split)
-		if split_divides(l, s^) {
+		if s, is_split := &l.nodes[parent].(Split); is_split && !s.stacked && split_divides(l, s^) {
 			s.axis = s.axis == .Horizontal ? .Vertical : .Horizontal
 			return true
 		}

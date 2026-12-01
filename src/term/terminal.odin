@@ -2,6 +2,7 @@ package term
 
 import "aio:ghostty"
 import "aio:pty"
+import "aio:resume"
 import "base:runtime"
 import "core:log"
 import "core:os"
@@ -96,10 +97,11 @@ Options :: struct {
 	cursor_blink, program_status_enabled: bool,
 }
 
-// Host variables a session accepts on top of the three terminal ones, on the stack of spawn. The
-// app supplies at most seven (pane id, instance name, aio path, terminal session key, agent record
-// path, turns folder and theme record path); the rest is headroom for a new one.
-MAX_HOST_ENVIRONMENT :: 8
+// Host variables a session accepts on top of the four terminal ones, on the stack of spawn. The
+// app supplies at most nine (pane id, instance name, aio path, PowerShell module path, terminal
+// session key, agent record path, turns folder, theme record path and program resume file); the rest
+// is headroom for a new one.
+MAX_HOST_ENVIRONMENT :: 10
 
 // ESC [ ? 997 ; 1 n and its 2 form.
 @(private)
@@ -234,6 +236,12 @@ Session :: struct {
 	// OSC 9 and 777 notifications kept while the app wants them, under `mutex`; see notifications.odin.
 	notifications_wanted, notifications_ready:                bool,
 	notifications:                                            [dynamic]Notification,
+	// The OSC 7577 token of the running process, and the reports it verified, under `mutex`; see
+	// program_resume.odin.
+	resume_scanner:                                           Osc_Scanner(resume.BODY_LIMIT),
+	resume_token:                                             resume.Token,
+	resume_armed, resume_ready:                               bool,
+	resume_reports:                                           [dynamic]string,
 	program_statuses:                                         [PROGRAM_STATUS_LIMIT]Stored_Status,
 	program_status_count:                                     int,
 	program_status_enabled:                                   bool,
@@ -334,6 +342,7 @@ session_new :: proc(geometry: Geometry, allocator: runtime.Allocator) -> ^Sessio
 	s.queue.pending.allocator = allocator
 	s.search_matches.allocator = allocator
 	s.notifications.allocator = allocator
+	s.resume_reports.allocator = allocator
 	pattern_init(&s.pattern, s)
 	return s
 }
@@ -357,6 +366,8 @@ destroy :: proc(s: ^Session) {
 	ghostty.terminal_free(s.terminal)
 	clear_program_status(s, .All)
 	destroy_notifications(s.notifications)
+	resume_reports_drop(s)
+	delete(s.resume_reports)
 	delete(s.queue.pending)
 	delete(s.search_matches)
 	pattern_destroy(&s.pattern, s)
@@ -477,13 +488,16 @@ Start_Request :: struct {
 // start_wait joins.
 @(private)
 spawn :: proc(s: ^Session, config: Config) {
-	environment: [3 + MAX_HOST_ENVIRONMENT]pty.Env_Var = {
+	resume_arm(s)
+	environment: [4 + MAX_HOST_ENVIRONMENT]pty.Env_Var = {
 		0 = {"TERM", "xterm-256color"},
 		1 = {"COLORTERM", "truecolor"},
 		2 = {"TERM_PROGRAM", "AIODev"},
+		// Always this process's own token, so one AIODev inherited from its parent never passes on.
+		3 = {resume.TOKEN_VARIABLE, string(s.resume_token[:])},
 	}
 	assert(len(config.environment) <= MAX_HOST_ENVIRONMENT)
-	count := 3 + copy(environment[3:], config.environment)
+	count := 4 + copy(environment[4:], config.environment)
 	options := pty.Spawn_Options {
 		command_line        = config.command_line,
 		working_directory   = config.working_directory,
@@ -634,6 +648,11 @@ stop_started :: proc(s: ^Session) {
 	pty.destroy(&s.pty)
 	queue_reset(&s.queue)
 	s.scanner = {}
+	s.resume_scanner = {}
+	s.resume_armed = false
+	sync.mutex_lock(&s.mutex)
+	resume_reports_drop(s)
+	sync.mutex_unlock(&s.mutex)
 	sync.atomic_store(&s.win32_input, false)
 	process_apply(s, nil)
 }
@@ -734,6 +753,10 @@ reader_main :: proc(s: ^Session) {
 		if mode, changed := scan_shell_mode(&s.shell_mode_scanner, chunk); changed {
 			prev := sync.atomic_exchange(&s.shell_mode_value, mode)
 			if prev != mode {sync.atomic_store(&s.shell_mode_changed, true)}
+		}
+		offset := 0
+		for body in osc_next(&s.resume_scanner, chunk, &offset, resume.OSC_NUMBER) {
+			resume_report_keep(s, body)
 		}
 		sync.mutex_lock(&s.mutex)
 		ghostty.terminal_vt_write(s.terminal, raw_data(chunk), uint(n))

@@ -13,6 +13,8 @@ node_linked :: proc(l: ^Layout, id: Node_Id) -> bool {
 		return node.linked
 	case Split:
 		return node.linked
+	case Place:
+		return node.linked
 	}
 	return false
 }
@@ -23,6 +25,8 @@ node_set_linked :: proc(l: ^Layout, id: Node_Id, linked: bool) {
 	case Pane:
 		node.linked = linked
 	case Split:
+		node.linked = linked
+	case Place:
 		node.linked = linked
 	}
 }
@@ -69,6 +73,9 @@ same_arrangement :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -
 	case Pane:
 		y, ok := b.nodes[b_id].(Pane)
 		return ok && x.content == y.content && x.hidden == y.hidden
+	case Place:
+		y, ok := b.nodes[b_id].(Place)
+		return ok && x.hidden == y.hidden && same_arrangement(a, x.child, b, y.child)
 	case Split:
 		y, ok := b.nodes[b_id].(Split)
 		return(
@@ -121,6 +128,18 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 			dest.next_pane_order = max(dest.next_pane_order, pane.order)
 		}
 		return allocate_node(dest, pane)
+	case Place:
+		p := node
+		p.linked, p.floating, p.float = false, false, {}
+		dest.next_place_id += 1
+		p.id = dest.next_place_id
+		p.child = node_copy(dest, source, node.child, adopt_order)
+		if remembered := adopt_order ? pane_ordered(source, id, node.tab_focus) : INVALID_NODE;
+		   remembered != INVALID_NODE {
+			copied := find_content(dest, source.nodes[remembered].(Pane).content)
+			p.tab_focus = dest.nodes[copied].(Pane).order
+		}
+		return allocate_node(dest, p)
 	case Split:
 		branch := node
 		branch.linked, branch.floating, branch.float = false, false, {}
@@ -138,9 +157,12 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 
 @(private)
 node_vacate :: proc(l: ^Layout, id: Node_Id) {
-	if branch, ok := l.nodes[id].(Split); ok {
-		node_vacate(l, branch.first)
-		node_vacate(l, branch.second)
+	#partial switch n in l.nodes[id] {
+	case Split:
+		node_vacate(l, n.first)
+		node_vacate(l, n.second)
+	case Place:
+		node_vacate(l, n.child)
 	}
 	l.nodes[id] = Vacant{}
 }

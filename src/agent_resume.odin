@@ -14,12 +14,13 @@ import "core:path/filepath"
 import "core:strings"
 import "core:time"
 
-// Resuming the coding agent a pane runs (WORK-361, the D-020 amendment). Each terminal pane has a key
-// that lasts through reopen and restart. Its shell gets TERM_SESSION_ID set to the key, where omp's
-// per-terminal breadcrumb records the pane's session, and AIODEV_AGENT_RECORD, the file that
-// `aio agent-session` writes from a Claude Code, Codex or agy hook. Saving the layout or
-// recording a close turns the pane's session into a resume line, which restoring the pane types into
-// its fresh shell.
+// Resuming the coding agent a pane runs (WORK-361, the D-020 amendment), for agents that do not report
+// their own resume command (program_resume.odin, WORK-706): Claude Code, Codex and agy. Each terminal
+// pane has a key that lasts through reopen and restart. Its shell gets TERM_SESSION_ID set to the key,
+// and AIODEV_AGENT_RECORD, the file that `aio agent-session` writes from a Claude Code, Codex or agy
+// hook. Saving the layout or recording a close turns the pane's session into a resume line, which
+// restoring the pane types into its fresh shell. Once one of them reports through OSC 7577 its record
+// wins, and its case here can go.
 
 PANE_KEY_LENGTH :: 32
 
@@ -151,7 +152,6 @@ program_launch :: proc(
 	launch := agent.Launch {
 		harness   = parsed.harness,
 		resumable = parsed.resumable,
-		profile   = strings.clone(parsed.profile, allocator),
 		session   = strings.clone(parsed.session, allocator),
 	}
 	if parsed.flags != nil {
@@ -165,7 +165,6 @@ program_launch :: proc(
 launch_release :: proc(launch: ^agent.Launch) {
 	for flag in launch.flags {delete(flag)}
 	delete(launch.flags)
-	delete(launch.profile)
 	delete(launch.session)
 	launch^ = {}
 }
@@ -192,16 +191,14 @@ pane_agent :: proc(app: ^App, entry: ^Session_Entry, processes: []procinfo.Proce
 	return {launch = launch, program = program, root = root}
 }
 
-// The session the pane's agent is in. omp's breadcrumb names it, and for Claude Code, Codex and agy the
-// hook's record; else a source that names exactly one session, or the session the launch named.
+// The session the pane's agent is in: the hook's record, else a source that names exactly one session,
+// or the session the launch named.
 @(private)
 agent_session :: proc(app: ^App, entry: ^Session_Entry, running: Pane_Agent) -> (string, bool) {
 	launch := running.launch
 	found: bool
 	session: string
 	switch launch.harness {
-	case .Omp:
-		session, found = omp_session(entry.key, launch.profile)
 	case .Claude:
 		session, found = hooked_session(app, entry.key, running)
 		if !found {session, found = claude_registered_session(running.program)}
@@ -210,7 +207,7 @@ agent_session :: proc(app: ^App, entry: ^Session_Entry, running: Pane_Agent) -> 
 		if !found && launch.session == "" {session, found = codex_fallback_session(entry, running)}
 	case .Agy:
 		session, found = hooked_session(app, entry.key, running)
-	case .None:
+	case .Omp, .None:
 	}
 	if !found && launch.session != "" {return launch.session, true}
 	return session, found
@@ -231,35 +228,6 @@ hooked_session :: proc(app: ^App, key: string, running: Pane_Agent) -> (string, 
 @(private)
 home_directory :: proc() -> string {
 	return os.get_env("USERPROFILE", context.temp_allocator)
-}
-
-// omp keeps a profile's sessions under ~/.omp/profiles/<name>/agent, and the default profile's under
-// PI_CODING_AGENT_DIR or ~/.omp/agent.
-@(private)
-omp_agent_directory :: proc(profile: string) -> string {
-	home := home_directory()
-	if profile != "" {
-		if home == "" || strings.contains(profile, "..") || strings.index_any(profile, `\/:`) >= 0 {return ""}
-		path, _ := filepath.join({home, ".omp", "profiles", profile, "agent"}, context.temp_allocator)
-		return path
-	}
-	if custom := os.get_env("PI_CODING_AGENT_DIR", context.temp_allocator); custom != "" {return custom}
-	if home == "" {return ""}
-	path, _ := filepath.join({home, ".omp", "agent"}, context.temp_allocator)
-	return path
-}
-
-@(private)
-omp_session :: proc(key, profile: string) -> (string, bool) {
-	directory := omp_agent_directory(profile)
-	if directory == "" || key == "" {return "", false}
-	name := agent.breadcrumb_name(key, context.temp_allocator)
-	path, _ := filepath.join({directory, "terminal-sessions", name}, context.temp_allocator)
-	data, err := os.read_entire_file(path, context.temp_allocator)
-	if err != nil {return "", false}
-	id, file, ok := agent.breadcrumb_session(string(data))
-	// A fresh session that has not written its file yet has nothing to resume.
-	return id, ok && os.exists(file)
 }
 
 // Claude Code's registry of running sessions, one file per process; read only without a hook record.

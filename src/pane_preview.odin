@@ -181,11 +181,9 @@ pane_preview_split :: proc(
 ) -> Tooltip_Card {
 	split, _ := pane_trial_split_minimum(app, w, node, direction)
 	if split.added == layout.INVALID_NODE {return {description = description}}
-	view := layout.pane_view_of(split.trial.fill, split.trial.zoom)
-	if split.trial.panes_changed {view = layout.PANE_VIEW_TRANSITIONS[view][split.trial.panes_event]}
+	view := layout.pane_view_pending(&split.trial)
 	fill, _ := layout.pane_view_parts(view)
-	shows := layout.pane_view_shows(view)
-	preview := pane_preview_of(app, w, &split.trial, fill, shows, split.added)
+	preview := pane_preview_of(app, w, &split.trial, fill, layout.pane_view_shows(view), split.added)
 	return {description = description, preview = preview}
 }
 
@@ -214,7 +212,7 @@ pane_preview_view :: proc(
 			description = zoom != .None ? "Show the float's other panes again." : "Return this pane to its float."
 		}
 	case .Zoom:
-		if layout.stack_count(&trial, node) > 1 {
+		if layout.has_place(&trial, node) {
 			description = "This pane's tab area fills the tab, its tabs still there to switch. The tab bar and " +
 				"panels stay."
 			if floating {description = "This pane's tab area fills its float, its tabs still there to switch."}

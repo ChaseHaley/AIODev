@@ -7,6 +7,10 @@ import "core:time"
 foreign import kernel32 "system:kernel32.lib"
 foreign import ntdll "system:ntdll.lib"
 
+// The exit code GetExitCodeProcess reports while a process runs.
+@(private)
+STILL_ACTIVE :: 259
+
 @(private, default_calling_convention = "system")
 foreign kernel32 {
 	QueryFullProcessImageNameW :: proc(
@@ -257,6 +261,23 @@ process_started :: proc(id, root: u32) -> (time.Time, bool) {
 	process, opened := open_descendant(id, root)
 	if !opened {return {}, false}
 	defer close_process(process)
+	return process_created(process)
+}
+
+// When a running descendant of `root` started; false once it has exited, even while someone still
+// holds a handle to it.
+@(require_results)
+process_alive :: proc(id, root: u32) -> (time.Time, bool) {
+	process, opened := open_descendant(id, root)
+	if !opened {return {}, false}
+	defer close_process(process)
+	code: w.DWORD
+	if !bool(w.GetExitCodeProcess(process, &code)) || code != STILL_ACTIVE {return {}, false}
+	return process_created(process)
+}
+
+@(private, require_results)
+process_created :: proc(process: w.HANDLE) -> (time.Time, bool) {
 	created, unused: w.FILETIME
 	if !bool(w.GetProcessTimes(process, &created, &unused, &unused, &unused)) {
 		log.errorf("GetProcessTimes failed: %v", w.GetLastError())
@@ -264,6 +285,24 @@ process_started :: proc(id, root: u32) -> (time.Time, bool) {
 	}
 	// FILETIME counts 100 ns intervals from 1601; Unix time starts 11,644,473,600 seconds later.
 	return time.unix(0, (i64(filetime(created)) - 116_444_736_000_000_000) * 100), true
+}
+
+// Whether this process runs with an administrator's full token. A token that cannot be read counts
+// as elevated, so a caller guarding against elevation fails closed.
+@(require_results)
+process_elevated :: proc() -> bool {
+	token: w.HANDLE
+	if !bool(w.OpenProcessToken(w.GetCurrentProcess(), w.TOKEN_QUERY, &token)) {
+		log.errorf("OpenProcessToken failed: %v", w.GetLastError())
+		return true
+	}
+	defer close_process(token)
+	elevated, size: w.DWORD
+	if !bool(w.GetTokenInformation(token, .TokenElevation, &elevated, size_of(elevated), &size)) {
+		log.errorf("GetTokenInformation failed: %v", w.GetLastError())
+		return true
+	}
+	return elevated != 0
 }
 
 @(private, require_results)
