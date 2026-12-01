@@ -60,14 +60,39 @@ window_title_height_in :: proc(w: ^Window, fill: layout.Pane_Fill) -> f32 {
 pane_view_toggle :: proc(app: ^App, w: ^Window, event: layout.Pane_View_Event) {
 	tree := window_tree(w)
 	node := tree.focus
+	before_place := !layout.is_floating(tree, node) ? layout.zoomed_root(tree, .Place) : layout.INVALID_NODE
 	if !pane_view_apply(app, w, node, event) {return}
 	content, _ := layout.pane_content(tree, node)
 	place: u64
-	if !layout.is_floating(tree, node) && layout.stack_count(tree, node) > 1 {
-		place = pane_motion_place_key(tree, layout.stack_root(tree, node))
+	if !layout.is_floating(tree, node) && layout.has_place(tree, node) {
+		after_place := layout.zoomed_root(tree, .Place)
+		raised := layout.stack_root(tree, node)
+		if layout.is_place(tree, after_place) {
+			raised = after_place
+		} else if layout.is_place(tree, before_place) {
+			raised = before_place
+		}
+		place = pane_motion_place_key(tree, raised)
 	}
 	pane_motion_arm(w, .View, content, place)
 	window_relayout(app, w)
+}
+
+// Zooms directly onto `place_node` (anchored outer-place zoom from its strip menu, D-116).
+pane_view_zoom_place_apply :: proc(app: ^App, w: ^Window, place_node: layout.Node_Id) -> bool {
+	tree := window_tree(w)
+	if tree == nil || !layout.is_place(tree, place_node) {return false}
+	if !pane_fill_set(app, w, .None) {return false}
+	if !layout.pane_view_zoom_place(tree, place_node) {return false}
+	divider_cancel(w)
+	content, _ := layout.pane_content(tree, tree.focus)
+	place: u64
+	if !layout.is_floating(tree, place_node) {
+		place = pane_motion_place_key(tree, place_node)
+	}
+	pane_motion_arm(w, .View, content, place)
+	window_relayout(app, w)
+	return true
 }
 
 // Runs at the top of every layout, which every change to a shown tree reaches, so no caller can forget
@@ -94,8 +119,10 @@ pane_view_apply :: proc(
 ) -> bool {
 	tree := window_tree(w)
 	tree.panes_changed = false
+	from := layout.pane_view_at(tree, node)
 	to, fill := layout.pane_view_next(tree, node, event)
-	if to == layout.pane_view_at(tree, node) {return false}
+	drilling := event == .Toggle_Zoom && layout.pane_view_zoom_event(tree, node) == .Toggle_Zoom_Nested
+	if to == from && !drilling {return false}
 	if !pane_fill_set(app, w, fill) {return false}
 	layout.pane_view_set(tree, node, to)
 	divider_cancel(w)

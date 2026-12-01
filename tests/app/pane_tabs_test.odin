@@ -504,3 +504,52 @@ stack_commands_and_tab_here_place_panes_as_tabs :: proc(t: ^testing.T) {
 	_, behind := app.tab_pane_behind(s, w.workspace.tabs[0], 0)
 	testing.expect(t, !behind, "hidden tabs are not stacked behind the label")
 }
+
+// 1-tab places and nested places survive layout.json save and restore with their depths and tab counts.
+@(test)
+recursive_places_save_and_restore :: proc(t: ^testing.T) {
+	directory, directory_error := os.make_directory_temp("", "aio-recursive-places-*", context.allocator)
+	if !testing.expect_value(t, directory_error, nil) {return}
+	defer delete(directory)
+	defer testing.expect_value(t, os.remove_all(directory), nil)
+	settings_path := strings.concatenate({directory, "/settings.ini"}, context.temp_allocator)
+	layout_path := strings.concatenate({directory, "/layout.json"}, context.temp_allocator)
+	settings := idle_shell_settings(t, "cursor.blink = false\n")
+	if !testing.expect_value(t, os.write_entire_file(settings_path, settings), nil) {return}
+
+	first: Saving_Fixture
+	if !saving_start(t, &first, directory, layout_path, 1) {app.app_destroy(&first.state); return}
+	w := first.state.windows[0]
+	if !tabs_build(t, &first.state, w, 2) {app.app_destroy(&first.state); return}
+	tree := app.window_tree(w)
+	// Wrap the left standalone pane in a 1-tab place.
+	left := tabs_find(&first.state, tree, "left")
+	testing.expect(t, app.pane_group_pane(&first.state, w, left))
+	// Inside the right place's shown tab, split and start a nested 2-tab place.
+	b := tabs_find(&first.state, tree, "b")
+	app.pane_focus(&first.state, w, b)
+	if !tabs_split(t, &first.state, w, "c") {app.app_destroy(&first.state); return}
+	testing.expect(t, app.pane_tab_add_shell(&first.state, w, tree.focus))
+	tabs_name(&first.state, tree, tree.focus, "d")
+	app.window_relayout(&first.state, w)
+	testing.expect_value(t, len(w.stacks), 3)
+	app.layout_state_save(&first.state)
+	app.app_destroy(&first.state)
+
+	second: Saving_Fixture
+	defer app.app_destroy(&second.state)
+	if !saving_start(t, &second, directory, layout_path, 2) {return}
+	w2 := second.state.windows[0]
+	app.window_resize(&second.state, w2, 1600, 900)
+	tree2 := app.window_tree(w2)
+	testing.expect_value(t, len(w2.stacks), 3)
+	// 1-tab place on left, 2-tab outer place on right, 2-tab nested place at depth 2.
+	depths: [3]int
+	counts: [3]int
+	for stack, i in w2.stacks {
+		depths[i] = stack.depth
+		counts[i] = layout.stack_count(tree2, stack.root)
+	}
+	testing.expect_value(t, depths, [3]int{1, 1, 2})
+	testing.expect_value(t, counts, [3]int{1, 2, 2})
+}

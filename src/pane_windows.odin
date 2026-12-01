@@ -27,12 +27,13 @@ pane_window_source :: proc(
 	source: ^Tab,
 	node: layout.Node_Id,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> (
 	home: Pane_Link_Home,
 	pane: Workspace_Pane,
 	ok: bool,
 ) {
-	if moved := pane_span_root(&source.tree, node, span); moved != node {
+	if moved := pane_span_root(&source.tree, node, span, place_id); moved != node {
 		home.workspace = pane_source_workspace(app, source)
 		home.tab, home.node = source, node
 		held := make([dynamic]layout.Content, context.temp_allocator)
@@ -54,8 +55,9 @@ pane_window_source_can_lose :: proc(
 	source: ^Tab,
 	node: layout.Node_Id,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> bool {
-	_, _, ok := pane_window_source(app, source, node, span)
+	_, _, ok := pane_window_source(app, source, node, span, place_id)
 	return ok
 }
 
@@ -67,10 +69,11 @@ pane_window_preview_create :: proc(
 	source: ^Tab,
 	node: layout.Node_Id,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> ^Window {
-	home, pane, ok := pane_window_source(app, source, node, span)
+	home, pane, ok := pane_window_source(app, source, node, span, place_id)
 	if !ok {return nil}
-	whole := pane_span_root(&home.tab.tree, home.node, span) == home.tab.tree.root
+	whole := pane_span_root(&home.tab.tree, home.node, span, place_id) == home.tab.tree.root
 	preview := window_preview_prepare(app, pane.content, whole ? home.tab.name : "")
 	if preview == nil {return nil}
 	area := window_content_area(app, preview)
@@ -106,9 +109,10 @@ pane_to_window :: proc(
 	node: layout.Node_Id,
 	preview_id: input.Window_Id,
 	span := Pane_Span.Pane,
+	place_id: u64 = 0,
 ) -> bool {
 	preview := window_find(app, preview_id)
-	home, pane, ok := pane_window_source(app, source, node, span)
+	home, pane, ok := pane_window_source(app, source, node, span, place_id)
 	if !ok {return false}
 	workspace := home.workspace
 	if preview == nil ||
@@ -133,7 +137,7 @@ pane_to_window :: proc(
 		pane_move_enter(app, move)
 		return false
 	}
-	if moved := pane_span_root(&home.tab.tree, home.node, span); moved != home.node {
+	if moved := pane_span_root(&home.tab.tree, home.node, span, place_id); moved != home.node {
 		// pane_window_source let the subtree go, so only its copy's allocation can fail here.
 		tree, separated := layout.separate_subtree(&home.tab.tree, moved)
 		assert(separated)

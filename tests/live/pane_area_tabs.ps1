@@ -230,8 +230,9 @@ function Journey([int] $Dpi) {
         Shot "$tag-split-marked" | Out-Null
         Aio mouse click (Point $s 'place.1.tab.2.rect' -12) --px --button right | Out-Null
         $s = State
-        Check ($s['tab_menu.open'] -eq 'true' -and $s['tab_menu.count'] -eq '2' -and
-            $s['tab_menu.row.2.label'] -eq 'Close 2 selected tabs') "$tag the tab menu covers the marked tabs"
+        Check ($s['tab_menu.open'] -eq 'true' -and $s['tab_menu.count'] -eq '4' -and
+            $s['tab_menu.row.1.label'] -eq 'Zoom tab area' -and
+            $s['tab_menu.row.4.label'] -eq 'Close 2 selected tabs') "$tag the tab menu covers the marked tabs"
         Shot "$tag-tab-menu" | Out-Null
         Aio key Esc | Out-Null
         Aio mouse click (Point $s 'place.1.tab.1.rect' -12) --px | Out-Null

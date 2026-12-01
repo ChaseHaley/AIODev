@@ -431,7 +431,7 @@ close_exited_session :: #force_no_inline proc(app: ^App, id: u32) -> bool {
 	if entry := session_find(app, id); entry != nil && entry.keep_open {return false}
 	workspace, pane, found := session_pane_find(app, id)
 	if !found {return false}
-	if len(workspace.tabs) == 1 && workspace.tabs[pane.tab].tree.root == pane.node {return false}
+	if len(workspace.tabs) == 1 && layout.pane_count(&workspace.tabs[pane.tab].tree) <= 1 {return false}
 	pane_close_at(app, workspace, pane.tab, pane.node)
 	return true
 }

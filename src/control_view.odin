@@ -197,6 +197,9 @@ view_node_report :: proc(
 		if node.floating && !include_float {return 0}
 		report.content = view_content_ref(node.content)
 		if node.content.kind == .Terminal {report.pane = node.content.id}
+	case layout.Place:
+		if node.floating && !include_float {return 0}
+		if !view_stack_report(tree, id, &report) {return 0}
 	case layout.Split:
 		if node.floating && !include_float {return 0}
 		if node.stacked {

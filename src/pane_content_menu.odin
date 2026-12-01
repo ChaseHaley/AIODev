@@ -87,7 +87,8 @@ pane_content_menu_add_tab :: proc(
 	if node == layout.INVALID_NODE {return}
 	content, made := pane_content_make(app, kind, value)
 	if !made {return}
-	if pane_tab_attach(app, w, w.workspace, w.workspace.selected, node, content, true) {
+	if pane_tab_attach(app, w, w.workspace, w.workspace.selected, node, content, true,
+		place_id = add.place_id, nest = add.nest) {
 		layout_state_touch(app)
 		return
 	}

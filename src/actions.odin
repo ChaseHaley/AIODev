@@ -245,6 +245,10 @@ Action :: enum u32 {
 	Pane_Stack_Up,
 	Pane_Stack_Down,
 	Toggle_Changes_Filters,
+	Pane_Group_Pane,
+	Pane_Group_Split,
+	Pane_Ungroup,
+	Pane_Promote_Tabs,
 }
 
 // Everything one command is: its name and title, default shortcuts, what it does when a linked window
@@ -947,6 +951,18 @@ ACTIONS :: [Action]Command_Descriptor {
 	.Pane_Stack_Down = {
 		"pane.stack_down", "Add pane as a tab below", nil, .Local,
 		{param = {family = .Toward, direction = .Down}},
+	},
+	.Pane_Group_Pane = {
+		"pane.group_pane", "Group pane into tab area", nil, .Local, {keywords = "tab place wrap group"},
+	},
+	.Pane_Group_Split = {
+		"pane.group_split", "Group split into tab area", nil, .Local, {keywords = "tab place wrap split group"},
+	},
+	.Pane_Ungroup = {
+		"pane.ungroup", "Ungroup tab area", nil, .Local, {keywords = "tab place unwrap dissolve ungroup"},
+	},
+	.Pane_Promote_Tabs = {
+		"pane.promote_tabs", "Promote tabs up", nil, .Local, {keywords = "tab place nested promote flatten"},
 	},
 }
 
@@ -1880,6 +1896,22 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		_ = pane_tab_add_shell(app, w, window_tree(w).focus)
 	case .Pane_Stack_Left, .Pane_Stack_Right, .Pane_Stack_Up, .Pane_Stack_Down:
 		_ = pane_tab_join_toward(app, w, param.direction)
+	case .Pane_Group_Pane:
+		_ = pane_group_pane(app, w, window_tree(w).focus)
+	case .Pane_Group_Split:
+		if split := pane_parent_split(window_tree(w), window_tree(w).focus); split != layout.INVALID_NODE {
+			_ = pane_group_split(app, w, split)
+		}
+	case .Pane_Ungroup:
+		tree := window_tree(w)
+		if root := layout.stack_root(tree, tree.focus); layout.is_place(tree, root) {
+			_ = pane_place_ungroup(app, w, root)
+		}
+	case .Pane_Promote_Tabs:
+		tree := window_tree(w)
+		if root := layout.stack_root(tree, tree.focus); layout.is_place(tree, root) {
+			_ = pane_place_promote(app, w, root)
+		}
 	case .Last_Tab:
 		if len(w.workspace.tabs) > 0 {tab_show(app, w, len(w.workspace.tabs) - 1)}
 	case .Focus_Previous, .Focus_Next:

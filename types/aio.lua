@@ -87,6 +87,8 @@ aio = {}
 ---@overload fun(name: "pane.focus_right", fields?: aio.fields.pane.focus_right): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.focus_up", fields?: aio.fields.pane.focus_up): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.fullscreen", fields?: aio.fields.pane.fullscreen): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.group_pane", fields?: aio.fields.pane.group_pane): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.group_split", fields?: aio.fields.pane.group_split): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.keep_open", fields?: aio.fields.pane.keep_open): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.linked_window", fields?: aio.fields.pane.linked_window): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.links", fields?: aio.fields.pane.links): aio.Reply?, string?, integer?
@@ -117,6 +119,7 @@ aio = {}
 ---@overload fun(name: "pane.open_neovim", fields?: aio.fields.pane.open_neovim): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.open_web", fields?: aio.fields.pane.open_web): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.process", fields?: aio.fields.pane.process): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.promote_tabs", fields?: aio.fields.pane.promote_tabs): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.read", fields?: aio.fields.pane.read): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.rename", fields?: aio.fields.pane.rename): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.reopen_closed", fields?: aio.fields.pane.reopen_closed): aio.Reply?, string?, integer?
@@ -167,6 +170,7 @@ aio = {}
 ---@overload fun(name: "pane.toggle_changes_filters", fields?: aio.fields.pane.toggle_changes_filters): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_neovim_markdown", fields?: aio.fields.pane.toggle_neovim_markdown): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_web_navigator", fields?: aio.fields.pane.toggle_web_navigator): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.ungroup", fields?: aio.fields.pane.ungroup): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.zoom", fields?: aio.fields.pane.zoom): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_1", fields?: aio.fields.profile.open_1): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_2", fields?: aio.fields.profile.open_2): aio.Reply?, string?, integer?
@@ -1791,6 +1795,28 @@ function aio.pane.focus_up(fields) end
 ---@return integer? status
 function aio.pane.fullscreen(fields) end
 
+---The fields of pane.group_pane.
+---@class aio.fields.pane.group_pane
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Group pane into tab area
+---@param fields? aio.fields.pane.group_pane
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.group_pane(fields) end
+
+---The fields of pane.group_split.
+---@class aio.fields.pane.group_split
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Group split into tab area
+---@param fields? aio.fields.pane.group_split
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.group_split(fields) end
+
 ---The fields of pane.keep_open.
 ---@class aio.fields.pane.keep_open
 ---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
@@ -2156,6 +2182,17 @@ function aio.pane.open_web(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.pane.process(fields) end
+
+---The fields of pane.promote_tabs.
+---@class aio.fields.pane.promote_tabs
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Promote tabs up
+---@param fields? aio.fields.pane.promote_tabs
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.promote_tabs(fields) end
 
 ---The fields of pane.read.
 ---@class aio.fields.pane.read
@@ -2787,6 +2824,17 @@ function aio.pane.toggle_neovim_markdown(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.pane.toggle_web_navigator(fields) end
+
+---The fields of pane.ungroup.
+---@class aio.fields.pane.ungroup
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Ungroup tab area
+---@param fields? aio.fields.pane.ungroup
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.ungroup(fields) end
 
 ---The fields of pane.zoom.
 ---@class aio.fields.pane.zoom

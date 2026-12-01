@@ -49,12 +49,13 @@ Pane_Span :: enum u8 {
 }
 
 // How a press holds its pane: a press on a strip's tab holds that tab `offset` pixels from its left edge,
-// with the other marked tabs of its place as one `block`; one on a strip's empty part carries the whole
-// place.
+// with the other marked tabs of its place (`place_id`) as one `block`; one on a strip's empty part carries
+// the whole place `place_id`.
 Pane_Hold :: struct {
-	offset: f32,
-	span:   Pane_Span,
-	block:  bool,
+	offset:   f32,
+	span:     Pane_Span,
+	block:    bool,
+	place_id: u64,
 }
 
 // A press on a marked tab, which carries every marked tab.
@@ -83,24 +84,30 @@ Drag_Carry :: union #no_nil {
 }
 
 Pane_Carry :: struct {
-	using grab:  Pane_Grab,
-	using hold:  Pane_Hold,
-	destination: Pane_Destination,
-	visit:       Drag_Visit,
+	using grab:   Pane_Grab,
+	using hold:   Pane_Hold,
+	destination:  Pane_Destination,
+	visit:        Drag_Visit,
 	// The drop outline as x, y, width and height, and its fade in.
-	ghost:       [4]ui.Motion,
-	reveal:      ui.Motion,
-	// The strip tab the pointer rests on, by key, and when resting there shows that tab.
-	place_hover: Maybe(Place_Hover),
+	ghost:        [4]ui.Motion,
+	reveal:       ui.Motion,
+	// The strip tab the pointer rests on, by place id and key, and when resting there shows that tab.
+	place_hover:  Maybe(Place_Hover),
+	// Strip-lock (D-116): passing over a place's strip locks drops into that place's shown tab while the
+	// pointer remains inside it.
+	locked_place: u64,
+	// Ctrl+wheel nesting step (D-116): 0 is the innermost pane under the pointer, +1 steps up one place.
+	wheel_depth:  int,
 	// Whether the latest move held Shift, to swap, and Ctrl, to drop inside a tabbed place; a hover tick
 	// re-evaluates the drop with them.
-	swap:        bool,
-	inside:      bool,
+	swap:         bool,
+	inside:       bool,
 }
 
 Place_Hover :: struct {
-	key: layout.Content,
-	at:  time.Tick,
+	place_id: u64,
+	key:      layout.Content,
+	at:       time.Tick,
 }
 
 // The window a pane drag is over, 0 outside every window, and the tab it showed on arrival, which leaving the
@@ -201,6 +208,8 @@ Pane_Drop :: struct {
 	reorders_tab: bool,
 	// Where a Join or Reorder puts the carried tab in its place's tab order.
 	index:        int,
+	// A Join onto the header of a pane sharing a split tab wraps that pane into a nested 2-tab place (D-116).
+	nest:         bool,
 }
 
 // Tabs in the order their own strip or rail shows as they move.
@@ -520,6 +529,9 @@ when AIO_CONTROL {
 		// The node the drop lands at: a pane, or a place's root when it lands beside the whole place; empty
 		// without one.
 		target := ""
+		locked_place: u64
+		wheel_depth: int
+		nest: bool
 		if pressed, ok := w.drag.(Drag_Pressed); ok {
 			if _, grabbed := pressed.grab.(Pane_Grab); grabbed {window = w.id}
 		} else if a := drag_active(w); a != nil {
@@ -531,10 +543,13 @@ when AIO_CONTROL {
 				pane = true
 				shown = pane_drag_ghost_shown(a)
 				span = carry.span
+				locked_place = carry.locked_place
+				wheel_depth = carry.wheel_depth
 				if drop, placed := carry.destination.(Pane_Drop); placed {
 					root = drop.place == .Edge
 					new_tab = drop.place == .New_Tab
 					place = drop.place
+					nest = drop.nest
 					switch drop.place {
 					case .Join, .Reorder, .New_Tab:
 						index = drop.index
@@ -575,6 +590,9 @@ when AIO_CONTROL {
 		}
 		state_value(r, "panes.drop.index", index)
 		state_text(r, "panes.drop.target", target)
+		state_value(r, "panes.drop.locked_place", locked_place)
+		state_value(r, "panes.drop.wheel_depth", wheel_depth)
+		state_value(r, "panes.drop.nest", nest)
 		state_word(r, "panes.drag.span", span)
 	}
 }
@@ -592,7 +610,7 @@ tear_off_preview_ensure :: proc(app: ^App, a: ^Drag_Active, report: bool) -> ^Wi
 	message: string
 	switch c in a.carry {
 	case Pane_Carry:
-		preview = pane_window_preview_create(app, c.source, c.node, c.span)
+		preview = pane_window_preview_create(app, c.source, c.node, c.span, c.place_id)
 		message = "Could not prepare a new window. The pane was preserved."
 	case Tab_Carry:
 		preview = tab_window_preview_create(app, c.grabbed)
@@ -627,7 +645,7 @@ tear_off_commit :: proc(app: ^App, w: ^Window, a: ^Drag_Active) -> bool {
 	moved := false
 	switch c in a.carry {
 	case Pane_Carry:
-		moved = pane_to_window(app, w, c.source, c.node, preview.id, c.span)
+		moved = pane_to_window(app, w, c.source, c.node, preview.id, c.span, c.place_id)
 	case Tab_Carry:
 		moved = tabs_to_window(app, w, preview)
 	}

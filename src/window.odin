@@ -568,9 +568,13 @@ window_hidden_tabs_fit :: proc(app: ^App, w: ^Window, floating_only: bool) {
 		pane, is_pane := node.(layout.Pane)
 		id := layout.Node_Id(i)
 		if !is_pane || !layout.pane_hidden(tree, id) {continue}
-		root := layout.stack_root(tree, id)
 		placed := false
-		for stack in w.stacks {placed ||= stack.root == root && (!floating_only || stack.floating)}
+		for stack in w.stacks {
+			if (!floating_only || stack.floating) && layout.place_holds(tree, stack.root, id) {
+				placed = true
+				break
+			}
+		}
 		if !placed {continue}
 		rect, shown := layout.pane_rect(tree, g, id)
 		if !shown {continue}
@@ -770,7 +774,7 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	for pane in w.panes {
 		if pane.floating {continue}
 		if pane_motion_raised(w, pane) {raised = pane; continue}
-		if lifted != layout.INVALID_NODE && layout.stack_root(tree, pane.node) == lifted {continue}
+		if lifted != layout.INVALID_NODE && layout.place_holds(tree, lifted, pane.node) {continue}
 		if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
 	}
 	// The pane growing over the others or shrinking off them covers their pages too.
@@ -779,7 +783,7 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 		if result := place_strip_draw_raised(app, w, lifted); result != .Ok {return result}
 		for pane in w.panes {
 			if pane.floating || pane_motion_raised(w, pane) {continue}
-			if layout.stack_root(tree, pane.node) != lifted {continue}
+			if !layout.place_holds(tree, lifted, pane.node) {continue}
 			if result := pane_draw_noted(app, w, pane, &blinking); result != .Ok {return result}
 		}
 	}

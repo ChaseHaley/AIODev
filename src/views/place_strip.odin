@@ -1,5 +1,6 @@
 package views
 
+import "core:math"
 import "cosmos:render"
 import "cosmos:ui"
 
@@ -30,16 +31,42 @@ place_strip_bar :: proc(
 	return bar
 }
 
+// The plate colour for nesting `depth` (1 = outermost, stepped tint capped at depth 3, D-116).
+place_plate_color :: proc(theme: Theme, depth: int) -> render.Color {
+	idx := clamp(depth - 1, 0, len(theme.plate_steps) - 1)
+	return theme.plate_steps[idx].a > 0 ? theme.plate_steps[idx] : theme.plate
+}
+
 // The plate below a strip, which the shown tab's panes sit on. Under a selected first tab its top-left
-// corner is square, so the tab and the plate join along a straight edge.
+// corner is square, so the tab and the plate join along a straight edge. Nested plates (depth >= 2) carry a
+// 1-pixel hairline border so each nesting level reads cleanly (D-116).
 place_plate_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
 	plate: render.Rect,
 	square_corner: bool,
 	scale: f32,
+	depth := 1,
 ) {
+	color := place_plate_color(theme, depth)
 	radius := min(PLATE_RADIUS * scale, plate.width / 2, plate.height / 2)
-	ui.draw_rect(list, {rect = plate, color = theme.plate, radius = radius})
-	if square_corner {ui.draw_rect(list, {rect = {plate.x, plate.y, radius, radius}, color = theme.plate})}
+	if depth >= 2 && plate.width > 2 && plate.height > 2 {
+		border := theme.border
+		border.a = min(1, border.a * 1.8)
+		bw := max(f32(1), math.round(scale))
+		ui.draw_rect(list, {rect = plate, color = border, radius = radius})
+		if square_corner {ui.draw_rect(list, {rect = {plate.x, plate.y, radius, radius}, color = border})}
+		inner := render.Rect {
+			plate.x + bw,
+			plate.y + bw,
+			max(0, plate.width - 2 * bw),
+			max(0, plate.height - 2 * bw),
+		}
+		ir := max(0, radius - bw)
+		ui.draw_rect(list, {rect = inner, color = color, radius = ir})
+		if square_corner {ui.draw_rect(list, {rect = {inner.x, plate.y, ir, ir + bw}, color = color})}
+		return
+	}
+	ui.draw_rect(list, {rect = plate, color = color, radius = radius})
+	if square_corner {ui.draw_rect(list, {rect = {plate.x, plate.y, radius, radius}, color = color})}
 }

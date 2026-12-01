@@ -235,7 +235,7 @@ tab_strip_close :: proc(app: ^App, o: Tab_Strip_Owner, index: int) {
 		tab_interaction_close(app, s.w, index)
 	case Place_Tab_Strip:
 		if state := place_strip_state(s.w, s.root); state != nil && index >= 0 && index < len(state.keys) {
-			place_tab_close_request(app, s.w, state.keys[index])
+			place_tab_close_request(app, s.w, state.place_id, state.keys[index])
 		}
 	}
 }
@@ -248,7 +248,7 @@ tab_strip_menu :: proc(app: ^App, o: Tab_Strip_Owner, index: int, x, y: f32) {
 		rail_overlay_dismiss(app, s.w)
 	case Place_Tab_Strip:
 		if state := place_strip_state(s.w, s.root); state != nil {
-			place_tab_menu_open(app, s.w, state.keys[index], x, y)
+			place_tab_menu_open(app, s.w, state.place_id, state.keys[index], x, y)
 		}
 	}
 }
@@ -273,6 +273,6 @@ tab_strip_new_menu :: proc(app: ^App, o: Tab_Strip_Owner, x, y: f32) {
 	case Place_Tab_Strip:
 		tree := window_tree(s.w)
 		content, _ := layout.pane_content(tree, layout.tab_pane(tree, s.root))
-		profile_menu_open(app, s.w, Profile_Menu_Add_Tab{content}, x, y)
+		profile_menu_open(app, s.w, Profile_Menu_Add_Tab{content, layout.place_id(tree, s.root), false}, x, y)
 	}
 }

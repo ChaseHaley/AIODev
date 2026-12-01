@@ -12,13 +12,14 @@ import "core:testing"
 expected_view :: proc(view: layout.Pane_View, event: layout.Pane_View_Event) -> layout.Pane_View {
 	fill, zoom := layout.pane_view_parts(view)
 	switch event {
-	case .Toggle_Zoom, .Toggle_Zoom_Alone, .Toggle_Zoom_Whole:
+	case .Toggle_Zoom, .Toggle_Zoom_Alone, .Toggle_Zoom_Whole, .Toggle_Zoom_Nested:
 		first := event == .Toggle_Zoom_Whole ? layout.Pane_Zoom.Pane : .Place
 		if fill != .None {return layout.pane_view_of(.None, max(zoom, first))}
 		switch zoom {
 		case .None:
 			return layout.pane_view_of(.None, first)
 		case .Place:
+			if event == .Toggle_Zoom_Nested {return .Zoom}
 			return event == .Toggle_Zoom_Alone ? .Split : .Zoom_Pane
 		case .Pane:
 			return .Split
@@ -317,15 +318,16 @@ pane_view_close_inside_a_zoomed_place_keeps_the_zoom :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.zoomed_root(&l, .Place), layout.stack_root(&l, c))
 	testing.expect_value(t, layout.stack_count(&l, c), 2)
 
-	// Left with one tab of several panes, the place is gone and the Zoom could show only one: it ends.
+	// Under D-116, left with one tab of several panes, the 1-tab place stays and keeps the Zoom.
 	_ = layout.focus_set(&l, c)
 	g: layout.Node_Id
 	g, err = layout.split_direction(&l, c, .Down, 0.5, terminal(7))
 	testing.expect_value(t, err, nil)
 	testing.expect_value(t, layout.pane_view_at(&l, g), layout.Pane_View.Zoom)
 	testing.expect(t, layout.remove(&l, b))
-	testing.expect_value(t, l.panes_event, layout.Pane_View_Event.Panes_Changed)
-	testing.expect_value(t, layout.pane_view_at(&l, g), layout.Pane_View.Split)
+	testing.expect(t, layout.has_place(&l, g))
+	testing.expect_value(t, layout.stack_count(&l, g), 1)
+	testing.expect_value(t, layout.pane_view_at(&l, g), layout.Pane_View.Zoom)
 
 	// Left with one tab of one pane, the Zoom shows that pane, as a lone pane's zoom does.
 	other: layout.Layout
@@ -413,4 +415,46 @@ pane_view_zoom_place_in_a_float_shows_that_place_in_the_float :: proc(t: ^testin
 	}
 	testing.expect_value(t, view_zoom(&l, tab), layout.Pane_View.Zoom_Pane)
 	testing.expect_value(t, view_zoom(&l, tab), layout.Pane_View.Split)
+}
+
+@(test)
+pane_view_closest_first_and_anchored_outer_zoom :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	// A | Outer[ Tab1(B / Inner[ P, Q ]), Tab2(X) ]
+	a, _, b := view_with_place(t, &l)
+	outer := layout.stack_root(&l, b)
+	p, err := layout.split_direction(&l, b, .Down, 0.5, terminal(4))
+	testing.expect_value(t, err, nil)
+	q, err2 := layout.stack_insert(&l, p, 1, terminal(5), nest = true)
+	testing.expect_value(t, err2, nil)
+	inner := layout.stack_root(&l, q)
+	testing.expect(t, inner != outer)
+
+	// Closest-first from Q: Split -> Inner -> Q -> Split.
+	_ = layout.focus_set(&l, q)
+	testing.expect_value(t, view_zoom(&l, q), layout.Pane_View.Zoom)
+	testing.expect_value(t, layout.zoomed_root(&l, .Place), inner)
+	testing.expect_value(t, view_zoom(&l, q), layout.Pane_View.Zoom_Pane)
+	testing.expect_value(t, layout.zoomed_root(&l, .Pane), q)
+	testing.expect_value(t, view_zoom(&l, q), layout.Pane_View.Split)
+
+	// Anchored outer zoom: zoom Outer (via B), then move focus into Q (inside Inner).
+	// Outer stays zoomed until Zoom is pressed on Q, which drills Outer -> Inner -> Q -> Split!
+	_ = layout.focus_set(&l, b)
+	testing.expect_value(t, view_zoom(&l, b), layout.Pane_View.Zoom)
+	testing.expect_value(t, layout.zoomed_root(&l, .Place), outer)
+	_ = layout.focus_set(&l, q)
+	testing.expect_value(t, layout.zoomed_root(&l, .Place), outer)
+	testing.expect_value(t, layout.pane_view_zoom_event(&l, q), layout.Pane_View_Event.Toggle_Zoom_Nested)
+	testing.expect_value(t, view_zoom(&l, q), layout.Pane_View.Zoom)
+	testing.expect_value(t, layout.zoomed_root(&l, .Place), inner)
+	testing.expect_value(t, view_zoom(&l, q), layout.Pane_View.Zoom_Pane)
+	testing.expect_value(t, view_zoom(&l, q), layout.Pane_View.Split)
+
+	// Direct outer zoom via pane_view_zoom_place, then moving focus outside Outer to A re-anchors.
+	testing.expect(t, layout.pane_view_zoom_place(&l, outer))
+	testing.expect_value(t, layout.zoomed_root(&l, .Place), outer)
+	_ = layout.focus_set(&l, a)
+	testing.expect_value(t, layout.zoomed_root(&l, .Place), a)
 }

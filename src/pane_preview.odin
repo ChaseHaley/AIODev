@@ -214,7 +214,7 @@ pane_preview_view :: proc(
 			description = zoom != .None ? "Show the float's other panes again." : "Return this pane to its float."
 		}
 	case .Zoom:
-		if layout.stack_count(&trial, node) > 1 {
+		if layout.has_place(&trial, node) {
 			description = "This pane's tab area fills the tab, its tabs still there to switch. The tab bar and " +
 				"panels stay."
 			if floating {description = "This pane's tab area fills its float, its tabs still there to switch."}

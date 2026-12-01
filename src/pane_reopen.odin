@@ -93,7 +93,7 @@ closed_record_pane :: proc(app: ^App, workspace: ^Workspace, tab_index: int, nod
 	whole := layout.stack_tab(&tab.tree, node) == node
 	anchor := whole ? layout.stack_root(&tab.tree, node) : node
 	sibling, axis, before, share, split := layout.placement(&tab.tree, anchor)
-	if !split && count < 2 {
+	if layout.pane_count(&tab.tree) <= 1 {
 		closed_record_tab(app, workspace, tab_index)
 		return
 	}

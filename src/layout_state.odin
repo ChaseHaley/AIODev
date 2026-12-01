@@ -100,7 +100,8 @@ Saved_Node :: struct {
 	// A floating pane's place above the tiling, likewise a slice of at most one.
 	float:     []Saved_Float `json:"float,omitempty"`,
 	documents: []Document `json:"documents,omitempty"`,
-	// A split of a place's tabs, and a tab, a pane or a split, behind the tab its place shows.
+	// A Place wrapping one or more tabs (D-116), a split of a place's tabs, and a tab behind the shown one.
+	place:     bool `json:"place,omitempty"`,
 	stacked:   bool `json:"stacked,omitempty"`,
 	hidden:    bool `json:"hidden,omitempty"`,
 }
@@ -308,7 +309,9 @@ layout_tree_encode :: proc(
 	focus = layout.flatten(tree, &flat) or_return
 	nodes = make([]Saved_Node, len(flat), context.temp_allocator)
 	for node, i in flat {
-		if node.split {
+		if node.place {
+			nodes[i] = {place = true, first = node.first}
+		} else if node.split {
 			nodes[i] = {split = true, axis = node.axis, ratio = node.ratio, first = node.first, second = node.second}
 		} else {
 			nodes[i] = layout_pane_encode(app, node.content, processes)
@@ -783,6 +786,7 @@ layout_tree_decode :: proc(saved: ^Saved_Tab, tree: ^layout.Layout) -> bool {
 	for node, i in saved.nodes {
 		flat[i] = {
 			split   = node.split,
+			place   = node.place,
 			axis    = node.axis,
 			ratio   = node.ratio,
 			first   = node.first,

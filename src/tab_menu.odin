@@ -56,16 +56,18 @@ tab_menu_group :: proc(w: ^Window) -> ^Tab_Group {
 	return tab_group_find(w.workspace, menu.group)
 }
 
-// The place tab the open menu acts on, by its key, or nil for an app tab's or a group's menu.
-tab_menu_place :: proc(w: ^Window) -> Maybe(layout.Content) {
+// The place and optional tab the open menu acts on (place_id == 0 for an app tab's or group's menu).
+tab_menu_place :: proc(w: ^Window) -> (u64, Maybe(layout.Content)) {
 	menu, shown := w.overlay.(Overlay_Tab_Menu)
-	if !shown {return nil}
-	return menu.place
+	if !shown {return 0, nil}
+	return menu.place_id, menu.place
 }
 
 // How many tabs the menu's actions cover: the marked group when the target is in it, else the target alone.
 tab_menu_scope :: proc(w: ^Window) -> int {
-	if key, place := tab_menu_place(w).?; place {return len(place_tab_scope(w, key))}
+	if place_id, place := tab_menu_place(w); place != nil {
+		return len(place_tab_scope(w, place_id, place.?))
+	}
 	target := tab_menu_target(w)
 	if target < 0 || !w.workspace.tabs[target].marked {return 1}
 	count := 0
@@ -106,19 +108,52 @@ tab_menu_open :: proc(app: ^App, w: ^Window, index: int, x, y: f32) {
 	tab_menu_show(w)
 }
 
-// Opens the menu of the place tab with key `key` at a point, as a right click on it does: the app tab menu's
-// rows that mean something for a tab of a place, which close it, or every marked tab with it, and the tabs
-// beside it.
-place_tab_menu_open :: proc(app: ^App, w: ^Window, key: layout.Content, x, y: f32) {
+// Place-level actions applicable to `place_id` in w, appended to `rows`.
+@(private = "file")
+place_menu_actions :: proc(w: ^Window, place_id: u64, rows: ^[dynamic]Maybe(Action)) {
+	tree := window_tree(w)
+	if tree == nil || place_id == 0 {return}
+	root := layout.find_place(tree, place_id)
+	if root == layout.INVALID_NODE || !layout.is_place(tree, root) {return}
+	if root != tree.root && !layout.float_is_root(tree, root) {
+		append(rows, Action.Zoom_Pane)
+	}
+	if layout.stack_count(tree, root) == 1 {
+		append(rows, Action.Pane_Ungroup)
+	}
+	if layout.parent_place(tree, root) != layout.INVALID_NODE {
+		append(rows, Action.Pane_Promote_Tabs)
+	}
+}
+
+// Opens the menu of the place tab with key `key` in place `place_id` at a point, as a right click on it does:
+// place actions (Zoom tab area, Ungroup, Promote tabs up when applicable) followed by close rows.
+place_tab_menu_open :: proc(app: ^App, w: ^Window, place_id: u64, key: layout.Content, x, y: f32) {
 	if !gesture_cancel(app, w) {return}
-	overlay_open(app, w, Overlay_Tab_Menu{place = key})
+	overlay_open(app, w, Overlay_Tab_Menu{place_id = place_id, place = key})
 	menu := &w.tab_menu
 	ui.menu_clear(&menu.menu)
 	ui.menu_anchor(&menu.menu, x, y)
-	single := [?]Maybe(Action){.Close_Right_Tabs}
-	every := [?]Maybe(Action){.Close_Other_Tabs, .Close_Tab}
-	if tab_menu_scope(w) == 1 && !tab_menu_add_rows(app, w, single[:]) {return}
-	if !tab_menu_add_rows(app, w, every[:]) {return}
+	rows := make([dynamic]Maybe(Action), 0, 8, context.temp_allocator)
+	place_menu_actions(w, place_id, &rows)
+	if len(rows) > 0 {append(&rows, nil)}
+	if tab_menu_scope(w) == 1 {append(&rows, Action.Close_Right_Tabs)}
+	append(&rows, Action.Close_Other_Tabs, Action.Close_Tab)
+	if !tab_menu_add_rows(app, w, rows[:]) {return}
+	tab_menu_show(w)
+}
+
+// Opens the menu on the empty part of place `place_id`'s strip (Zoom tab area, Ungroup, Promote tabs up).
+place_strip_menu_open :: proc(app: ^App, w: ^Window, place_id: u64, x, y: f32) {
+	rows := make([dynamic]Maybe(Action), 0, 4, context.temp_allocator)
+	place_menu_actions(w, place_id, &rows)
+	if len(rows) == 0 {return}
+	if !gesture_cancel(app, w) {return}
+	overlay_open(app, w, Overlay_Tab_Menu{place_id = place_id})
+	menu := &w.tab_menu
+	ui.menu_clear(&menu.menu)
+	ui.menu_anchor(&menu.menu, x, y)
+	if !tab_menu_add_rows(app, w, rows[:]) {return}
 	tab_menu_show(w)
 }
 
@@ -189,6 +224,9 @@ tab_menu_action_label :: proc(action: Action) -> string {
 	case .Move_Tab_Group_Workspace: return "Move group to workspace…"
 	case .Ungroup_Tabs: return "Ungroup"
 	case .Close_Tab_Group: return "Close group"
+	case .Zoom_Pane: return "Zoom tab area"
+	case .Pane_Ungroup: return "Ungroup"
+	case .Pane_Promote_Tabs: return "Promote tabs up"
 	}
 	@(static, rodata) actions := ACTIONS
 	return actions[action].title
@@ -214,7 +252,9 @@ tab_menu_sync :: proc(w: ^Window) {
 // Whether row `index` runs now; tab rows need their target, which can close while the menu shows.
 tab_menu_enabled :: proc(w: ^Window, index: int) -> bool {
 	if index < 0 || index >= len(w.tab_menu.items) || w.tab_menu.items[index].separator {return false}
-	if key, place := tab_menu_place(w).?; place {return place_tab_menu_enabled(w, key, index)}
+	if place_id, place := tab_menu_place(w); place_id != 0 || place != nil {
+		return place_tab_menu_enabled(w, place_id, place, index)
+	}
 	target := tab_menu_target(w)
 	#partial switch Action(w.tab_menu.items[index].payload) {
 	case .Rename_Tab, .Move_Tab_Workspace, .Move_Tab_New_Workspace, .Close_Tab, .Add_Tab_To_Group,
@@ -233,12 +273,26 @@ tab_menu_enabled :: proc(w: ^Window, index: int) -> bool {
 	return true
 }
 
-// Whether row `index` of a place tab's menu, for the tab with key `key`, runs now.
+// Whether row `index` of a place's menu (for `place_id` and optional tab `place`) runs now.
 @(private = "file")
-place_tab_menu_enabled :: proc(w: ^Window, key: layout.Content, index: int) -> bool {
-	tabs := place_tabs_around(w, key)
+place_tab_menu_enabled :: proc(w: ^Window, place_id: u64, place: Maybe(layout.Content), index: int) -> bool {
+	tree := window_tree(w)
+	root := place_id != 0 ? layout.find_place(tree, place_id) : layout.INVALID_NODE
+	#partial switch Action(w.tab_menu.items[index].payload) {
+	case .Zoom_Pane:
+		return root != layout.INVALID_NODE && layout.is_place(tree, root) &&
+			root != tree.root && !layout.float_is_root(tree, root)
+	case .Pane_Ungroup:
+		return root != layout.INVALID_NODE && layout.is_place(tree, root) && layout.stack_count(tree, root) == 1
+	case .Pane_Promote_Tabs:
+		return root != layout.INVALID_NODE && layout.is_place(tree, root) &&
+			layout.parent_place(tree, root) != layout.INVALID_NODE
+	}
+	key, has_key := place.?
+	if !has_key {return false}
+	tabs := place_tabs_around(w, place_id, key)
 	target := -1
-	for tab, i in tabs {if tab == place_tab_of(window_tree(w), key) {target = i}}
+	for tab, i in tabs {if tab == place_tab_in(tree, place_id, key) {target = i}}
 	#partial switch Action(w.tab_menu.items[index].payload) {
 	case .Close_Tab: return target >= 0
 	case .Close_Right_Tabs: return target >= 0 && target + 1 < len(tabs)
@@ -247,12 +301,32 @@ place_tab_menu_enabled :: proc(w: ^Window, key: layout.Content, index: int) -> b
 	return false
 }
 
-// Runs a place tab's menu row: closes the tab or every marked tab with it, the tabs after it, or every tab of
-// its place the row does not cover.
+// Runs a place's menu row: place actions (Zoom tab area, Ungroup, Promote tabs up), or closing tabs.
 @(private = "file")
-place_tab_menu_choose :: proc(app: ^App, w: ^Window, key: layout.Content, action: Action) {
-	tabs := place_tabs_around(w, key)
-	scope := place_tab_scope(w, key)
+place_tab_menu_choose :: proc(
+	app: ^App,
+	w: ^Window,
+	place_id: u64,
+	place: Maybe(layout.Content),
+	action: Action,
+) {
+	tree := window_tree(w)
+	root := place_id != 0 ? layout.find_place(tree, place_id) : layout.INVALID_NODE
+	#partial switch action {
+	case .Zoom_Pane:
+		if root != layout.INVALID_NODE {_ = pane_view_zoom_place_apply(app, w, root)}
+		return
+	case .Pane_Ungroup:
+		if root != layout.INVALID_NODE {_ = pane_place_ungroup(app, w, root)}
+		return
+	case .Pane_Promote_Tabs:
+		if root != layout.INVALID_NODE {_ = pane_place_promote(app, w, root)}
+		return
+	}
+	key, has_key := place.?
+	if !has_key {return}
+	tabs := place_tabs_around(w, place_id, key)
+	scope := place_tab_scope(w, place_id, key)
 	closing := make([dynamic]layout.Node_Id, 0, len(tabs), context.temp_allocator)
 	after := false
 	for tab in tabs {
@@ -263,7 +337,7 @@ place_tab_menu_choose :: proc(app: ^App, w: ^Window, key: layout.Content, action
 		case .Close_Other_Tabs: if !covered {append(&closing, tab)}
 		case .Close_Right_Tabs: if after {append(&closing, tab)}
 		}
-		after ||= tab == place_tab_of(window_tree(w), key)
+		after ||= tab == place_tab_in(tree, place_id, key)
 	}
 	place_tabs_close(app, w, closing[:])
 }
@@ -287,10 +361,10 @@ tab_menu_choose :: proc(app: ^App, w: ^Window) {
 	}
 	action := Action(w.tab_menu.items[index].payload)
 	target := tab_menu_target(w)
-	place := tab_menu_place(w)
+	place_id, place := tab_menu_place(w)
 	overlay_close(app, w)
-	if key, on_place := place.?; on_place {
-		place_tab_menu_choose(app, w, key, action)
+	if place_id != 0 || place != nil {
+		place_tab_menu_choose(app, w, place_id, place, action)
 		return
 	}
 	invocation := commands.invocation(commands.Command_Id(action), focus = true)

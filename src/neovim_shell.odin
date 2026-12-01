@@ -167,7 +167,7 @@ neovim_exited :: proc(app: ^App, pane: ^Neovim_Pane) {
 					neovim_content_swap(app, workspace, index, node, content, {.Terminal, shell})
 					return
 				}
-				if len(workspace.tabs) == 1 && tab.tree.root == node {return}
+				if len(workspace.tabs) == 1 && layout.pane_count(&tab.tree) <= 1 {return}
 			}
 			pane_close_at(app, workspace, index, node)
 			return
