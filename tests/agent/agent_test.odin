@@ -57,10 +57,6 @@ launches_keep_their_options_and_drop_prompts_and_session_choices :: proc(t: ^tes
 			{"--dangerously-bypass-approvals-and-sandbox"}},
 		{.Codex, {"resume", "--last"}, true, nil},
 		{.Codex, {"fork", "--last", "-s", "workspace-write", "and continue"}, true, {"-s", "workspace-write"}},
-		{.Omp, {"-c"}, true, nil},
-		{.Omp, {"--model", "opus", "--thinking", "high", "explain this"}, true,
-			{"--model", "opus", "--thinking", "high"}},
-		{.Omp, {"--resume", "01a1bd8b"}, true, nil},
 		{.Agy, {"--model", "gemini-4-neon", "--mode", "auto", "fix the tests"}, true,
 			{"--model", "gemini-4-neon", "--mode", "auto"}},
 		{.Agy, {"-c", "--sandbox"}, true, {"--sandbox"}},
@@ -94,8 +90,6 @@ launches_remember_the_session_they_named :: proc(t: ^testing.T) {
 		{.Codex, {"-m", "gpt-5", "resume", "01a1"}, "01a1"},
 		{.Codex, {"fork", "01a1"}, ""},
 		{.Codex, {"resume", "--last"}, ""},
-		{.Omp, {"--resume", "01a1bd8b"}, "01a1bd8b"},
-		{.Omp, {"-c"}, ""},
 		{.Agy, {"--conversation", "ec33ebf9-0cba-4100-8142-c61503f6c587"}, "ec33ebf9-0cba-4100-8142-c61503f6c587"},
 		{.Agy, {"--conversation=ec33", "--model", "x"}, "ec33"},
 		{.Agy, {"-c"}, ""},
@@ -120,10 +114,9 @@ launches_without_an_interactive_session_are_not_resumed :: proc(t: ^testing.T) {
 		{.Claude, {"--bg"}},
 		{.Codex, {"exec", "run the tests"}},
 		{.Codex, {"-m", "gpt-5", "review"}},
-		{.Omp, {"-p", "hi"}},
-		{.Omp, {"--no-session"}},
-		{.Omp, {"config", "list"}},
-		{.Omp, {"--mode", "rpc"}},
+		// omp reports its own resume command (OSC 7577), so no launch of it gets a resume line.
+		{.Omp, {"--model", "opus"}},
+		{.Omp, {"--resume", "01a1bd8b"}},
 		{.Agy, {"-p", "summarize"}},
 		{.Agy, {"--model", "x", "--print", "y"}},
 		{.Agy, {"--remote-agent"}},
@@ -158,7 +151,6 @@ unclassified_or_unsafe_arguments_fall_back_to_the_session_alone :: proc(t: ^test
 		{.Codex, {"-c", `model="o3"`}},
 		{.Agy, {"--model", "x", "--brand-new-option", "value"}},
 		{.Agy, {"--add-dir", `C:\trailing\`}},
-		{.Omp, {"--verbose=yes"}},
 		{.Claude, {"--add-dir", "C:\\Users\\Zoë"}},
 	}
 	for c in cases {
@@ -166,15 +158,6 @@ unclassified_or_unsafe_arguments_fall_back_to_the_session_alone :: proc(t: ^test
 		testing.expectf(t, launch.resumable, "%v should still resume", c.arguments)
 		testing.expectf(t, launch.flags == nil, "%v kept %v", c.arguments, launch.flags)
 	}
-}
-
-@(test)
-omp_keeps_its_profile_even_when_only_the_session_is_kept :: proc(t: ^testing.T) {
-	launch := agent.launch_parse(.Omp, {"--profile", "work", "--odd"}, context.temp_allocator)
-	testing.expect_value(t, launch.profile, "work")
-	testing.expect(t, slice.equal(launch.flags, []string{"--profile", "work"}))
-	launch = agent.launch_parse(.Omp, {"--profile=home"}, context.temp_allocator)
-	testing.expect_value(t, launch.profile, "home")
 }
 
 @(test)
@@ -202,11 +185,6 @@ resume_lines_follow_each_harness :: proc(t: ^testing.T) {
 		flags     = {"-m", "gpt-5"},
 	}
 	testing.expect_value(t, agent.resume_line(codex, "01a1", context.temp_allocator), "codex resume -m gpt-5 01a1")
-	omp := agent.Launch {
-		harness   = .Omp,
-		resumable = true,
-	}
-	testing.expect_value(t, agent.resume_line(omp, "01a1", context.temp_allocator), "omp --resume 01a1")
 	agy := agent.Launch {
 		harness   = .Agy,
 		resumable = true,
@@ -353,21 +331,6 @@ nested_agents_are_told_from_launcher_chains :: proc(t: ^testing.T) {
 	agy := []agent.Ancestor{{1, "pwsh"}, {2, "agy"}, {3, "pwsh"}, {4, "claude"}, {5, "pwsh"}}
 	testing.expect(t, agent.ancestry_nested(agy))
 	testing.expect(t, !agent.ancestry_nested([]agent.Ancestor{{1, "pwsh"}, {2, "agy-ide"}, {3, "claude"}, {4, "pwsh"}}))
-}
-
-@(test)
-omp_breadcrumbs_name_the_session_file :: proc(t: ^testing.T) {
-	text := "C:\\work\nC:\\Users\\me\\.omp\\agent\\sessions\\-work\\2026-11-08T23-43-39-835Z_01a1bd8b-d33b-7662.jsonl\n" +
-		"cwdstat 1 2\n"
-	id, file, ok := agent.breadcrumb_session(text)
-	testing.expect(t, ok)
-	testing.expect_value(t, id, "01a1bd8b-d33b-7662")
-	testing.expect(t, strings.has_suffix(file, ".jsonl"))
-	for bad in ([?]string{"", "C:\\work", "C:\\work\nC:\\x\\notes.txt", "C:\\w\nC:\\x\\nounderscore.jsonl"}) {
-		_, _, ok = agent.breadcrumb_session(bad)
-		testing.expectf(t, !ok, "%q should name no session", bad)
-	}
-	testing.expect_value(t, agent.breadcrumb_name("k-1", context.temp_allocator), "apple-k-1")
 }
 
 @(test)

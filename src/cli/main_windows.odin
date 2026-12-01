@@ -65,6 +65,7 @@ start :: proc() -> cli_protocol.Status {
 	}
 	if args[0] == AGENT_SESSION_COMMAND {return agent_session_record(args[1:])}
 	if args[0] == TURN_HOOK_COMMAND {return turn_hook_run(args[1:])}
+	if args[0] == RESUME_COMMAND {return resume_run(args[1:])}
 	// These outlive wait's per-poll release of the temporary allocator.
 	named, _ := os.lookup_env("AIODEV_INSTANCE", context.allocator)
 	defer delete(named)
@@ -167,6 +168,15 @@ delegate :: proc(client: ^control.Client, own: string) -> string {
 	if line_error != nil || application == nil || command == nil || os.set_env(DELEGATED_VARIABLE, "1") != nil {
 		return fmt.tprintf("aio: handing the call over to %s failed: out of memory.", target)
 	}
+	failure := console_run(application, command, nil)
+	return fmt.tprintf("aio: handing the call over to %s failed (Win32 %d).", target, failure)
+}
+
+// Starts `application` with the command line `command`, in `directory` or aio's own when nil, on aio's
+// console with its standard handles and environment, waits for it and exits with its exit code.
+// Returns only when it cannot start, with the Win32 error.
+@(private)
+console_run :: proc(application, command, directory: w.wstring) -> w.DWORD {
 	startup := w.STARTUPINFOW {
 		cb         = size_of(w.STARTUPINFOW),
 		dwFlags    = w.STARTF_USESTDHANDLES,
@@ -174,18 +184,19 @@ delegate :: proc(client: ^control.Client, own: string) -> string {
 		hStdOutput = w.GetStdHandle(w.STD_OUTPUT_HANDLE),
 		hStdError  = w.GetStdHandle(w.STD_ERROR_HANDLE),
 	}
-	// The child inherits only these: the control pipe is closed and aio opens no other handles.
+	// The child inherits only these: aio holds no other handle open when it starts one.
 	standard := [3]w.HANDLE{startup.hStdInput, startup.hStdOutput, startup.hStdError}
 	for handle in standard {
 		if handle == nil || handle == w.INVALID_HANDLE_VALUE {continue}
 		w.SetHandleInformation(handle, w.HANDLE_FLAG_INHERIT, w.HANDLE_FLAG_INHERIT)
 	}
 	info: w.PROCESS_INFORMATION
-	if !bool(w.CreateProcessW(application, command, nil, nil, true, 0, nil, nil, &startup, &info)) {
-		return fmt.tprintf("aio: handing the call over to %s failed (Win32 %d).", target, w.GetLastError())
+	if !bool(w.CreateProcessW(application, command, nil, nil, true, 0, nil, directory, &startup, &info)) {
+		return w.GetLastError()
 	}
 	w.CloseHandle(info.hThread)
-	// Only the child handles Ctrl+C now, so its exit code, 130 included, becomes aio's.
+	// Only the child handles Ctrl+C now, so its exit code, 130 included, becomes aio's. This waits for
+	// the start, because a child inherits a console that ignores Ctrl+C.
 	w.SetConsoleCtrlHandler(nil, true)
 	w.WaitForSingleObject(info.hProcess, w.INFINITE)
 	code: w.DWORD

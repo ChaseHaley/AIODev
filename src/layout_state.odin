@@ -3,6 +3,7 @@ package main
 import "aio:layout"
 import "cosmos:platform"
 import "aio:procinfo"
+import "aio:resume"
 import "aio:settings"
 import "aio:turns"
 import "core:encoding/json"
@@ -88,6 +89,11 @@ Saved_Node :: struct {
 	// The pane's lasting key and, when it ran a coding agent, the command that resumes its session.
 	key:       string `json:"key,omitempty"`,
 	resume:    string `json:"resume,omitempty"`,
+	// The command a program reported to resume itself, its directory, and whether it ran as the pane's
+	// first process rather than under its shell; a pane holds this or `resume`, never both.
+	resume_argv:  []string `json:"resume_argv,omitempty"`,
+	resume_cwd:   string `json:"resume_cwd,omitempty"`,
+	resume_first: bool `json:"resume_first,omitempty"`,
 	linked:    bool,
 	// A linked pane's window, as a slice because only an empty one is left out of the file.
 	window:    []Saved_Window `json:"window,omitempty"`,
@@ -373,7 +379,12 @@ layout_pane_encode :: proc(
 	directory, _ := pane_directory_of(entry, program)
 	saved.profile, saved.directory, saved.name = entry.profile_id, directory, entry.name
 	saved.keep_open, saved.command = entry.keep_open, command
-	saved.key, saved.resume = entry.key, pane_resume_line(app, entry, processes)
+	saved.key = entry.key
+	if program, first, found := pane_resume_command(app, entry); found {
+		saved.resume_argv, saved.resume_cwd, saved.resume_first = program.argv, program.cwd, first
+	} else {
+		saved.resume = pane_resume_line(app, entry, processes)
+	}
 	saved.documents = entry.documents[:]
 	return saved
 }
@@ -694,36 +705,60 @@ layout_session_restore :: proc(
 	session: u32,
 	ok: bool,
 ) {
-	// A directory that is remote or no longer exists falls back to the profile's own.
-	directory, refused := local_launch_directory(saved.directory)
-	if refused {
-		notify(
-			app,
-			.Warning,
-			"A saved pane directory is remote or unavailable; using the profile's default.",
-		)
+	program, resuming := saved_resume_command(app, saved)
+	// A directory that is remote or no longer exists falls back to the profile's own; a resumed
+	// program's own directory was checked when its command was read.
+	directory := program.cwd
+	if directory == "" {
+		refused: bool
+		directory, refused = local_launch_directory(saved.directory)
+		if refused {
+			notify(
+				app,
+				.Warning,
+				"A saved pane directory is remote or unavailable; using the profile's default.",
+			)
+		}
 	}
 	command := saved.command
 	if !utf8.valid_string(command) || len(command) > PROGRAM_COMMAND_LIMIT * 4 {command = ""}
-	resume := app.settings.pane.resume_agents ? saved.resume : ""
-	// A pane resuming its agent shows the agent coming back rather than a note about it.
+	line := app.settings.pane.resume_agents && !resuming ? saved.resume : ""
+	launch, file: string
+	if resuming && saved.resume_first {
+		launch = resume.command_line(program.argv, context.temp_allocator)
+	} else if resuming {
+		file = resume_file_write(app, program)
+		resuming = file != ""
+	}
+	// A pane resuming its program shows it coming back rather than a note about it.
 	id, opened := session_open(
 		app,
-		"",
+		launch,
 		directory,
 		saved.profile,
-		resume != "" ? "" : command,
+		resuming || line != "" ? "" : command,
 		saved.key,
 		start_later,
+		file,
 	)
-	if !opened {return 0, false}
+	if !opened {
+		if file != "" {
+			if err := os.remove(file); err != nil {log.errorf("removing the program resume file failed: %v", err)}
+			delete(file)
+		}
+		return 0, false
+	}
 	entry := session_find(app, id)
 	entry.keep_open = saved.keep_open
 	documents_restore(&entry.documents, saved.documents)
 	if saved.name != "" && utf8.valid_string(saved.name) {
 		if name, err := strings.clone(saved.name); err == nil {entry.name = name}
 	}
-	pane_resume(app, entry, resume)
+	if file != "" {
+		pane_resume_program(entry, file, program)
+	} else {
+		pane_resume(app, entry, line)
+	}
 	return id, true
 }
 

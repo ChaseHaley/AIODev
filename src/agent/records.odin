@@ -1,13 +1,12 @@
 package agent
 
 import "core:encoding/json"
-import "core:path/filepath"
 import "core:strings"
 import "core:time"
 
-// Where a pane's session id comes from. A SessionStart hook writes a record for the pane; omp keeps
-// a breadcrumb per terminal; without either, Claude Code's process registry or a Codex rollout may
-// name it.
+// Where a pane's session id comes from. A SessionStart hook writes a record for the pane; without one,
+// Claude Code's process registry or a Codex rollout may name it. omp reports its resume command itself
+// (OSC 7577), so it needs none of these.
 
 // What a hook wrote for the pane: the harness, its session and the processes the hook ran under, so
 // the record counts only for the agent process that wrote it.
@@ -95,26 +94,6 @@ stem_harness :: proc(stem: string) -> Harness {
 		if len(stem) == len(name) || stem[len(name)] == '-' {return harness}
 	}
 	return .None
-}
-
-// The session omp's breadcrumb for a terminal names: its second line is the session file,
-// <timestamp>_<id>.jsonl. Returns the file too, borrowed from `text`.
-breadcrumb_session :: proc(text: string) -> (id, file: string, ok: bool) {
-	lines := strings.split_lines(text, context.temp_allocator)
-	if len(lines) < 2 {return}
-	file = strings.trim_space(lines[1])
-	base := filepath.base(file)
-	if !strings.has_suffix(base, ".jsonl") {return}
-	base = base[:len(base) - len(".jsonl")]
-	underscore := strings.last_index_byte(base, '_')
-	if underscore < 0 {return}
-	id = base[underscore + 1:]
-	return id, file, session_id_valid(id)
-}
-
-// The file name of omp's breadcrumb for a terminal whose TERM_SESSION_ID is `key`.
-breadcrumb_name :: proc(key: string, allocator := context.allocator) -> string {
-	return strings.concatenate({"apple-", key}, allocator)
 }
 
 // The session Claude Code's live registry entry for one process names.

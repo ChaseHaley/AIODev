@@ -5,3 +5,4 @@ package pure_test
 @(require) import "../agent"
 @(require) import "../draws"
 @(require) import "../program_art"
+@(require) import "../resume"

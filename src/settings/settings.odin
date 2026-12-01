@@ -158,6 +158,7 @@ Pane_Settings :: struct {
 	web_floating:                  bool,
 	shell_mode_badge:              Shell_Mode_Badge,
 	drop_limit:                    int,
+	resume_programs:               bool,
 	resume_agents:                 bool,
 	minimum_columns, minimum_rows: int,
 	focus_border, unfocused_dim:   int,
@@ -1049,14 +1050,25 @@ SCHEMA :: [?]Schema_Entry {
 			"says how many opened.",
 	},
 	{
+		key = "pane.resume_programs",
+		title = "Resume programs",
+		kind = .Bool,
+		offset = offset_of(Settings, pane) + offset_of(Pane_Settings, resume_programs),
+		default_value = "true",
+		description = "Bring back a program that tells AIODev how to resume itself (the Program Resume " +
+			"Protocol, OSC 7577), such as omp, when its pane is reopened or AIODev restarts. An AIODev run as " +
+			"administrator never does.",
+	},
+	{
 		key = "pane.resume_agents",
 		title = "Resume agent sessions",
 		kind = .Bool,
 		offset = offset_of(Settings, pane) + offset_of(Pane_Settings, resume_agents),
 		default_value = "true",
-		description = "Bring a pane running Claude Code, Codex, omp or Antigravity's agy back in the same " +
-			"conversation when it is reopened or AIODev restarts. Run \"Install agent session hooks\" once so " +
-			"Claude Code, Codex and agy panes always know their conversation.",
+		description = "Bring a pane running Claude Code, Codex or Antigravity's agy back in the same " +
+			"conversation when it is reopened or AIODev restarts, for agents that do not resume themselves " +
+			"through Resume programs. Run \"Install agent session hooks\" once so they always know their " +
+			"conversation.",
 	},
 	{
 		key = "pane.minimum_columns",

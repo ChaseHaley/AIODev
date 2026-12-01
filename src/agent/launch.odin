@@ -4,17 +4,16 @@ import "core:strings"
 
 // What a resume keeps of how a harness was launched: its options, without the prompt or anything that
 // chose a session. The option tables follow each harness's --help (Claude Code 2.1.318, codex-cli
-// 0.166.0, omp 18.18.2; agy follows its CLI reference, https://antigravity.google/docs/cli/reference/,
-// as of CLI 1.5.13). An option missing from a table cannot be told from a prompt, so it keeps
-// nothing but the session id.
+// 0.166.0; agy follows its CLI reference, https://antigravity.google/docs/cli/reference/, as of CLI
+// 1.5.13). An option missing from a table cannot be told from a prompt, so it keeps nothing but the
+// session id. omp has no table: since 19.3.0 it reports its own resume command (OSC 7577, WORK-706).
 Launch :: struct {
 	harness:   Harness,
-	// False for a launch that holds no interactive session, such as print mode or a subcommand.
+	// False for a launch that holds no interactive session, such as print mode or a subcommand, and
+	// for a harness that resumes itself.
 	resumable: bool,
 	// The arguments the resume line keeps, in order; nil when only the session id carries over.
 	flags:     []string,
-	// omp's --profile, which says where omp keeps the pane's sessions; borrowed from the arguments.
-	profile:   string,
 	// The session the launch named, such as claude --resume <id> or codex resume <id>, which is the
 	// pane's session unless it moved on since; borrowed from the arguments.
 	session:   string,
@@ -174,90 +173,6 @@ codex_commands := [?]string {
 	"help",
 }
 
-@(private, rodata)
-omp_options := [?]Option {
-	{"--model", .Keep_Value},
-	{"--smol", .Keep_Value},
-	{"--slow", .Keep_Value},
-	{"--plan", .Keep_Value},
-	{"--goal", .Drop_Value},
-	{"--prewalk", .Keep},
-	{"--no-prewalk", .Keep},
-	{"--prewalk-into", .Keep_Value},
-	{"--plan-yolo", .Keep},
-	{"--plan-yolo-into", .Keep_Value},
-	{"--provider", .Keep_Value},
-	{"--api-key", .Keep_Value},
-	{"--system-prompt", .Keep_Value},
-	{"--system-prompt-template", .Keep_Value},
-	{"--append-system-prompt", .Keep_Value},
-	{"--allow-home", .Keep},
-	{"--profile", .Keep_Value},
-	{"--alias", .Stop},
-	{"--cwd", .Drop_Value},
-	{"--mode", .Stop},
-	{"--config", .Keep_Value},
-	{"--add-dir", .Keep_Value},
-	{"-p", .Stop},
-	{"--print", .Stop},
-	{"-c", .Drop},
-	{"--continue", .Drop},
-	{"-r", .Drop_Value},
-	{"--resume", .Drop_Value},
-	{"--restore", .Drop_Value},
-	{"--from-claude", .Drop},
-	{"--from-codex", .Drop},
-	{"--session-dir", .Keep_Value},
-	{"--no-session", .Stop},
-	{"--models", .Keep_Value},
-	{"--no-tools", .Keep},
-	{"--no-lsp", .Keep},
-	{"--no-pty", .Keep},
-	{"--tools", .Keep_Value},
-	{"--thinking", .Keep_Value},
-	{"--service-tier", .Keep_Value},
-	{"--hide-thinking", .Keep},
-	{"--advisor", .Keep},
-	{"--wait-async", .Keep},
-	{"--external-thinking", .Keep},
-	{"--hook", .Keep_Value},
-	{"-e", .Keep_Value},
-	{"--extension", .Keep_Value},
-	{"--no-extensions", .Keep},
-	{"--no-skills", .Keep},
-	{"--skills", .Keep_Value},
-	{"--no-rules", .Keep},
-	{"--no-context-files", .Keep},
-	{"--export", .Stop},
-	{"--no-title", .Keep},
-	{"--spinner-interval", .Keep_Value},
-	{"--max-fps", .Keep_Value},
-	{"--motion", .Keep_Value},
-	{"--no-ui", .Keep},
-	{"--print-thoughts", .Keep},
-	{"--max-time", .Keep_Value},
-	{"--warn-cost", .Keep_Value},
-	{"--max-cost", .Keep_Value},
-	{"--auto-approve", .Keep},
-	{"--approval-mode", .Keep_Value},
-	{"--plugin-dir", .Keep_Value},
-	{"-h", .Stop},
-	{"--help", .Stop},
-	{"-v", .Stop},
-	{"--version", .Stop},
-}
-
-@(private, rodata)
-omp_commands := [?]string {
-	"acp", "agents", "anonymize", "auth", "auth-broker", "auth-gateway", "bash", "bench",
-	"browser-relay", "cleanse", "clip", "collab", "commit", "completions", "compress", "config",
-	"dry-balance", "find", "gallery", "gc", "git", "grep", "grievances", "if-bench", "images", "install",
-	"join", "login", "models", "play", "plugin", "predict", "ps", "read", "render", "say", "search",
-	"session", "setup", "sh", "share", "shell", "skill", "ssh", "stats", "stream", "tiny-models",
-	"token", "toks", "ttsr", "update", "usage", "worktree", "zsh", "edit", "write", "glob", "lsp",
-	"python", "notebook", "browser", "computer", "task", "todo", "web_search", "ask",
-}
-
 // Antigravity CLI. Print mode, remote agents and the hub backend that Antigravity IDE and the app
 // start as `agy --hub --hub-port=N --app_data_dir=antigravity --csrf_token=T` (observed in
 // https://github.com/Henrik-3/AntigravityQuota/issues/32) are not interactive sessions to resume.
@@ -297,23 +212,21 @@ agy_commands := [?]string{"acp", "agents", "install", "models", "plugin", "remot
 // Reads a harness's arguments, those after its name, into what a resume keeps; flags are in
 // `allocator`, other strings borrow from `arguments`.
 launch_parse :: proc(harness: Harness, arguments: []string, allocator := context.allocator) -> Launch {
+	// omp reports its own resume command, so a resume line never brings it back.
 	launch := Launch {
 		harness   = harness,
-		resumable = harness != .None,
+		resumable = harness != .None && harness != .Omp,
 	}
-	if harness == .None {return launch}
+	if !launch.resumable {return launch}
 	options: []Option
 	commands: []string
-	switch harness {
+	#partial switch harness {
 	case .Claude:
 		options, commands = claude_options[:], claude_commands[:]
 	case .Codex:
 		options, commands = codex_options[:], codex_commands[:]
-	case .Omp:
-		options, commands = omp_options[:], omp_commands[:]
 	case .Agy:
 		options, commands = agy_options[:], agy_commands[:]
-	case .None:
 	}
 	kept := make([dynamic]string, 0, len(arguments), allocator)
 	exact := true
@@ -348,9 +261,6 @@ launch_parse :: proc(harness: Harness, arguments: []string, allocator := context
 		if !known {
 			exact = false
 			continue
-		}
-		if harness == .Omp && name == "--profile" {
-			if attached {launch.profile = value} else if i + 1 < len(arguments) {launch.profile = arguments[i + 1]}
 		}
 		start := i
 		switch option.kind {
@@ -389,11 +299,6 @@ launch_parse :: proc(harness: Harness, arguments: []string, allocator := context
 		launch.flags = kept[:]
 	} else {
 		delete(kept)
-		// omp keeps a profile's sessions apart, so even a resume by session alone needs the profile.
-		if harness == .Omp && launch.profile != "" && token_safe(launch.profile) {
-			launch.flags = make([]string, 2, allocator)
-			launch.flags[0], launch.flags[1] = "--profile", launch.profile
-		}
 	}
 	return launch
 }
