@@ -180,6 +180,7 @@ cursor_crossing_draw :: proc(app: ^App, w: ^Window) {
 		return
 	}
 	if !claim.held {return}
+	flying := c.phase == .Flying && term_view.cursor_transition_active(&c.transition)
 	if claim.owner != c.destination || c.phase not_in CURSOR_CROSSING_OVERLAY_PHASES {
 		// The caret goes somewhere new. A rapid switch starts at the overlay's last drawn pose, never
 		// at its logical target or an unpainted sample; Tracking already holds the last local pose.
@@ -195,9 +196,15 @@ cursor_crossing_draw :: proc(app: ^App, w: ^Window) {
 	if c.phase == .Pending || c.goal != goal || c.effects != effects {
 		departing := c.phase == .Pending
 		if c.phase != .Pending {c.drawn = term_view.cursor_transition_paint(&c.transition)}
+		// A flight sent on keeps the path it took, as a cursor within a surface does; a new one sets
+		// out from the pose last drawn.
+		if flying && c.effects == effects {
+			term_view.cursor_transition_retarget(&c.transition, goal)
+		} else {
+			term_view.cursor_transition_start(&c.transition, c.drawn, goal, effects)
+		}
 		c.goal = goal
 		c.effects = effects
-		term_view.cursor_transition_start(&c.transition, c.drawn, goal, effects)
 		// Focus changes first show the departure pose. Output retargets consume the time since
 		// the last completed frame, so a moving destination cannot pin the head at its source.
 		first := w.frame

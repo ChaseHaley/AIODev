@@ -56,6 +56,38 @@ transition_retargets_the_last_draw_not_the_next_frame_sample :: proc(t: ^testing
 	testing.expect_value(t, list.error, render.Error.None)
 }
 
+// A flight sent on to a third surface before it lands keeps the path it took: its trail turns at the
+// place it was heading for instead of swinging straight round from its tail to the new one.
+@(test)
+a_flight_sent_on_keeps_its_path :: proc(t: ^testing.T) {
+	list := render.draw_list_init()
+	defer render.draw_list_destroy(&list)
+	clip := render.Rect{0, 0, 400, 300}
+	right := transition_cell({300, 200, 10, 20})
+	top := transition_cell({150, 20, 10, 20})
+	left := transition_cell({20, 200, 10, 20})
+	effects := caret.Effects{preset = .Aurora, duration = 5 * PERIOD, strength = 1, movement = true}
+	transition: term_view.Cursor_Transition
+	term_view.cursor_transition_start(&transition, right, top, effects)
+	for n in 1 ..= 2 {term_view.cursor_transition_animate(&transition, frame_at(n), true)}
+	term_view.cursor_transition_draw(&transition, &list, clip)
+	term_view.cursor_transition_commit(&transition)
+	term_view.cursor_transition_retarget(&transition, left)
+	testing.expect(t, term_view.cursor_transition_active(&transition))
+	testing.expect_value(t, term_view.cursor_transition_paint(&transition).target, left.target)
+	term_view.cursor_transition_animate(&transition, frame_at(3), true)
+	render.draw_list_reset(&list)
+	term_view.cursor_transition_draw(&transition, &list, clip)
+	through_top := false
+	for r in list.rects {
+		if r.fill != render.RECT_FILL_RIBBON_POINT {continue}
+		through_top ||= abs(r.rect.x - 155) < 0.5 && abs(r.rect.y - 30) < 0.5
+	}
+	testing.expect(t, through_top, "the trail must turn where the flight was heading")
+	// The tail is still on its way up from where the flight set out.
+	testing.expect(t, transition.motion.tail.x > top.target.x && transition.motion.tail.y > top.target.y)
+}
+
 @(test)
 transition_uses_existing_no_movement_and_disabled_policies :: proc(t: ^testing.T) {
 	list := render.draw_list_init()

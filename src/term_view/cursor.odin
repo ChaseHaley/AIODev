@@ -22,9 +22,12 @@ cursor_shape :: proc(style: ghostty.Cursor_Style) -> caret.Shape {
 	return .Block
 }
 
+// What a flight drew, which becomes the pose it is sent on from once its frame is accepted.
 @(private)
 Cursor_Transition_Pose :: struct {
 	head, tail: render.Rect,
+	passed:     int,
+	along:      f32,
 }
 
 // Fixed, resource-free motion owned by the window. It uses exactly the local cursor's engine. The head
@@ -63,6 +66,20 @@ cursor_transition_start :: proc(t: ^Cursor_Transition, from, to: Cursor_Paint, e
 	}
 }
 
+// Sends a flight on to `to` from the pose it last drew, keeping the path it has taken, so its trail
+// goes on through the place it was heading for instead of swinging round from its tail. The head turns
+// from the colour it was drawn in, and from the shape of the place it was heading for.
+cursor_transition_retarget :: proc(t: ^Cursor_Transition, to: Cursor_Paint) {
+	turn := t.motion.active ? caret.smooth(t.motion.travelled) : 1
+	t.color_from = caret.mix_colors(t.color_from, t.paint.color, turn)
+	t.shape_from, t.stroke_from = t.paint.shape, t.paint.stroke
+	t.paint, t.text_color = to, to.text_color
+	if to.minimum_contrast > 1 {
+		t.text_color = colour.minimum_contrast(to.text_color, to.color, to.minimum_contrast)
+	}
+	caret.motion_retarget(&t.motion, to.target)
+}
+
 cursor_transition_animate :: proc(t: ^Cursor_Transition, frame: render.Frame_Time, enabled: bool) -> bool {
 	return caret.motion_animate(&t.motion, frame, enabled)
 }
@@ -80,7 +97,9 @@ cursor_transition_paint :: proc(t: ^Cursor_Transition) -> Cursor_Paint {
 // The enclosing frame owns acceptance: later overlay construction can still reject this draw.
 cursor_transition_commit :: proc(t: ^Cursor_Transition) {
 	if pose, ok := t.staged.?; ok {
-		t.motion.drawn_head, t.motion.drawn_tail = pose.head, pose.tail
+		m := &t.motion
+		m.drawn_head, m.drawn_tail = pose.head, pose.tail
+		m.drawn_passed, m.drawn_along = pose.passed, pose.along
 		t.staged = nil
 	}
 }
@@ -105,7 +124,7 @@ cursor_transition_draw :: proc(
 		_ = render.push_rect(list, {rect = caret.mix_rects(from, to, turn), color = p.color})
 	}
 	if list.error == .None {
-		t.staged = Cursor_Transition_Pose{p.head, p.tail}
+		t.staged = Cursor_Transition_Pose{p.head, p.tail, t.motion.passed, t.motion.along}
 	}
 }
 

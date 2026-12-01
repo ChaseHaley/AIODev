@@ -381,6 +381,52 @@ cursor_crossing_advances_while_the_destination_moves_every_frame :: proc(t: ^tes
 	}
 }
 
+// A caret sent on to a third pane before its flight ends keeps the path it took, as a cursor within a
+// pane does: the trail turns at the pane it was heading for instead of swinging round from its tail.
+@(test)
+cursor_crossing_sent_on_keeps_its_path :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "cursor-crossing-path", second_window = false) {return}
+	s, w := &f.state, f.state.windows[0]
+	app.pane_split(s, w, .Right)
+	app.pane_split(s, w, .Down)
+	app.handle_event(s, platform.Focus_Event{w.id, true})
+	s.animations = true
+	s.settings.cursor.animation = .Aurora
+	s.settings.cursor.animation_duration = 100
+	s.settings.cursor.animation_strength = 100
+	s.settings.cursor.animation_movement = true
+	s.settings.cursor.animation_across_panes = true
+	start := time.tick_add({}, time.Second)
+	w.frame = render.frame_time_at(start)
+	if !testing.expect(t, app.window_build_frame(s, w)) {return}
+	// Up from the bottom right pane to the top right one, then on to the left before landing.
+	app.run_action(s, w, .Focus_Up)
+	if !testing.expect(t, app.window_build_frame(s, w)) {return}
+	via := w.cursor_crossing.goal.target
+	for ms in ([2]int{20, 40}) {
+		frame := render.frame_time_at(time.tick_add(start, time.Duration(ms) * time.Millisecond))
+		app.window_motion_update(s, w, frame)
+		w.frame = frame
+		if !testing.expect(t, app.window_build_frame(s, w)) {return}
+	}
+	app.run_action(s, w, .Focus_Left)
+	if !testing.expect(t, app.window_build_frame(s, w)) {return}
+	testing.expect(t, w.cursor_crossing.goal.target != via, "the caret must be on its way to the left pane")
+	frame := render.frame_time_at(time.tick_add(start, 60 * time.Millisecond))
+	app.window_motion_update(s, w, frame)
+	w.frame = frame
+	if !testing.expect(t, app.window_build_frame(s, w)) {return}
+	centre := [2]f32{via.x + via.width / 2, via.y + via.height / 2}
+	through := false
+	for r in w.list.rects {
+		if r.fill != render.RECT_FILL_RIBBON_POINT {continue}
+		through ||= abs(r.rect.x - centre.x) < 0.5 && abs(r.rect.y - centre.y) < 0.5
+	}
+	testing.expect(t, through, "the trail must turn at the pane the caret was heading for")
+}
+
 @(test)
 markdown_float_masks_terminal_text_replayed_by_a_crossing_cursor :: proc(t: ^testing.T) {
 	f: Palette_Fixture
