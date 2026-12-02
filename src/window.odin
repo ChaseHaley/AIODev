@@ -60,8 +60,10 @@ Window :: struct {
 	ui_text: ui.Text,
 	// Every text field caret this window draws; ui_text points here.
 	carets: ui.Carets,
-	// The code text of Agent changes diffs: the terminal's family at turns.diff_font_size.
+	// The code text of Agent changes diffs: the terminal's family at turns.diff_font_size. Focus mode's
+	// Neovim draws its cells at the same size.
 	diff_text: ui.Text,
+	diff_metrics: term_view.Metrics,
 	using markdown_pointer: Markdown_Pointer,
 	neovim_md_hover: Neovim_Markdown_Hover,
 	neovim_md_clicks: ui.Click_Run,
@@ -449,6 +451,9 @@ window_apply_settings :: proc(app: ^App, w: ^Window) {
 	}
 	fields := window_settings_fields(app, w.scale, window_linked(w))
 	w.metrics = fields.metrics
+	w.diff_metrics = term_view.compute_metrics(
+		app.fonts, app.family, w.diff_text.size_px, f32(app.settings.font.line_height),
+	)
 	w.rail_default_width = fields.rail_default_width
 	colors := app.settings.active_theme.colors
 	if platform.window_set_frame_color(&app.platform, w.id, colors[.Tab_Bar].rgb, colors[.Text].rgb) !=

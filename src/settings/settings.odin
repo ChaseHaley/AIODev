@@ -1854,8 +1854,9 @@ SCHEMA :: [?]Schema_Entry {
 		slider = {0, 24},
 		// 0.75 pt is one pixel at 96 DPI, so each step lands on a whole pixel size.
 		step = 0.75,
-		description = "Code text size in Agent changes diffs, in points; independent of the terminal font. " +
-			"Zero sizes it from the interface text, a little smaller. Open panes follow at once.",
+		description = "Code text size in Agent changes diffs and in Focus mode's Neovim, in points; independent " +
+			"of the terminal font. Zero sizes it from the interface text, a little smaller. Open panes follow at " +
+			"once.",
 	},
 	{
 		key = "turns.diff_minimum_contrast",

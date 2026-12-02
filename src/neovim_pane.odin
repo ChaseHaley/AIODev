@@ -551,7 +551,7 @@ neovim_screen_draw :: proc(
 	// The bars take presses where the layout puts a pane's windows; a Focus mode's Neovim takes its own.
 	if pane.host == 0 {hook.window_drawn = neovim_scrollbar_hook_draw}
 	frame, result = term_view.neovim_build(&pane.view, &pane.client, app.fonts, &app.cache, &w.list,
-		origin, w.metrics, style, w.frame, hook)
+		origin, neovim_metrics(w, pane), style, w.frame, hook)
 	moving := term_view.neovim_cursor_animating(&pane.view) || neovim_pane_scrolling(pane) ||
 		term_view.neovim_moves_animating(&pane.view)
 	if moving && !w.frame.resuming {w.frame_moved = true}
@@ -845,10 +845,17 @@ neovim_cell_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (pane: ^Neovim_Pane,
 @(private)
 neovim_cell :: proc(app: ^App, w: ^Window, pane: ^Neovim_Pane, origin: [2]f32, x, y: f32) -> [2]int {
 	s := &pane.client.screen
+	m := neovim_metrics(w, pane)
 	px, py := neovim_md_unmap_float_point(app, w, pane, origin, x, y)
-	column := int(math.floor((px - origin.x) / w.metrics.cell_width))
-	row := int(math.floor((py - origin.y) / w.metrics.cell_height))
+	column := int(math.floor((px - origin.x) / m.cell_width))
+	row := int(math.floor((py - origin.y) / m.cell_height))
 	return {clamp(column, 0, max(s.columns - 1, 0)), clamp(row, 0, max(s.rows - 1, 0))}
+}
+
+// The cells a Neovim draws: a pane's at the terminal font size, Focus mode's at the diff's text size.
+@(private, require_results)
+neovim_metrics :: proc(w: ^Window, pane: ^Neovim_Pane) -> term_view.Metrics {
+	return pane.host != 0 ? w.diff_metrics : w.metrics
 }
 
 @(private = "file")

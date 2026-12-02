@@ -136,6 +136,9 @@ screen or a restored session:
 if vim.env.AIODEV_ROLE ~= "diff" then require("persistence").setup() end
 ```
 
+Its text is the diff's size, not the terminal font's: Diff text size (`turns.diff_font_size`) sets both
+the multi-file diff's code and this Neovim, and zero sizes them a little smaller than the interface text.
+
 ## Build from source
 
 Requirements:

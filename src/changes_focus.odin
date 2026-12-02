@@ -509,11 +509,12 @@ changes_focus_view :: proc(pane: ^Changes_Pane) {
 	}
 }
 
-// The box Neovim's grid fits in the viewport, inside the padding a Neovim pane gives it.
+// The box Neovim's grid fits in the viewport, inside the padding a Neovim pane gives it, in cells of the
+// diff's text size.
 @(private = "file")
 changes_focus_box :: proc(app: ^App, w: ^Window, viewport: render.Rect) -> Pane_Box {
 	rect := layout.Rect{viewport.x, viewport.y, viewport.width, viewport.height}
-	return pane_box(w.metrics, rect, {padding = neovim_insets(app, w).padding})
+	return pane_box(w.diff_metrics, rect, {padding = neovim_insets(app, w).padding})
 }
 
 // The pane's Neovim under (x, y) and where its grid is drawn, while Focus mode shows it there and no

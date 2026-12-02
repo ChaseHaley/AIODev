@@ -4,13 +4,15 @@ param([string] $Name = 'changes-neovim')
 # the overview, a file header's Diff in Neovim button opens that file side by side in the pane's own Neovim,
 # an edit there is written to the work tree's file, the file list switches to a CRLF file in the same
 # Neovim, an older turn shows read-only until Edit current file opens the work tree's file, and the toggle
-# returns to the overview. In Uncommitted changes a change on disk reloads the file while it has no unsaved
-# edit and leaves an unsaved one alone, and closing the pane lets Neovim ask about it before both end. Needs
-# nvim and git on PATH. Neovim runs with XDG folders inside this journey's work folder, so the owner's Neovim
-# config, plugins and state are neither read nor written.
+# returns to the overview. Diff text size resizes that Neovim's cells, apart from the terminal font. In
+# Uncommitted changes a change on disk reloads the file while it has no unsaved edit and leaves an unsaved
+# one alone, and closing the pane lets Neovim ask about it before both end. Needs nvim and git on PATH.
+# Neovim runs with XDG folders inside this journey's work folder, so the owner's Neovim config, plugins and
+# state are neither read nor written.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ctl = Join-Path $repo 'build/aioctl.exe'
+$aio = Join-Path $repo 'build/aio.exe'
 $data = [IO.Path]::GetFullPath((Join-Path $repo "build/verify/$Name"))
 $work = [IO.Path]::GetFullPath((Join-Path $repo "build/verify/$Name-files"))
 $repository = Join-Path $work 'repository'
@@ -34,6 +36,25 @@ function Read-State {
         if ($at -gt 0) { $state[$line.Substring(0, $at)] = $line.Substring($at + 1).Trim('"') }
     }
     return $state
+}
+function Set-Setting([string] $Key, [string] $Value) {
+    $out = & $aio --instance $Name settings.set --name $Key $Value 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "settings.set ${Key}: $out" }
+}
+# Polls until `Test` holds for the Neovim's grid size in cells; returns the state that held.
+function Await-Cells([scriptblock] $Test, [string] $Label) {
+    $deadline = (Get-Date).AddSeconds(20)
+    while ($true) {
+        $state = Read-State
+        if (& $Test ([int]$state['changes.neovim.columns']) ([int]$state['changes.neovim.rows'])) {
+            Write-Host "PASS $Label"
+            return $state
+        }
+        if ((Get-Date) -ge $deadline) {
+            throw "$Label timed out: $($state['changes.neovim.columns'])x$($state['changes.neovim.rows'])"
+        }
+        Start-Sleep -Milliseconds 100
+    }
 }
 function Check([bool] $Condition, [string] $Message) { if (-not $Condition) { throw $Message } }
 # Polls until every key of `Want` reads its value; returns the state that did.
@@ -210,6 +231,29 @@ try {
     Invoke-Ctl mouse click "$x,$($top + [int]($height / 2))" --px | Out-Null
     Await-State @{ 'changes.neovim.cursor_row' = '0'; 'changes.focus_typing' = 'true' } 'a click in the viewport moves Neovim''s cursor' | Out-Null
     Check ((Read-State)['changes.neovim.row.0'] -like '*alpha*alpha*') 'the first row is not both windows'' first line'
+
+    # The click finds the cell under the pointer at the diff's text size, which this Neovim draws at: two and
+    # a half cells right of the line's first character is its third.
+    Send-Command 'normal! 0'
+    Start-Sleep -Milliseconds 500
+    $state = Read-State
+    $caret = @($state['caret.rect'] -split ',' | ForEach-Object { [double]$_ })
+    $column = [int]$state['changes.neovim.cursor_column']
+    Invoke-Ctl mouse click "$([int]($caret[0] + 2.5 * $caret[2])),$([int]($caret[1] + $caret[3] / 2))" --px | Out-Null
+    Await-State @{ 'changes.neovim.cursor_column' = "$($column + 2)" } 'a click lands on the cell under the pointer' | Out-Null
+
+    # Diff text size sizes this Neovim apart from the terminal font, in the same Neovim: smaller text fits more
+    # cells in the viewport, larger fewer, and zero gives the first size back.
+    $state = Read-State
+    $columns, $rows = [int]$state['changes.neovim.columns'], [int]$state['changes.neovim.rows']
+    Set-Setting 'turns.diff_font_size' '7.5'
+    $state = Await-Cells { param($c, $r) $c -gt $columns -and $r -gt $rows } 'a smaller diff text size gives Neovim more cells'
+    Check ($state['changes.neovim.id'] -eq $neovim) 'the size started another Neovim'
+    Invoke-Ctl capture --out (Join-Path $work 'focus-small-text.png') | Out-Null
+    Set-Setting 'turns.diff_font_size' '15'
+    Await-Cells { param($c, $r) $c -lt $columns -and $r -lt $rows } 'a larger one gives it fewer' | Out-Null
+    Set-Setting 'turns.diff_font_size' '0'
+    Await-Cells { param($c, $r) $c -eq $columns -and $r -eq $rows } 'zero gives the first size back' | Out-Null
 
     # Typing reaches Neovim; the line is written to the work tree's file, and the diff marks it.
     Send-Command 'normal! Goedited in neovim'

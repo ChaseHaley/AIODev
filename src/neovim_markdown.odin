@@ -499,7 +499,8 @@ neovim_md_unmap_float_point :: proc(
 ) -> (
 	px, py: f32,
 ) {
-	if !neovim_pane_rich(app, pane) {return x, y}
+	// A Focus mode's Neovim has no rich Markdown.
+	if pane.host != 0 || !neovim_pane_rich(app, pane) {return x, y}
 	s := &pane.client.screen
 	cw, ch := w.metrics.cell_width, w.metrics.cell_height
 	#reverse for &grid in s.grids {
