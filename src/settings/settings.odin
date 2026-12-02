@@ -666,12 +666,13 @@ LONG_LINES_LABEL :: [Long_Lines]string {
 LONG_LINES_NAMES :: []string{LONG_LINES_NAME[Long_Lines(0)], LONG_LINES_NAME[Long_Lines(1)]}
 LONG_LINES_LABELS :: []string{LONG_LINES_LABEL[Long_Lines(0)], LONG_LINES_LABEL[Long_Lines(1)]}
 // Agent changes: whether to keep a private copy of the files agents change in each turn, for how many
-// days, and how new panes show diffs, which files they show and how legible their code text stays.
+// days, and how new panes show diffs, which files they show and how large and legible their code text is.
 Turns_Settings :: struct {
 	record:                bool,
 	retention_days:        int,
 	diff_view:             Diff_View,
 	diff_long_lines:       Long_Lines,
+	diff_font_size:        f64,
 	diff_minimum_contrast: f64,
 	quick_labels:          string,
 	saved_filters:         string,
@@ -1739,6 +1740,19 @@ SCHEMA :: [?]Schema_Entry {
 		labels = LONG_LINES_LABELS,
 		description = "What Agent changes does with a code line wider than its pane: scroll scrolls the code " +
 			"sideways, wrap breaks the line onto more rows. Open panes follow at once.",
+	},
+	{
+		key = "turns.diff_font_size",
+		title = "Diff text size",
+		kind = .Float,
+		offset = offset_of(Settings, turns) + offset_of(Turns_Settings, diff_font_size),
+		default_value = "0",
+		valid = {0, 72},
+		slider = {0, 24},
+		// 0.75 pt is one pixel at 96 DPI, so each step lands on a whole pixel size.
+		step = 0.75,
+		description = "Code text size in Agent changes diffs, in points; independent of the terminal font. " +
+			"Zero sizes it from the interface text, a little smaller. Open panes follow at once.",
 	},
 	{
 		key = "turns.diff_minimum_contrast",

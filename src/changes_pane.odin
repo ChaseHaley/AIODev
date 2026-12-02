@@ -423,10 +423,10 @@ changes_geometry_of :: proc(
 	pane.model.view.wrap = app.settings.turns.diff_long_lines == .Wrap
 	pane.model.view.neovim = neovim_installed(app)
 	changes_filter_view(pane)
-	mono := ui.text_mono(&w.ui_text, app.family)
+	mono := &w.diff_text
 	g := views.changes_geometry(pane_body_rect(w, shown), w.scale, &pane.model.view, &w.ui_text, &pane.state)
-	views.changes_layout(&pane.state, &pane.model.view, &w.ui_text, &mono, g.diff.width, w.scale)
-	g.selection_bar = views.changes_selection_place(g, &pane.model.view, &pane.state, &w.ui_text, &mono)
+	views.changes_layout(&pane.state, &pane.model.view, &w.ui_text, mono, g.diff.width, w.scale)
+	g.selection_bar = views.changes_selection_place(g, &pane.model.view, &pane.state, &w.ui_text, mono)
 	return g
 }
 
@@ -1091,8 +1091,8 @@ changes_edge_scroll :: proc(
 	if !c.dragging || !c.by_text || c.drag_cell.width <= 0 {return false}
 	g := changes_geometry_of(app, w, pane, shown)
 	view := &pane.model.view
-	mono := ui.text_mono(&w.ui_text, app.family)
-	_, column, found := views.changes_line_code(g, view, &pane.state, &mono, c.drag_file, c.anchor,
+	mono := &w.diff_text
+	_, column, found := views.changes_line_code(g, view, &pane.state, mono, c.drag_file, c.anchor,
 		c.drag_cell.x)
 	if !found {return false}
 	right := c.drag_cell.x + c.drag_cell.width
@@ -1104,7 +1104,7 @@ changes_edge_scroll :: proc(
 	}
 	if pane.edge_tick != {} && time.tick_diff(pane.edge_tick, frame.display) < CHANGES_EDGE_STEP {return true}
 	pane.edge_tick = frame.display
-	columns := 1 + min(7, int(abs(over) / (2 * ui.text_width(&mono, "0"))))
+	columns := 1 + min(7, int(abs(over) / (2 * ui.text_width(mono, "0"))))
 	if over < 0 {columns = -columns}
 	if !views.changes_scroll_columns(&pane.state, g, view, columns) {return false}
 	reach := clamp(x, c.drag_cell.x, right - 1)
@@ -1143,13 +1143,13 @@ changes_pane_draw :: proc(
 	pane := changes_find(app, shown.content.id)
 	if pane == nil {return false, .Ok}
 	g := changes_geometry_of(app, w, pane, shown)
-	mono := ui.text_mono(&w.ui_text, app.family)
+	mono := &w.diff_text
 	view := &pane.model.view
 	// status_phase keeps the window repainting while a spinner shows, so the draw's own flag is not needed.
 	phase: f32
 	if changes_has_live(view) {phase = status_phase(app, w, {glyph = .Working, progress = -1})}
 	result, _ = views.changes_draw(
-		&w.list, &w.ui_text, &mono, &app.theme, g, view, &pane.state, w.scale, w.pointer, phase,
+		&w.list, &w.ui_text, mono, &app.theme, g, view, &pane.state, w.scale, w.pointer, phase,
 	)
 	if result != .Ok {return false, result}
 	if changes_list_open(pane) {
@@ -1265,7 +1265,7 @@ changes_wheel :: proc(
 	if pane == nil {return true}
 	g := changes_geometry_of(app, w, pane, shown)
 	view := &pane.model.view
-	mono := ui.text_mono(&w.ui_text, app.family)
+	mono := &w.diff_text
 	delta := -rows * int(mono.line_height)
 	switch {
 	case pane.state.panel_open && render.rect_contains(g.panel, x, y):
@@ -1379,8 +1379,8 @@ changes_text_at :: proc(
 	app: ^App, w: ^Window, pane: ^Changes_Pane, g: views.Changes_Geometry, hit: views.Changes_Hit, x, y: f32,
 ) -> Changes_Text_Point {
 	if hit.part != .Line && hit.part != .Gutter {return {}}
-	mono := ui.text_mono(&w.ui_text, app.family)
-	offset, cell, _ := views.changes_text_point(g, &pane.model.view, &pane.state, &mono, hit.index,
+	mono := &w.diff_text
+	offset, cell, _ := views.changes_text_point(g, &pane.model.view, &pane.state, mono, hit.index,
 		hit.line, x, y)
 	return {offset, cell, views.changes_cell_half(g, &pane.state, cell)}
 }

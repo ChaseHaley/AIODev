@@ -1578,8 +1578,8 @@ when AIO_CONTROL {
 			}
 			if shown, found := changes_pane_rect(w, pane.id); found {
 				g := changes_geometry_of(app, w, pane, shown)
-				mono := ui.text_mono(&w.ui_text, app.family)
-				advance = ui.text_width(&mono, "0")
+				mono := &w.diff_text
+				advance = ui.text_width(mono, "0")
 				send_rect, copy_rect, discard_rect = views.changes_send_rects(g, view)
 				editor, _ = views.changes_editor_of(g, view, &pane.state)
 				for i in 0 ..< len(c.items) {
@@ -1613,10 +1613,10 @@ when AIO_CONTROL {
 						rect := views.changes_line_rect(g, view, &pane.state, n, m)
 						if rect.width <= 0 || rect.height <= 0 {continue}
 						state_rect(r, fmt.tprintf("changes.line.%d.%d.rect", n, m), rect)
-						_, column, _ := views.changes_line_code(g, view, &pane.state, &mono, n, m)
+						_, column, _ := views.changes_line_code(g, view, &pane.state, mono, n, m)
 						state_value(r, fmt.tprintf("changes.line.%d.%d.text_x", n, m), column.text_x)
 						state_value(r, fmt.tprintf("changes.line.%d.%d.scroll", n, m), column.scroll)
-						from, to, _ := views.changes_line_visible(g, view, &pane.state, &mono, n, m)
+						from, to, _ := views.changes_line_visible(g, view, &pane.state, mono, n, m)
 						state_value(r, fmt.tprintf("changes.line.%d.%d.visible_from", n, m), from)
 						state_value(r, fmt.tprintf("changes.line.%d.%d.visible_to", n, m), to)
 					}

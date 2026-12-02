@@ -781,6 +781,35 @@ the_long_lines_setting_picks_wrap_or_scroll_and_open_panes_follow_it :: proc(t: 
 	testing.expect_value(t, pane.state.rows.wrapped, true)
 }
 
+@(test)
+the_diff_text_size_setting_sizes_the_code_rows_of_open_panes :: proc(t: ^testing.T) {
+	f: Fixture
+	defer {
+		app.app_destroy(&f.state)
+		testing.expect_value(t, os.remove_all(f.directory), nil)
+		delete(f.directory)
+	}
+	if !fixture_start(t, &f, "DiffTextSize") {return}
+	w := f.state.windows[0]
+	app.run_action(&f.state, w, .Agent_Changes)
+	if !testing.expect_value(t, len(f.state.changes_panes), 1) {return}
+	pane := f.state.changes_panes[0]
+	shown, found := changes_pane_of(&f.state, w)
+	if !testing.expect(t, found) {return}
+	_ = app.changes_geometry_of(&f.state, w, pane, shown)
+	line, digit := pane.state.rows.line, pane.state.rows.digit
+	// A size of its own makes the open pane's code rows taller and its digits wider at once.
+	testing.expect(t, app.settings_save_value(&f.state, "turns.diff_font_size", "24", "Could not save."))
+	_ = app.changes_geometry_of(&f.state, w, pane, shown)
+	testing.expect(t, pane.state.rows.line > line)
+	testing.expect(t, pane.state.rows.digit > digit)
+	// Zero takes the size from the interface text again.
+	testing.expect(t, app.settings_save_value(&f.state, "turns.diff_font_size", "0", "Could not save."))
+	_ = app.changes_geometry_of(&f.state, w, pane, shown)
+	testing.expect_value(t, pane.state.rows.line, line)
+	testing.expect_value(t, pane.state.rows.digit, digit)
+}
+
 @(private = "file")
 tooltip_at :: proc(f: ^Fixture, w: ^app.Window, rect: render.Rect) -> string {
 	return app.changes_tooltip(&f.state, w, rect.x + rect.width / 2, rect.y + rect.height / 2)
