@@ -337,6 +337,11 @@ on_palette_outcome :: proc(app: ^App, w: ^Window, outcome: views.Outcome, id: co
 		if tab, ok := chosen.(views.Chosen_Tab); ok {
 			palette_activate_tab(app, pane_link_acting_window(app, w), tab.id)
 		}
+	case .Open_Pane:
+		w.dirty = true
+		if pane, ok := chosen.(views.Chosen_Pane); ok {
+			palette_activate_pane(app, pane_link_acting_window(app, w), pane.id)
+		}
 	case .Open_Workspace:
 		w.dirty = true
 		if workspace, ok := chosen.(views.Chosen_Workspace); ok {

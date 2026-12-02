@@ -8,15 +8,15 @@ import "core:strings"
 import "cosmos:ui"
 
 // What the palette has run, keyed by stable identity rather than display text. Command names and setting
-// keys hold across restarts, so the app saves those tables; tab and workspace ids hold only while the app
-// runs, so their tables last one session.
+// keys hold across restarts, so the app saves those tables; tab, pane and workspace ids hold only while
+// the app runs, so their tables last one session.
 Palette_Usage :: struct {
-	commands, settings: frecency.Table(string),
-	tabs, workspaces:   frecency.Table(u64),
+	commands, settings:      frecency.Table(string),
+	tabs, panes, workspaces: frecency.Table(u64),
 }
 
 // One item a palette opening has counted: a command name or setting key, which the registry and schema
-// own for longer than any opening, or a tab or workspace id.
+// own for longer than any opening, or a tab, pane or workspace id.
 Palette_Use :: struct {
 	kind: Palette_Kind,
 	name: string,
@@ -32,13 +32,14 @@ palette_usage_destroy :: proc(u: ^Palette_Usage) {
 	frecency.destroy(&u.commands)
 	frecency.destroy(&u.settings)
 	frecency.destroy(&u.tabs)
+	frecency.destroy(&u.panes)
 	frecency.destroy(&u.workspaces)
 }
 
 @(private)
 palette_usage_empty :: proc(u: ^Palette_Usage) -> bool {
 	tables := len(u.commands.entries) + len(u.settings.entries)
-	return tables + len(u.tabs.entries) + len(u.workspaces.entries) == 0
+	return tables + len(u.tabs.entries) + len(u.panes.entries) + len(u.workspaces.entries) == 0
 }
 
 // The result's frecency when the palette opened; 0 for one never used. A use this opening counted was
@@ -56,6 +57,8 @@ palette_frecency :: proc(p: ^Palette, r: Palette_Result) -> f64 {
 		score = frecency.lookup(&p.usage.settings, use.name, now)
 	case .Tab:
 		score = frecency.lookup(&p.usage.tabs, use.id, now)
+	case .Pane:
+		score = frecency.lookup(&p.usage.panes, use.id, now)
 	case .Workspace:
 		score = frecency.lookup(&p.usage.workspaces, use.id, now)
 	case .Unassigned, .Item:
@@ -76,7 +79,7 @@ palette_result_use :: proc(p: ^Palette, r: Palette_Result) -> (Palette_Use, bool
 		if r.setting >= 0 && r.setting < len(p.settings) {
 			return {kind = .Setting, name = p.settings[r.setting].key}, true
 		}
-	case .Tab, .Workspace:
+	case .Tab, .Pane, .Workspace:
 		return {kind = r.kind, id = r.id}, true
 	case .Unassigned, .Item:
 	}
@@ -105,6 +108,8 @@ palette_use :: proc(p: ^Palette, use: Palette_Use) {
 		recorded = frecency.record(&p.usage.settings, use.name, now)
 	case .Tab:
 		recorded = frecency.record(&p.usage.tabs, use.id, now)
+	case .Pane:
+		recorded = frecency.record(&p.usage.panes, use.id, now)
 	case .Workspace:
 		recorded = frecency.record(&p.usage.workspaces, use.id, now)
 	case .Unassigned, .Item:

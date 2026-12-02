@@ -135,6 +135,7 @@ Action :: enum u32 {
 	Profile_8,
 	Profile_9,
 	Palette_Tabs,
+	Palette_Panes,
 	Palette_Workspaces,
 	Palette_Settings,
 	Palette_Commands,
@@ -627,6 +628,9 @@ ACTIONS :: [Action]Command_Descriptor {
 	},
 	.Palette_Tabs = {
 		"app.palette_tabs", "Show palette: tabs", nil, .Local, {param = {family = .Palette, mode = .Tabs}},
+	},
+	.Palette_Panes = {
+		"app.palette_panes", "Show palette: panes", nil, .Local, {param = {family = .Palette, mode = .Panes}},
 	},
 	.Palette_Workspaces = {
 		"app.palette_workspaces", "Show palette: workspaces", nil, .Local,
@@ -1695,7 +1699,7 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 			return {}
 		}
 		palette_open(app, w)
-	case .Palette_Tabs, .Palette_Workspaces, .Palette_Settings, .Palette_Commands:
+	case .Palette_Tabs, .Palette_Panes, .Palette_Workspaces, .Palette_Settings, .Palette_Commands:
 		if palette_active(app, w) {
 			views.palette_set_mode(&app.palette, &app.registry, param.mode)
 			return {}

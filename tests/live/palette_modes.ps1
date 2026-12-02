@@ -49,7 +49,7 @@ function Assert-Layout {
     $input = @($state['palette.input'] -split ',' | ForEach-Object { [double]$_ })
     if ($panel[0] -lt 0 -or $panel[1] -lt 0 -or $panel[0]+$panel[2] -gt $size[0]+0.01 -or
         $panel[1]+$panel[3] -gt $size[1]+0.01) { throw 'Palette extends outside the client.' }
-    foreach ($mode in @('all', 'tabs', 'workspaces', 'settings', 'commands')) {
+    foreach ($mode in @('all', 'tabs', 'panes', 'workspaces', 'settings', 'commands')) {
         $rect = @($state["palette.mode.$mode"] -split ',' | ForEach-Object { [double]$_ })
         if ($rect[2] -le 0 -or $rect[3] -le 0 -or $rect[0] -lt $panel[0] -or
             $rect[0]+$rect[2] -gt $panel[0]+$panel[2]+0.01 -or
@@ -90,6 +90,9 @@ try {
     Shot 'tabs-scope'
 
     Invoke-Aio key Tab
+    Invoke-Aio expect state 'palette.mode=panes'
+    Invoke-Aio expect state 'palette.prefix=p:'
+    Invoke-Aio key Tab
     Invoke-Aio expect state 'palette.mode=workspaces'
     Invoke-Aio expect state 'palette.prefix=w:'
     Invoke-Aio key Tab
@@ -101,7 +104,7 @@ try {
     Invoke-Aio expect state 'palette.prefix='
     Write-Output 'PASS Tab cycles scopes and returns to all'
 
-    foreach ($mode in @('commands', 'settings', 'workspaces', 'tabs', 'all')) {
+    foreach ($mode in @('commands', 'settings', 'workspaces', 'panes', 'tabs', 'all')) {
         Invoke-Aio key Shift+Tab
         Invoke-Aio expect state "palette.mode=$mode"
         Invoke-Aio expect state 'palette.query=aio'
@@ -111,7 +114,7 @@ try {
     Invoke-Aio key Tab
     Invoke-Aio expect state 'palette.mode=tabs'
     $state = Read-State
-    foreach ($mode in @('commands', 'settings', 'all', 'tabs', 'workspaces')) {
+    foreach ($mode in @('commands', 'settings', 'all', 'panes', 'tabs', 'workspaces')) {
         $state = Read-State
         $rect = @($state["palette.mode.$mode"] -split ',' | ForEach-Object { [double]$_ })
         $x = [int]($rect[0] + $rect[2]/2)
@@ -128,6 +131,25 @@ try {
     Invoke-Aio expect state 'palette.mode=all'
     Invoke-Aio expect state 'palette.query=aio'
     Write-Output 'PASS Backspace at query start returns to All without changing the query'
+
+    # p: lists every pane; Enter on the first, the one the split left, focuses it again.
+    Invoke-Aio key Esc
+    Invoke-Aio command pane.split_right
+    $splitPane = (Read-State)['panes.focused']
+    Invoke-Aio command app.command_palette
+    Invoke-Aio type 'p:'
+    Invoke-Aio expect state 'palette.mode=panes'
+    Invoke-Aio expect state 'palette.prefix=p:'
+    Invoke-Aio expect state 'palette.items=2'
+    Shot 'panes-scope'
+    Invoke-Aio key Enter
+    Invoke-Aio expect state 'palette.open=false'
+    $state = Read-State
+    if ($state['panes.focused'] -eq $splitPane) { throw 'p: Enter left focus on the split pane.' }
+    Write-Output "PASS p: lists both panes and Enter focuses the first ($($state['panes.focused']))"
+    # The narrow layout checks below size the window by a lone pane's grid.
+    Invoke-Aio command pane.close
+    Invoke-Aio expect state 'panes.count=1'
 
     Invoke-Aio command app.palette_settings
     Invoke-Aio expect state 'palette.mode=settings'

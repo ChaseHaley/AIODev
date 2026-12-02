@@ -6,6 +6,7 @@ import "core:strings"
 import "core:testing"
 import app "../../src"
 import "aio:commands"
+import "aio:layout"
 import "aio:views"
 import "cosmos:ui"
 
@@ -16,6 +17,7 @@ palette_mode_commands := [?]struct {
 	mode:   views.Palette_Mode,
 }{
 	{app.Action.Palette_Tabs, "app.palette_tabs", .Tabs},
+	{app.Action.Palette_Panes, "app.palette_panes", .Panes},
 	{app.Action.Palette_Workspaces, "app.palette_workspaces", .Workspaces},
 	{app.Action.Palette_Settings, "app.palette_settings", .Settings},
 	{app.Action.Palette_Commands, "app.palette_commands", .Commands},
@@ -40,6 +42,8 @@ expected_title :: proc(action: app.Action) -> string {
 	#partial switch action {
 	case .Palette_Tabs:
 		return "Show palette: tabs"
+	case .Palette_Panes:
+		return "Show palette: panes"
 	case .Palette_Workspaces:
 		return "Show palette: workspaces"
 	case .Palette_Settings:
@@ -136,6 +140,43 @@ palette_tab_activation_selects_the_tab_and_its_window :: proc(t: ^testing.T) {
 	)
 	testing.expect(t, !app.palette_active(s, first))
 	testing.expect_value(t, second_workspace.selected, 0)
+	testing.expect_value(t, first.workspace, first_workspace)
+}
+
+@(test)
+palette_pane_activation_shows_the_pane_in_its_tab_and_window :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	if !palette_fixture_create(t, &f, "mode-panes") {return}
+	s := &f.state
+	first, second := s.windows[0], s.windows[1]
+	first_workspace, second_workspace := first.workspace, second.workspace
+	first_tree := &first_workspace.tabs[0].tree
+	second_tree := &second_workspace.tabs[0].tree
+	unfocused, _ := layout.focused_content(first_tree)
+	app.pane_split(s, first, .Right)
+	if focused, _ := layout.focused_content(first_tree); !testing.expect(t, focused != unfocused) {return}
+	other, _ := layout.focused_content(second_tree)
+	app.tab_new(s, first)
+	app.tab_new(s, second)
+	pane_key :: proc(content: layout.Content) -> u64 {return u64(content.kind) << 32 | u64(content.id)}
+
+	// A pane behind another tab, and not the one its tab focuses, is shown and focused.
+	app.palette_open_mode(s, first, .Panes)
+	if !testing.expect(t, palette_select_id(t, s, pane_key(unfocused))) {return}
+	app.handle_event(s, input.Key_Event{window = first.id, key = .Enter, pressed = true})
+	testing.expect(t, !app.palette_active(s, first))
+	testing.expect_value(t, first_workspace.selected, 0)
+	focused, _ := layout.focused_content(first_tree)
+	testing.expect_value(t, focused, unfocused)
+
+	// A pane in another window is shown there; the requesting window keeps its workspace.
+	app.palette_open_mode(s, first, .Panes)
+	if !testing.expect(t, palette_select_id(t, s, pane_key(other))) {return}
+	app.handle_event(s, input.Key_Event{window = first.id, key = .Enter, pressed = true})
+	testing.expect_value(t, second_workspace.selected, 0)
+	focused, _ = layout.focused_content(second_tree)
+	testing.expect_value(t, focused, other)
 	testing.expect_value(t, first.workspace, first_workspace)
 }
 

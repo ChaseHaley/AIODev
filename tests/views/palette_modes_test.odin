@@ -27,31 +27,25 @@ mode_source_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
 }
 
 @(private)
+mode_source :: proc(source: ^Mode_Source) -> views.Palette_Source {
+	if source == nil {return {}}
+	return {user = source, count = mode_source_count, item = mode_source_at}
+}
+
+@(private)
 mode_palette :: proc(
 	t: ^testing.T,
 	p: ^views.Palette,
 	rows: []views.Palette_Setting,
 	tabs, workspaces: ^Mode_Source,
+	panes: ^Mode_Source = nil,
 ) -> commands.Registry {
 	registry := commands.create()
 	if !testing.expect_value(t, views.palette_init(p, rows), nil) {
 		commands.destroy(&registry)
 		return registry
 	}
-	if tabs != nil {
-		views.palette_set_sources(
-			p,
-			{user = tabs, count = mode_source_count, item = mode_source_at},
-			{},
-		)
-	}
-	if workspaces != nil {
-		views.palette_set_sources(
-			p,
-			{user = tabs, count = mode_source_count, item = mode_source_at},
-			{user = workspaces, count = mode_source_count, item = mode_source_at},
-		)
-	}
+	views.palette_set_sources(p, mode_source(tabs), mode_source(panes), mode_source(workspaces))
 	return registry
 }
 
@@ -70,13 +64,15 @@ mode_kinds :: proc(p: ^views.Palette) -> []views.Palette_Kind {
 }
 
 @(test)
-palette_prefix_parses_only_the_four_leading_tokens :: proc(t: ^testing.T) {
+palette_prefix_parses_only_the_leading_tokens :: proc(t: ^testing.T) {
 	cases := [?]struct {
 		text:   string,
 		mode:   views.Palette_Mode,
 		length: int,
 	}{
 		{"t:aio", .Tabs, 2},
+		{"p:omp", .Panes, 2},
+		{"P:omp", .All, 0},
 		{"w:build", .Workspaces, 2},
 		{"s:font", .Settings, 2},
 		{"c:split", .Commands, 2},
@@ -129,7 +125,7 @@ palette_typing_a_prefix_converts_to_a_mode_and_back :: proc(t: ^testing.T) {
 }
 
 @(test)
-palette_tab_cycles_all_five_modes :: proc(t: ^testing.T) {
+palette_tab_cycles_every_mode :: proc(t: ^testing.T) {
 	registry := registry_create(t)
 	defer commands.destroy(&registry)
 	p: views.Palette
@@ -138,6 +134,7 @@ palette_tab_cycles_all_five_modes :: proc(t: ^testing.T) {
 	views.palette_open(&p, &registry)
 	order := [?]views.Palette_Mode {
 		.Tabs,
+		.Panes,
 		.Workspaces,
 		.Settings,
 		.Commands,
@@ -150,7 +147,7 @@ palette_tab_cycles_all_five_modes :: proc(t: ^testing.T) {
 		testing.expect_value(t, views.palette_mode_prefix(p.mode) != "", expected != .All)
 	}
 	views.palette_text(&p, &registry, "pane")
-	for expected in ([?]views.Palette_Mode{.Commands, .Settings, .Workspaces, .Tabs, .All}) {
+	for expected in ([?]views.Palette_Mode{.Commands, .Settings, .Workspaces, .Panes, .Tabs, .All}) {
 		p.selected, p.scroll = 3, 2
 		outcome, _ := views.palette_key(&p, &registry, key({key = .Tab, modifiers = {.Shift}}))
 		testing.expect_value(t, outcome, views.Outcome.Changed)
@@ -175,7 +172,7 @@ palette_mode_labels_fit_at_control_size :: proc(t: ^testing.T) {
 	defer views.palette_destroy(&p)
 	for scale in ([?]f32{1, 1.5, 2}) {
 		ui.text_set_size(&text, 13 * scale)
-		for mode in ([?]views.Palette_Mode{.All, .Tabs, .Workspaces, .Settings, .Commands}) {
+		for mode in views.Palette_Mode {
 			views.palette_open_mode(&p, &registry, mode)
 			l := views.palette_layout(&p, 560 * scale, 700 * scale, scale)
 			needed := ui.text_width(&text, views.palette_mode_info(mode).word) +
@@ -188,10 +185,11 @@ palette_mode_labels_fit_at_control_size :: proc(t: ^testing.T) {
 @(test)
 palette_modes_filter_and_group_by_domain :: proc(t: ^testing.T) {
 	tabs := Mode_Source{items = []views.Palette_Item{{"aio", "pwsh", "Workspace 1", 1}, {"aio docs", "nvim", "Workspace 1", 2}}}
+	panes := Mode_Source{items = []views.Palette_Item{{"aio log", "Workspace 1", "aio docs", 20}}}
 	workspaces := Mode_Source{items = []views.Palette_Item{{"aio workspace", "pwsh", "", 10}}}
 	rows := [?]views.Palette_Setting{{key = "aio.key", title = "Use aio", group = "Panes"}}
 	p: views.Palette
-	registry := mode_palette(t, &p, rows[:], &tabs, &workspaces)
+	registry := mode_palette(t, &p, rows[:], &tabs, &workspaces, &panes)
 	defer commands.destroy(&registry)
 	defer views.palette_destroy(&p)
 	if !testing.expect_value(t, commands.register(&registry, {id = 3, name = "app.aio", title = "aio command"}),
@@ -203,6 +201,7 @@ palette_modes_filter_and_group_by_domain :: proc(t: ^testing.T) {
 		names: []string,
 	}{
 		{.Tabs, []views.Palette_Kind{.Tab, .Tab}, []string{"aio", "aio docs"}},
+		{.Panes, []views.Palette_Kind{.Pane}, []string{"aio log"}},
 		{.Workspaces, []views.Palette_Kind{.Workspace}, []string{"aio workspace"}},
 		{.Settings, []views.Palette_Kind{.Setting}, []string{"aio.key"}},
 		{.Commands, []views.Palette_Kind{.Command}, []string{"app.aio"}},
@@ -219,10 +218,10 @@ palette_modes_filter_and_group_by_domain :: proc(t: ^testing.T) {
 
 	views.palette_open_mode(&p, &registry, .All)
 	views.palette_text(&p, &registry, "aio")
-	// Tabs have the exact match; commands and workspaces share a prefix; the setting is a
-	// substring. The fixed order breaks the command/workspace tie.
-	testing.expect_value(t, len(p.results), 5)
-	want := []views.Palette_Kind{.Tab, .Tab, .Command, .Workspace, .Setting}
+	// The tab "aio" is the exact match. The pane, the other tab, the command and the workspace start
+	// with the query, shorter titles first; the setting holds it as a substring.
+	testing.expect_value(t, len(p.results), 6)
+	want := []views.Palette_Kind{.Tab, .Pane, .Tab, .Command, .Workspace, .Setting}
 	kinds := mode_kinds(&p)
 	for kind, i in want {testing.expect_value(t, kinds[i], kind)}
 }
@@ -498,6 +497,37 @@ palette_activation_targets_carry_identity_and_kind :: proc(t: ^testing.T) {
 }
 
 @(test)
+palette_pane_rows_name_their_tab_and_are_found_by_tab_or_workspace :: proc(t: ^testing.T) {
+	panes := Mode_Source{items = []views.Palette_Item{
+		{"omp", "Workspace 1", "AIODev", 31},
+		{"README.md", "Notes", "Docs", 32},
+	}}
+	p: views.Palette
+	registry := mode_palette(t, &p, nil, nil, nil, &panes)
+	defer commands.destroy(&registry)
+	defer views.palette_destroy(&p)
+
+	views.palette_open(&p, &registry)
+	views.palette_text(&p, &registry, "p:")
+	testing.expect_value(t, p.mode, views.Palette_Mode.Panes)
+	if !testing.expect_value(t, len(p.results), 2) {return}
+	testing.expect_value(t, views.palette_result_context(&p, p.results[0]), "AIODev")
+	testing.expect_value(t, views.palette_result_context(&p, p.results[1]), "Docs")
+
+	for query in ([?]string{"docs", "notes"}) {
+		views.palette_key(&p, &registry, key({key = .A, modifiers = {.Control}}))
+		views.palette_text(&p, &registry, query)
+		if !testing.expect_value(t, len(p.results), 1) {continue}
+		testing.expect_value(t, views.palette_result_name(&p, p.results[0]), "README.md")
+	}
+	outcome, _ := views.palette_key(&p, &registry, key({key = .Enter}))
+	testing.expect_value(t, outcome, views.Outcome.Open_Pane)
+	chosen, chose := views.palette_chosen_take(&p).(views.Chosen_Pane)
+	testing.expect(t, chose)
+	testing.expect_value(t, chosen.id, u64(32))
+}
+
+@(test)
 palette_scope_tabs_preserve_the_query_and_caret :: proc(t: ^testing.T) {
 	registry := registry_create(t)
 	defer commands.destroy(&registry)
@@ -508,7 +538,7 @@ palette_scope_tabs_preserve_the_query_and_caret :: proc(t: ^testing.T) {
 		views.palette_open(&p, &registry)
 		views.palette_text(&p, &registry, "pane")
 		p.query.cursor, p.query.anchor = 2, 1
-		for mode in ([?]views.Palette_Mode{.Tabs, .Workspaces, .Settings, .Commands, .All}) {
+		for mode in ([?]views.Palette_Mode{.Tabs, .Panes, .Workspaces, .Settings, .Commands, .All}) {
 			l := views.palette_layout(&p, 560 * scale, 700 * scale, scale)
 			r := l.modes[mode]
 			x, y := r.x + r.width / 2, r.y + r.height / 2
@@ -585,7 +615,7 @@ palette_scope_and_query_never_overlap :: proc(t: ^testing.T) {
 	defer views.palette_destroy(&p)
 	text: ui.Text
 	for scale in ([?]f32{1, 1.5, 2}) {
-		for mode in ([?]views.Palette_Mode{.Tabs, .Workspaces, .Settings, .Commands}) {
+		for mode in ([?]views.Palette_Mode{.Tabs, .Panes, .Workspaces, .Settings, .Commands}) {
 			views.palette_open_mode(&p, &registry, mode)
 			for width in ([?]f32{240, 560, 1200}) {
 				l := views.palette_layout(&p, width * scale, 700 * scale, scale)
