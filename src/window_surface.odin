@@ -63,8 +63,13 @@ window_surface_settle :: proc(app: ^App, w: ^Window) {
 }
 
 // Presents w's draw list.
-window_surface_present :: proc(app: ^App, w: ^Window, background: render.Color) -> render.Error {
-	err := web_window_present(app, w, background)
+window_surface_present :: proc(
+	app: ^App,
+	w: ^Window,
+	background: render.Color,
+	immediate := false,
+) -> render.Error {
+	err := web_window_present(app, w, background, immediate)
 	if err == .Device_Lost {recover_device(app)}
 	return err
 }
@@ -87,4 +92,6 @@ recover_device :: proc(app: ^App) {
 	apply_text_gamma(app)
 	glyphs.reset_device(&app.cache, device)
 	for w in app.windows {_ = window_surface_create(app, w)}
+	// The new device holds none of the old wallpaper textures; each window uploads its own again.
+	glass_invalidate_all(app)
 }

@@ -242,7 +242,11 @@ hidden_pane_preview_draw :: proc(
 	shrunk := render.Rect{at.x, at.y, size.x, size.y}
 	if render.push_layer(&w.list, card, views.hidden_panes_card_radius(card, w.scale)) != .None {return .Ok}
 	fill := len(w.list.rects)
-	_ = render.push_rect(&w.list, {rect = card, color = app.theme.pane})
+	// A preview is a card of its own, not the pane over the desktop: under glass its fill is opaque so
+	// the content stays readable over whatever shows through the map.
+	fill_color := app.theme.pane
+	if app.theme.glass.on {fill_color.a = 1}
+	_ = render.push_rect(&w.list, {rect = card, color = fill_color})
 	mark := render.draw_mark(&w.list)
 	if render.push_layer(&w.list, body) != .None {return .Ok}
 	page := pane.content.kind == .Web ? web_find(app, pane.content.id) : nil
@@ -256,7 +260,11 @@ hidden_pane_preview_draw :: proc(
 		w.hidden_panes.snapshot.size = web_page_size(app, w, page.id, pane.rect, factor)
 	}
 	if result != .Ok {return result}
-	if fill < len(w.list.rects) {w.list.rects[fill].color = background}
+	if fill < len(w.list.rects) {
+		fill_color = background
+		if app.theme.glass.on {fill_color.a = 1}
+		w.list.rects[fill].color = fill_color
+	}
 	render.draw_scale(&w.list, mark, {body.x, body.y}, factor)
 	render.draw_translate(&w.list, mark, {at.x - body.x, at.y - body.y}, shrunk)
 	if page != nil && !shown {

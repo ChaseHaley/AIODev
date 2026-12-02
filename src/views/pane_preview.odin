@@ -103,12 +103,23 @@ pane_preview_card :: proc(
 	scale: f32,
 ) -> render.Error {
 	fill, edge := theme.pane, theme.faint
+	radius := min(ui.RADIUS_CONTROL * scale, r.width / 2, r.height / 2)
 	if chosen {
+		if theme.glass.on {
+			// The chosen tint is see-through, so on glass it needs an opaque card under it or the
+			// miniature would read as the backdrop showed through.
+			under := theme.pane
+			under.a = 1
+			if err := render.push_rect(list, {rect = r, color = under, radius = radius}); err != .None {
+				return err
+			}
+		}
 		fill = theme.accent
 		fill.a *= 0.35
 		edge = theme.accent
+	} else if theme.glass.on {
+		fill.a = 1
 	}
-	radius := min(ui.RADIUS_CONTROL * scale, r.width / 2, r.height / 2)
 	if err := render.push_rect(list, {rect = r, color = fill, radius = radius}); err != .None {return err}
 	return render.push_rect(list, {rect = r, color = edge, radius = radius, stroke = scale})
 }

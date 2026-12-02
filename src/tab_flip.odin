@@ -154,7 +154,11 @@ tab_flip_rail_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	region := pane_motion_region_begin(w, PANE_MOTION_RAIL, w.flip_rail)
 	defer pane_motion_region_end(w, &region)
 	if render.push_layer(&w.list, region.shown) != .None {return .Ok}
-	ui.draw_rect(&w.list, {rect = region.shown, color = app.theme.tab_bar})
+	if app.theme.glass.on {
+		window_island_draw(app, w, region.shown, app.theme.surface, window_island_radius(app, w))
+	} else {
+		ui.draw_rect(&w.list, {rect = region.shown, color = app.theme.tab_bar})
+	}
 	pane_motion_region_content(w, &region)
 	return rail_body_draw(app, w, layout)
 }
@@ -237,7 +241,10 @@ tab_flip_piece_draw :: proc(
 ) -> render.Build_Status {
 	x := piece.left
 	if render.push_layer(&w.list, {x, 0, piece.width, bar.height}) != .None {return .Ok}
-	ui.draw_rect(&w.list, {rect = {x, 0, piece.width, bar.height}, color = app.theme.tab_bar})
+	// Glass shows the backdrop through the strip, so a piece has no band of its own to clear.
+	if !app.theme.glass.on {
+		ui.draw_rect(&w.list, {rect = {x, 0, piece.width, bar.height}, color = app.theme.tab_bar})
+	}
 	switch piece.kind {
 	case .Chip:
 		margin := views.TAB_CHIP_MARGIN * w.scale

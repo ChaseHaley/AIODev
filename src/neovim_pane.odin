@@ -487,6 +487,7 @@ neovim_pane_draw :: proc(
 		animate_moves    = app.animations && app.settings.neovim.animate_moves,
 		overlay_opacity  = f32(app.settings.neovim.overlay_opacity) / 100,
 		float_blur       = f32(app.settings.neovim.float_blur) * w.scale,
+		glass            = app.theme.glass.on,
 	}
 	if app.settings.neovim.float_shadow {
 		// The shadow AIODev's own popovers cast.

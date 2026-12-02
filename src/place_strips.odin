@@ -160,7 +160,12 @@ place_key_index :: proc(keys: []layout.Content, key: layout.Content) -> int {
 place_strip_bar :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> views.Tab_Bar {
 	tree := window_tree(w)
 	room := stack.floating ? app.theme.tab_bar : app.theme.window
-	if stack.depth > 1 {room = views.place_plate_color(app.theme, stack.depth - 1)}
+	if app.theme.glass.on {
+		// The strip's island (place_strip_draw) is the room its tabs stand on.
+		room = render.Color{0, 0, 0, 0}
+	} else if stack.depth > 1 {
+		room = views.place_plate_color(app.theme, stack.depth - 1)
+	}
 	plate := views.place_plate_color(app.theme, stack.depth)
 	incoming := place_strip_gap(app, w, stack.root) >= 0 ? 1 : 0
 	count := layout.stack_count(tree, stack.root)
@@ -457,6 +462,11 @@ place_strip_draw :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> ren
 	strip := stack.strip.height
 	plate := render.Rect{at.x, at.y + strip, at.width, max(0, at.height - strip)}
 	views.place_plate_draw(&w.list, app.theme, plate, first, w.scale, stack.depth)
+	if app.theme.glass.on {
+		window_island_draw(
+			app, w, {at.x, at.y, at.width, strip}, app.theme.surface, window_island_radius(app, w),
+		)
+	}
 	pane_motion_region_content(w, &region)
 	if render.push_layer(&w.list, window) != .None {return .Ok}
 	lifted := place_strip_lifted(w, state)

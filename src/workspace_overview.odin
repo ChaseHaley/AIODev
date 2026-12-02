@@ -283,7 +283,11 @@ workspace_overview_frame_begin :: proc(app: ^App, w: ^Window) -> render.Draw_Mar
 	if !flying {return render.draw_mark(&w.list)}
 	window := render.Rect{0, 0, f32(w.width), f32(w.height)}
 	if render.push_layer(&w.list, window) != .None {return render.draw_mark(&w.list)}
-	_ = render.push_rect(&w.list, {rect = window, color = app.theme.window})
+	// Glass shows the desktop behind the column; each card's content carries its own solid window fill,
+	// so only the desk fill goes.
+	if !app.theme.glass.on {
+		_ = render.push_rect(&w.list, {rect = window, color = app.theme.window})
+	}
 	_ = render.push_rect(&w.list, {rect = window, color = app.theme.scrim})
 	out := overview_out(camera)
 	shadow := app.theme.shadow

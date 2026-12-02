@@ -1,6 +1,7 @@
 package verify_protocol
 
 import "aio:commands"
+import "cosmos:colour"
 import "cosmos:input"
 import "aio:layout"
 import "core:strconv"
@@ -13,6 +14,8 @@ Range :: struct {
 	specified: bool,
 }
 MAX_GRID_DIMENSION :: 1000
+// A simulated wallpaper image's widest side; beyond it the gradient is slow to build for a journey.
+MAX_WALLPAPER_EDGE :: 4096
 // Request defaults, stated once for the parser and help.
 WAIT_TIMEOUT_MS :: 5000
 RUN_TIMEOUT_MS :: 10000
@@ -196,6 +199,28 @@ Perf :: struct {
 Vt :: struct {
 	recording: bool,
 }
+// A simulated desktop wallpaper: a solid colour, or an image of a diagonal hue sweep and soft colour
+// blobs that the headless platform places as Windows places a wallpaper.
+Wallpaper_Kind :: enum {
+	Solid,
+	Gradient,
+}
+// How a simulated wallpaper image sits on its monitor, in Windows' placement modes.
+Wallpaper_Position :: enum {
+	Fill,
+	Fit,
+	Center,
+	Stretch,
+	Span,
+	Tile,
+}
+Wallpaper :: struct {
+	kind:          Wallpaper_Kind,
+	width, height: int,
+	position:      Wallpaper_Position,
+	// The desktop colour behind the image, and the whole desktop for a solid one.
+	background: [3]u8,
+}
 Request :: union {
 	Ping,
 	Screen,
@@ -226,6 +251,7 @@ Request :: union {
 	Draws,
 	Perf,
 	Vt,
+	Wallpaper,
 }
 Parse_Error :: struct {
 	argument: string,
@@ -261,36 +287,38 @@ Verb :: enum {
 	Draws,
 	Perf,
 	Vt,
+	Wallpaper,
 }
 
 @(rodata)
 VERB_NAMES := [Verb]string {
-	.Ping    = "ping",
-	.Screen  = "screen",
-	.Cells   = "cells",
-	.State   = "state",
-	.Wait    = "wait",
-	.Expect  = "expect",
-	.Type    = "type",
-	.Key     = "key",
-	.Run     = "run",
-	.Mouse   = "mouse",
-	.Focus   = "focus",
-	.Resize  = "resize",
-	.Dpi     = "dpi",
-	.Tray    = "tray",
-	.Pick    = "pick",
-	.Drop    = "drop",
-	.Drag    = "drag",
-	.Command = "command",
-	.Window  = "window",
-	.Help    = "help",
-	.Capture = "capture",
-	.Pixels  = "pixels",
-	.Diff    = "diff",
-	.Draws   = "draws",
-	.Perf    = "perf",
-	.Vt      = "vt",
+	.Ping      = "ping",
+	.Screen    = "screen",
+	.Cells     = "cells",
+	.State     = "state",
+	.Wait      = "wait",
+	.Expect    = "expect",
+	.Type      = "type",
+	.Key       = "key",
+	.Run       = "run",
+	.Mouse     = "mouse",
+	.Focus     = "focus",
+	.Resize    = "resize",
+	.Dpi       = "dpi",
+	.Tray      = "tray",
+	.Pick      = "pick",
+	.Drop      = "drop",
+	.Drag      = "drag",
+	.Command   = "command",
+	.Window    = "window",
+	.Help      = "help",
+	.Capture   = "capture",
+	.Pixels    = "pixels",
+	.Diff      = "diff",
+	.Draws     = "draws",
+	.Perf      = "perf",
+	.Vt        = "vt",
+	.Wallpaper = "wallpaper",
 }
 
 @(require_results)
@@ -544,6 +572,57 @@ parse_vt :: proc(args: []string) -> (Request, Parse_Error) {
 		return Vt{false}, {}
 	}
 	return {}, {args[2], "choose on or off"}
+}
+
+@(private, require_results)
+wallpaper_position :: proc(s: string) -> (Wallpaper_Position, bool) {
+	switch s {
+	case "fill":
+		return .Fill, true
+	case "fit":
+		return .Fit, true
+	case "center":
+		return .Center, true
+	case "stretch":
+		return .Stretch, true
+	case "span":
+		return .Span, true
+	case "tile":
+		return .Tile, true
+	}
+	return {}, false
+}
+
+@(require_results)
+parse_wallpaper :: proc(args: []string) -> (Request, Parse_Error) {
+	bad := Parse_Error {
+		args[0],
+		"use wallpaper solid <#rrggbb> or wallpaper gradient <width> <height> [<position>]",
+	}
+	if len(args) < 2 {return {}, bad}
+	switch args[1] {
+	case "solid":
+		if len(args) != 3 {return {}, bad}
+		value, ok, _ := colour.parse(args[2], .Strict)
+		if !ok {return {}, {args[2], "use an opaque #rrggbb colour"}}
+		return Wallpaper{kind = .Solid, background = value}, {}
+	case "gradient":
+		if len(args) != 4 && len(args) != 5 {return {}, bad}
+		width, width_ok := parse_number(args[2], 1, MAX_WALLPAPER_EDGE)
+		if !width_ok {return {}, {args[2], "use a width from 1 to 4096"}}
+		height, height_ok := parse_number(args[3], 1, MAX_WALLPAPER_EDGE)
+		if !height_ok {return {}, {args[3], "use a height from 1 to 4096"}}
+		position := Wallpaper_Position.Fill
+		if len(args) == 5 {
+			named, ok := wallpaper_position(args[4])
+			if !ok {
+				return {}, {args[4], "choose fill, fit, center, stretch, span, or tile"}
+			}
+			position = named
+		}
+		return Wallpaper{kind = .Gradient, width = width, height = height, position = position}, {}
+	}
+	return {}, bad
 }
 
 request_destroy :: proc(r: ^Request) {
@@ -806,6 +885,8 @@ parse :: proc(args: []string, allocator := context.allocator) -> (Request, Parse
 		return parse_perf(args)
 	case .Vt:
 		return parse_vt(args)
+	case .Wallpaper:
+		return parse_wallpaper(args)
 	}
 	return {}, bad
 }

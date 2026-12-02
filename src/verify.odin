@@ -2,6 +2,7 @@ package main
 
 import "aio:commands"
 import "aio:control"
+import "cosmos:colour"
 import "cosmos:input"
 import "aio:layout"
 import "cosmos:perf"
@@ -31,6 +32,7 @@ _ :: utf8
 _ :: time
 _ :: commands
 _ :: control
+_ :: colour
 _ :: layout
 _ :: input
 _ :: perf
@@ -69,6 +71,8 @@ when AIO_CONTROL {
 		{key = "find.matches"},
 		{key = "session.viewport"},
 		{key = "session.selection"},
+		{key = "glass.style"},
+		{key = "glass.backdrop"},
 	}
 
 	// Server-side timings. A read or drive waits this long for the window to present before it starts.
@@ -207,7 +211,8 @@ when AIO_CONTROL {
 		     verify_protocol.Pick,
 		     verify_protocol.Window_Select,
 		     verify_protocol.Window_Move,
-		     verify_protocol.Window_Show:
+		     verify_protocol.Window_Show,
+		     verify_protocol.Wallpaper:
 			action = .Drive
 		}
 		return
@@ -429,6 +434,11 @@ when AIO_CONTROL {
 		state_text(r, key, strings.to_lower(fmt.tprintf("%v", value), context.temp_allocator))
 	}
 
+	// A glass strength from the theme's fraction, as the settings' percentage.
+	glass_percent :: proc(fraction: f32) -> int {
+		return int(math.round(fraction * 100))
+	}
+
 	state_rect :: proc(r: ^State_Report, key: string, rect: render.Rect) {
 		state_valuef(r, key, "%g,%g,%g,%g", rect.x, rect.y, rect.width, rect.height)
 	}
@@ -520,6 +530,12 @@ when AIO_CONTROL {
 		state_value(r, "windows.count", len(app.windows))
 		state_value(r, "frames.presented", app.verify.frames)
 		state_text(r, "theme.name", settings.value_text(&app.settings, settings.schema_find("theme.name")^))
+		glass := app.theme.glass
+		state_text(r, "glass.style", glass.on ? "desktop" : "opaque")
+		state_word(r, "glass.accent", glass.accent)
+		state_value(r, "glass.frost", glass_percent(glass.frost))
+		state_value(r, "glass.brightness", glass_percent(glass.brightness))
+		state_value(r, "glass.softness", glass_percent(glass.softness))
 		state_text(r, "terminal.foreground", settings.color_hex(app.settings.colors.foreground))
 		state_text(r, "terminal.background", settings.color_hex(app.settings.colors.background))
 		state_value(r, "ui.animations", app.animations)
@@ -607,6 +623,11 @@ when AIO_CONTROL {
 		state_valuef(r, "theme.hover_gloss", "%g", app.theme.hover_gloss)
 		state_value(r, "window.workspace_index", verify_workspace_index(app, w))
 		state_word(r, "overlay", overlay_kind(app, w))
+		backdrop := "none"
+		if w.backdrop.loaded {
+			backdrop = w.backdrop.has_image ? "image" : "solid"
+		}
+		state_text(r, "glass.backdrop", backdrop)
 		state_value(r, "arrange", arrange_active(w))
 		state_value(r, "arrange.card", ui.presence_is_open(w.arrange.presence))
 		state_value(r, "leader.pending", leader_armed(w))
@@ -1055,6 +1076,67 @@ when AIO_CONTROL {
 		return .None
 	}
 
+	// Only the headless platform has a wallpaper to simulate.
+	when platform.HEADLESS {
+		// A soft colour blob of the simulated gradient wallpaper: its centre and radius as fractions of
+		// the image, its hue in degrees and how strongly it tints what is under it.
+		Wallpaper_Blob :: struct {
+			x, y, radius, hue, weight: f32,
+		}
+
+		// The simulated image `wallpaper gradient` sets: a diagonal hue sweep with three soft colour
+		// blobs, so a blurred backdrop shows both hue and placement. Every pixel is opaque, so the
+		// straight bytes are also the premultiplied RGBA the renderer uploads.
+		verify_wallpaper_pixels :: proc(width, height: int) -> ([]u8, bool) {
+			pixels, allocation_error := make([]u8, width * height * 4, context.temp_allocator)
+			if allocation_error != nil {return nil, false}
+			blobs := [?]Wallpaper_Blob {
+				{0.20, 0.24, 0.34, 205, 0.55},
+				{0.80, 0.32, 0.38, 330, 0.50},
+				{0.58, 0.82, 0.32, 40, 0.45},
+			}
+			w, h := f32(width), f32(height)
+			longest := max(w, h)
+			for y in 0 ..< height {
+				for x in 0 ..< width {
+					px, py := f32(x), f32(y)
+					base := colour.hsv_to_rgb((px / w + py / h) * 180, 0.55, 0.85)
+					r, g, b := f32(base[0]), f32(base[1]), f32(base[2])
+					for blob in blobs {
+						dx, dy := px - blob.x * w, py - blob.y * h
+						radius := blob.radius * longest
+						distance := math.sqrt(dx * dx + dy * dy)
+						if distance >= radius * 2 {continue}
+						// Soft falloff, cheaper per pixel than a Gaussian.
+						falloff := 1 - distance / (radius * 2)
+						tint := colour.hsv_to_rgb(blob.hue, 0.70, 0.95)
+						alpha := blob.weight * falloff * falloff
+						r += (f32(tint[0]) - r) * alpha
+						g += (f32(tint[1]) - g) * alpha
+						b += (f32(tint[2]) - b) * alpha
+					}
+					at := (y * width + x) * 4
+					pixels[at] = u8(math.round(clamp(r, 0, 255)))
+					pixels[at + 1] = u8(math.round(clamp(g, 0, 255)))
+					pixels[at + 2] = u8(math.round(clamp(b, 0, 255)))
+					pixels[at + 3] = 255
+				}
+			}
+			return pixels, true
+		}
+
+		// The headless platform's placement mode for each simulated wallpaper position.
+		@(rodata)
+		WALLPAPER_POSITIONS := [verify_protocol.Wallpaper_Position]platform.Wallpaper_Position {
+			.Fill    = .Fill,
+			.Fit     = .Fit,
+			.Center  = .Center,
+			.Stretch = .Stretch,
+			.Span    = .Span,
+			.Tile    = .Tile,
+		}
+	}
+
 	@(require_results)
 	verify_drive :: proc(app: ^App, request: verify_protocol.Request) -> verify_protocol.Error {
 		if selection, ok := request.(verify_protocol.Window_Select); ok {
@@ -1083,6 +1165,35 @@ when AIO_CONTROL {
 				_ = pick
 				return .Invalid_Argument
 			}
+		}
+		// A desktop instance shows the real desktop wallpaper; only the headless one is simulated.
+		if wallpaper, ok := request.(verify_protocol.Wallpaper); ok {
+			when platform.HEADLESS {
+				if w == nil {return .Invalid_Argument}
+				bounds, bounds_error := platform.window_monitor_rect(&app.platform, w.id)
+				if bounds_error != .None {return .System}
+				simulated := platform.Wallpaper {
+					bounds     = bounds,
+					position   = WALLPAPER_POSITIONS[wallpaper.position],
+					background = wallpaper.background,
+				}
+				switch wallpaper.kind {
+				case .Solid:
+				case .Gradient:
+					pixels, built := verify_wallpaper_pixels(wallpaper.width, wallpaper.height)
+					if !built {return .Out_Of_Memory}
+					simulated.pixels = pixels
+					simulated.width, simulated.height = i32(wallpaper.width), i32(wallpaper.height)
+				}
+				platform.set_wallpaper(&app.platform, simulated)
+				// A glass frame redraws for the change on its own; an Opaque one rightly ignores it, so
+				// request the frame this drive's reply must read.
+				mark_all_dirty(app)
+			} else {
+				_ = wallpaper
+				return .Invalid_Argument
+			}
+			return .None
 		}
 		if w == nil {return .Invalid_Argument}
 		id := w.id

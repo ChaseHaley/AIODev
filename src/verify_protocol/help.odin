@@ -7,7 +7,7 @@ import "core:strings"
 
 HELP_OVERVIEW :: `aioctl <command> [arguments]
 Inspect: ping, screen, cells, state, wait, expect, pixels, diff, draws, perf.
-Drive: type, key, run, mouse, drag, drop, focus, resize, dpi, tray, pick, command, window.
+Drive: type, key, run, mouse, drag, drop, focus, resize, dpi, tray, pick, command, window, wallpaper.
 Record: vt record on|off.
 Use help <command> for grammar, evidence, output, and defaults.
 Coordinates and inclusive ranges are zero-based; quote each text argument in your shell.
@@ -432,6 +432,27 @@ Queues what the next file dialog chooses on a headless instance; --cancel closes
 Queued answers are used oldest first; a dialog with none queued cancels. State os.file_pick.*
 records each dialog's window, filter, pattern, starting folder and answer. No defaults.
 Output is one line: ok; <changes>. A desktop instance refuses: its dialog takes real input.
+`,
+		)
+	case .Wallpaper:
+		put(
+			&w,
+			`wallpaper solid <#rrggbb>
+wallpaper gradient <width> <height> [<position>]
+Replaces the simulated desktop wallpaper of a headless instance, as changing it on Windows would.
+solid sets no image and that desktop background colour. gradient builds a deterministic image of a
+diagonal hue sweep and soft colour blobs, so a blurred glass backdrop shows hue and placement.
+Positions are fill (default), fit, center, stretch, span, or tile; the image's bounds are the selected
+window's monitor, which is the headless desktop's primary display.
+Width and height are 1..`)
+		integer(&w, MAX_WALLPAPER_EDGE)
+		put(
+			&w,
+			`.
+Output is one line: ok; <changes>, e.g. ok; glass.backdrop=image. Failures start with error:.
+State reports glass.style, glass.accent, glass.frost, glass.brightness, glass.softness, the last three
+in percent, and, for the selected window, glass.backdrop as none, solid, or image.
+A desktop instance has no simulated desktop, so it refuses the command.
 `,
 		)
 	case .Drop:

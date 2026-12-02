@@ -283,6 +283,87 @@ invalid_values :: proc(t: ^testing.T) {
 }
 
 @(test)
+glass_settings :: proc(t: ^testing.T) {
+	baseline, baseline_error := settings.defaults()
+	defer settings.destroy(&baseline)
+	testing.expect_value(t, baseline_error, nil)
+	testing.expect_value(t, baseline.interface.style, settings.Interface_Style.Opaque)
+	testing.expect_value(t, baseline.interface.glass_accent, settings.Glass_Accent.Vibrancy)
+	testing.expect_value(t, baseline.interface.backdrop_brightness, 55)
+	testing.expect_value(t, baseline.interface.backdrop_softness, 100)
+	testing.expect_value(t, baseline.interface.glass_frost, 35)
+
+	fixture :: `interface.style = desktop
+interface.glass_accent = aurora
+interface.backdrop_brightness = 0
+interface.backdrop_softness = 100
+interface.glass_frost = 10`
+	s, d, err := settings.parse(fixture)
+	defer settings.destroy(&s)
+	defer settings.diagnostics_destroy(&d)
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, len(d), 0)
+	testing.expect_value(t, s.interface.style, settings.Interface_Style.Desktop)
+	testing.expect_value(t, s.interface.glass_accent, settings.Glass_Accent.Aurora)
+	testing.expect_value(t, s.interface.backdrop_brightness, 0)
+	testing.expect_value(t, s.interface.backdrop_softness, 100)
+	testing.expect_value(t, s.interface.glass_frost, 10)
+	for key in ([?]string{
+		"interface.style",
+		"interface.glass_accent",
+		"interface.backdrop_brightness",
+		"interface.backdrop_softness",
+		"interface.glass_frost",
+	}) {
+		testing.expect_value(t, settings.group_title(key), "Interface")
+	}
+
+	invalid := []struct {
+		text, key, message: string,
+		kind:               settings.Diagnostic_Kind,
+	} {
+		{
+			"interface.style = translucent",
+			"interface.style",
+			`"translucent" is not one of opaque, desktop`,
+			.Invalid_Value,
+		},
+		{
+			"interface.glass_accent = neon",
+			"interface.glass_accent",
+			`"neon" is not one of vibrancy, aurora`,
+			.Invalid_Value,
+		},
+		{"interface.backdrop_brightness = 101", "interface.backdrop_brightness",
+			"101 is out of range 0..100", .Out_Of_Range},
+		{"interface.backdrop_brightness = -1", "interface.backdrop_brightness",
+			"-1 is out of range 0..100", .Out_Of_Range},
+		{"interface.backdrop_softness = 101", "interface.backdrop_softness",
+			"101 is out of range 0..100", .Out_Of_Range},
+		{"interface.glass_frost = 9", "interface.glass_frost", "9 is out of range 10..100",
+			.Out_Of_Range},
+		{"interface.glass_frost = 101", "interface.glass_frost", "101 is out of range 10..100",
+			.Out_Of_Range},
+	}
+	for c in invalid {
+		bad, bad_diagnostics, bad_error := settings.parse(c.text)
+		testing.expect_value(t, bad_error, nil)
+		testing.expect_value(t, bad.interface.style, settings.Interface_Style.Opaque)
+		testing.expect_value(t, bad.interface.glass_accent, settings.Glass_Accent.Vibrancy)
+		testing.expect_value(t, bad.interface.backdrop_brightness, 55)
+		testing.expect_value(t, bad.interface.backdrop_softness, 100)
+		testing.expect_value(t, bad.interface.glass_frost, 35)
+		if testing.expect_value(t, len(bad_diagnostics), 1) {
+			testing.expect_value(t, bad_diagnostics[0].key, c.key)
+			testing.expect_value(t, bad_diagnostics[0].kind, c.kind)
+			testing.expect_value(t, bad_diagnostics[0].message, c.message)
+		}
+		settings.destroy(&bad)
+		settings.diagnostics_destroy(&bad_diagnostics)
+	}
+}
+
+@(test)
 ownership :: proc(t: ^testing.T) {
 	input, input_error := strings.clone(`font.family = Owned
 unknown = value`)

@@ -91,6 +91,8 @@ Window :: struct {
 	// The glyph's map of the panes the view hides, while it shows.
 	hidden_panes: Hidden_Panes_State,
 	list: render.Draw_List,
+	// The desktop wallpaper behind this window, blurred for the glass backdrop; see glass.odin.
+	backdrop: host.Wallpaper_Backdrop,
 	width, height: i32,
 	scale: f32,
 	metrics: term_view.Metrics,
@@ -698,13 +700,20 @@ focused_session :: proc(app: ^App, w: ^Window) -> ^Session_Entry {
 }
 
 // Draws w once its swap chain has room for a frame. With `wait` it waits for that room, as tests and the
-// modal resize loop need; the main loop passes false, having waited on frame_waitable itself. The frame
-// is built for the moment it will be on screen, and every motion is sampled at that moment.
+// modal resize loop need; the main loop passes false, having waited on frame_waitable itself. A glass
+// frame inside a live move or resize skips that wait and presents at once, so the wallpaper keeps pace.
+// The frame is built for the moment it will be on screen, and every motion is sampled at that moment.
 window_render :: proc(app: ^App, w: ^Window, wait := true) {
 	if window_minimized(w) {return}
 	if !window_surface_ready(app, w) {return}
 	surface := host.surface_get(w.surface)
-	frame, ready := host.frame_begin(surface, host.clock_now(&app.clock), wait ? FRAME_WAIT_MS : 0)
+	immediate := app.theme.glass.on && platform.window_sizing(&app.platform, w.id)
+	frame, ready := host.frame_begin(
+		surface,
+		host.clock_now(&app.clock),
+		wait ? FRAME_WAIT_MS : 0,
+		immediate,
+	)
 	if !ready {return}
 	_ = window_motion_update(app, w, frame)
 	// A motion waiting on a resuming frame still needs that frame on screen so the next one is back to
@@ -720,7 +729,7 @@ window_render :: proc(app: ^App, w: ^Window, wait := true) {
 	}
 	w.gloss_hovered = ui.hover_rim_present(&w.list)
 	when FRAME_STATS {render_start := time.tick_now()}
-	err := window_surface_present(app, w, background)
+	err := window_surface_present(app, w, background, immediate)
 	when FRAME_STATS {render_ms := perf.since_ms(render_start)}
 	// The surface module recovered a lost device; the next frame draws on the new one.
 	if err == .Device_Lost {return}
@@ -770,6 +779,9 @@ build_frame :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	web_window_prepare_frame(app, w)
 	pane_motion_drawn_reset(w)
 	cursor_crossing_prepare(app, w)
+	// The frosted wallpaper leads every glass frame, so a workspace switch shrinks the content over a
+	// backdrop that stays put; see glass.odin.
+	if app.theme.glass.on {glass_backdrop_draw(app, w)}
 	// While a workspace switch plays, all of this shrinks into its card; see workspace_overview.odin.
 	content := workspace_overview_frame_begin(app, w)
 	// Floating panes draw after the chrome, whose shared pane borders would otherwise cross them. While a
@@ -995,7 +1007,11 @@ pane_draw :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, blinking: ^bool
 		}
 	}
 	pane_frame_content(w, f, content)
-	if card < len(w.list.rects) {w.list.rects[card].color = background}
+	if card < len(w.list.rects) {
+		// The terminal and Neovim panes hand back their default background, which frosts like the rest.
+		if app.theme.glass.on {background.a = app.theme.glass.frost}
+		w.list.rects[card].color = background
+	}
 	if entry != nil && entry.status != .Running {
 		message := session_message(app, entry.profile_id, term.status(entry.session))
 		if message_result := views.pane_message_draw(
@@ -1050,6 +1066,7 @@ terminal_style :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> term_vi
 	}
 	return {
 		family = app.family,
+		glass = app.theme.glass.on,
 		selection_background = colour.rgba(c.selection_background),
 		selection_foreground = selection_foreground,
 		search_foreground = colour.rgba(c.search_foreground),

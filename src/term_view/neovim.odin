@@ -61,6 +61,9 @@ Neovim_Style :: struct {
 	animate_moves:    bool,
 	// How opaque the background of a float that takes no input is, 0..1, on top of Neovim's own blend.
 	overlay_opacity:  f32,
+	// Glass style: a cell at the grid's own background paints no rect, so the frosted pane card shows
+	// through it, floats included; Neovim's blend and the overlay opacity still apply as before.
+	glass:            bool,
 	// The shadow floats cast on what is under them; a clear colour casts none.
 	float_shadow:     Neovim_Shadow,
 	// How much a see-through float blurs what shows through it: the gaussian's standard deviation in
@@ -191,9 +194,12 @@ Neovim_Paint :: struct {
 @(private)
 Neovim_Grid_Draw :: struct {
 	origin:   [2]f32,
-	// Base and Window grids leave Neovim's background to the pane card; floats draw every cell.
+	// Base and Window grids leave Neovim's background to the pane card; floats draw every cell unless
+	// glass lets the card show through their own background too.
 	floating: bool,
 	opacity:  f32,
+	// A grid drawn in the glass style: cells at its own background leave the frosted card showing.
+	glass:    bool,
 }
 
 neovim_view_destroy :: proc(v: ^Neovim_View) {
@@ -542,6 +548,7 @@ neovim_build :: proc(
 		draw := Neovim_Grid_Draw {
 			origin  = neovim_grid_origin(v, s, &grid, origin, metrics, hook),
 			opacity = neovim_grid_opacity(&grid, style),
+			glass   = style.glass,
 		}
 		layer := pane
 		if grid.kind == .Float || grid.kind == .Message {
@@ -1030,7 +1037,7 @@ neovim_row_paints :: proc(v: ^Neovim_View, s: ^neovim.Screen, cells: []neovim.Ce
 }
 
 // Fills runs of one background. A base or window grid leaves Neovim's own background to the pane card;
-// a float fills every cell, at its opacity.
+// a float fills every cell, at its opacity, unless glass leaves its own background to the card too.
 @(private)
 neovim_row_backgrounds :: proc(
 	v: ^Neovim_View,
@@ -1044,7 +1051,9 @@ neovim_row_backgrounds :: proc(
 	for x in 1 ..= len(v.paints) {
 		if x < len(v.paints) && v.paints[x].background == v.paints[start].background {continue}
 		color := v.paints[start].background
-		if draw.floating || color != base {
+		// A float fills every cell, except under glass, where a cell at the grid's own background lets
+		// the frosted pane card show as a base or window grid's does.
+		if (draw.floating && !draw.glass) || color != base {
 			color.a *= draw.opacity
 			left := draw.origin.x + f32(start) * m.cell_width
 			rect(b, {left, top, f32(x - start) * m.cell_width, m.cell_height}, color)

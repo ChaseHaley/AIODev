@@ -69,6 +69,9 @@ Row_Cache_Key :: struct {
 	// Kept commands move by whole pixels, so only where within a pixel the pane starts matters.
 	origin_fraction:  [2]f32,
 	colors:           ghostty.Render_State_Colors,
+	// Glass draws a cell at the terminal's own background without a rect, so switching style must drop
+	// rows cached under the other style.
+	glass:            bool,
 	minimum_contrast: f32,
 	atlas:            u64,
 }
@@ -107,6 +110,7 @@ row_cache_begin :: proc(v: ^View, b: ^Builder) {
 		metrics          = b.metrics,
 		origin_fraction  = b.origin - {math.floor(b.origin.x), math.floor(b.origin.y)},
 		colors           = b.colors,
+		glass            = b.style.glass,
 		minimum_contrast = b.style.minimum_contrast,
 		atlas            = render.atlas_generation(b.cache.device),
 	}

@@ -521,7 +521,9 @@ status_panel_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	defer pane_motion_region_end(w, &region)
 	shown := region.shown
 	if render.push_layer(&w.list, shown) != .None {return .Ok}
-	if !status_panel_in_rail(app, w) {
+	if app.theme.glass.on {
+		window_island_draw(app, w, shown, app.theme.surface, window_island_radius(app, w))
+	} else if !status_panel_in_rail(app, w) {
 		radius := f32(app.settings.pane.corner_radius) * s
 		ui.draw_rect(&w.list, {rect = shown, color = app.theme.tab_bar, radius = radius})
 	} else {

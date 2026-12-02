@@ -65,6 +65,9 @@
       "lane": "native",
       "reason": "Reads monitor and window edges from the desktop (ClientToScreen and window rectangles)."
     },
+    "glass": {
+      "lane": "headless"
+    },
     "header_mouse_fixture": {
       "lane": "helper",
       "reason": "A program a journey runs inside its shell."

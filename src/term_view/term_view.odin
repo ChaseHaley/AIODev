@@ -26,6 +26,9 @@ Style :: struct {
 	search_foreground, search_background, search_selected_background: render.Color,
 	cursor_text:                                                      render.Color,
 	minimum_contrast:                                                 f32,
+	// Glass style: a cell painted in the terminal's own background draws no rect, so the frosted pane
+	// card behind the screen shows through, as Windows Terminal does over a backdrop.
+	glass:                                                            bool,
 	focused:                                                          bool,
 	cursor_phase_visible:                                             bool,
 	// Capture the cursor for a window-level transition without painting or animating it locally.
@@ -379,6 +382,11 @@ paint_cell :: proc(
 	}
 	if rgb, ok := cell.background.?; ok {
 		p.background, p.has_background = color(rgb), true
+		// Glass lets the frosted pane card stand for the terminal's own background, so a cell set to it
+		// draws no rect; a program's other background, marks, selection and the cursor still do.
+		if b.style.glass && rgb == b.colors.background {
+			p.has_background = false
+		}
 	}
 	if p.style.flags.inverse {
 		background := p.has_background ? p.background : color(b.colors.background)

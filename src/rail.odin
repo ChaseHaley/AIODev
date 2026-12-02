@@ -425,7 +425,20 @@ rail_row_draw :: proc(
 	}
 	if moving {
 		if render.push_layer(&w.list, layout.list) != .None {return .Ok}
-		if rail_docked(w) {ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})}
+		if rail_docked(w) {
+			if app.theme.glass.on {
+				ui.draw_rect(
+					&w.list,
+					{
+						rect = tile,
+						color = window_glass_fill(app, app.theme.surface),
+						radius = window_island_radius(app, w),
+					},
+				)
+			} else {
+				ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})
+			}
+		}
 	}
 	t, built := tab_tile(app, w, index)
 	if built != .Ok {return built}
@@ -568,12 +581,14 @@ rail_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if draw_overlay {
 		frame := ui.Panel {
 			rect     = area,
-			radius   = 0,
+			radius   = app.theme.glass.on ? window_island_radius(app, w) : 0,
 			scale    = w.scale,
 			shadow_x = 2,
 			softness = 14,
 		}
 		if ui.panel_draw(&w.list, frame, app.theme) != .None {return .Ok}
+	} else if app.theme.glass.on {
+		window_island_draw(app, w, region.shown, app.theme.surface, window_island_radius(app, w))
 	} else {
 		ui.draw_rect(&w.list, {rect = region.shown, color = app.theme.tab_bar})
 	}
@@ -633,7 +648,20 @@ rail_body_draw :: proc(app: ^App, w: ^Window, laid: views.Rail_Layout) -> render
 				if render.push_layer(&w.list, clip) != .None {continue}
 				// Opaque, so the rows stacking into the chip cover one another.
 				tile := rail_tab_rect(w, layout, index)
-				if rail_docked(w) {ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})}
+				if rail_docked(w) {
+					if app.theme.glass.on {
+						ui.draw_rect(
+							&w.list,
+							{
+								rect = tile,
+								color = window_glass_fill(app, app.theme.surface),
+								radius = window_island_radius(app, w),
+							},
+						)
+					} else {
+						ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})
+					}
+				}
 			}
 			if result := rail_row_draw(app, w, layout, index, moving && !sliding); result != .Ok {return result}
 			if sliding {_ = render.push_layer(&w.list, layout.list)}

@@ -297,7 +297,12 @@ floating_header_draw :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (fr
 	radius := window_pane_radius(app, w)
 	r := render.Rect{frame.x, frame.y, frame.width, frame.height}
 	if render.push_layer(&w.list, r, radius) != .None {return}
-	ui.draw_rect(&w.list, {rect = r, color = app.theme.tab_bar})
+	// Under glass the float's frame is the island its panes sit on, not the title bar's flat band.
+	if app.theme.glass.on {
+		ui.draw_rect(&w.list, {rect = r, color = window_glass_fill(app, app.theme.surface)})
+	} else {
+		ui.draw_rect(&w.list, {rect = r, color = app.theme.tab_bar})
+	}
 	shown := w.float_header_shown == root
 	hover, press: f32
 	if shown {hover, press = w.float_header_motion.hover.value, w.float_header_motion.press.value}
@@ -309,7 +314,8 @@ floating_header_draw :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (fr
 		w.pointer,
 	)
 	if err != .None {return}
-	ui.draw_rect(&w.list, {rect = r, color = app.theme.pane_border, radius = radius, stroke = max(1, s)})
+	border := app.theme.glass.on ? app.theme.border : app.theme.pane_border
+	ui.draw_rect(&w.list, {rect = r, color = border, radius = radius, stroke = max(1, s)})
 	if hover <= 0 && press <= 0 {ink = app.theme.faint}
 	strip := min(floating_header_height(w), frame.height)
 	dot := max(1, 2 * s)

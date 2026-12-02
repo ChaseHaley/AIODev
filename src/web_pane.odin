@@ -1160,8 +1160,14 @@ web_layers_have_content :: proc(list: ^render.Draw_List, from, to: int) -> bool 
 
 // Places every web view, then presents the base swap chain and each overlay: layers before the first
 // split go to the window's swap chain under every web view, and overlay i (to the next split) sits
-// above web level i.
-web_window_present :: proc(app: ^App, w: ^Window, background: render.Color) -> render.Error {
+// above web level i. `immediate` presents with sync interval 0, for a glass frame inside a live
+// move/resize; see window_render.
+web_window_present :: proc(
+	app: ^App,
+	w: ^Window,
+	background: render.Color,
+	immediate := false,
+) -> render.Error {
 	surface := host.surface_get(w.surface)
 	if !web_window_has_visible(w) {
 		if w.web.host != nil {
@@ -1170,11 +1176,11 @@ web_window_present :: proc(app: ^App, w: ^Window, background: render.Color) -> r
 			platform.webview_host_trim(w.web.host, 1)
 			platform.webview_host_commit(w.web.host)
 		}
-		return render.frame_render(app.device, surface, &w.list, background)
+		return render.frame_render(app.device, surface, &w.list, background, immediate)
 	}
 	host := web_host_ensure(app, w)
 	if host == nil || w.web.split_count == 0 {
-		return render.frame_render(app.device, surface, &w.list, background)
+		return render.frame_render(app.device, surface, &w.list, background, immediate)
 	}
 	web_window_sync_visuals(app, w, host)
 
@@ -1199,7 +1205,7 @@ web_window_present :: proc(app: ^App, w: ^Window, background: render.Color) -> r
 	}
 	platform.webview_host_trim(host, i32(count))
 	platform.webview_host_commit(host)
-	return render.frame_present(app.device, surface)
+	return render.frame_present(app.device, surface, immediate)
 }
 
 @(private = "file")
