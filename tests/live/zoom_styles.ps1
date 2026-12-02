@@ -135,6 +135,18 @@ function Journey([int] $Dpi) {
         $s = State
         Check ($s['window.pane_view'] -eq 'Zoom_Pane' -and $s['places.count'] -eq '0') `
             "$tag a double click shows the pane alone"
+        # Pressed by mistake: a quick click unzooms the pane, and a quick click after it zooms the tab area,
+        # not the pane again.
+        $clock.Restart()
+        Aio mouse click (Point $s "pane.$pane.button.Zoom") --px | Out-Null
+        $s = State
+        Check ($s['window.pane_view'] -eq 'Split') "$tag a quick click after the double click unzooms"
+        Aio mouse click (Point $s "pane.$pane.button.Zoom") --px | Out-Null
+        $clock.Stop()
+        if ($clock.ElapsedMilliseconds -ge 500) { throw "the two clicks took $($clock.ElapsedMilliseconds) ms" }
+        $s = State
+        Check ($s['window.pane_view'] -eq 'Zoom' -and $s['places.count'] -eq '1') `
+            "$tag a quick click after that zooms the tab area"
         Start-Sleep -Milliseconds 700
         Aio mouse click (Point $s "pane.$pane.button.Zoom") --px | Out-Null
         Check ((State)['window.pane_view'] -eq 'Split') "$tag the next click unzooms"

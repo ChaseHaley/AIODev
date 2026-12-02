@@ -121,15 +121,17 @@ pane_zoom_event :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> layout.P
 	return doubled ? .Show_Pane : .Toggle_Zoom_Place
 }
 
-// Zoom on the focused pane (pane.zoom, the pane header's Zoom button). A press that shows the place, or
-// leaves a view, under Double_Press is remembered so a quick second press shows the pane alone; the
-// second press is not, so a third starts again.
+// Zoom on the focused pane (pane.zoom, the pane header's Zoom button). Under Double_Press, a press that
+// shows the place or leaves it is remembered, so a quick second press shows the pane alone. A press that
+// leaves the pane alone is not, so a quick press after it shows the place again; nor is the second press,
+// so a third starts again.
 pane_zoom_press :: proc(app: ^App, w: ^Window) {
 	tree := window_tree(w)
 	if tree == nil {return}
 	event := pane_zoom_event(app, w, tree.focus)
+	_, zoom := layout.pane_view_parts(layout.pane_view_at(tree, tree.focus))
 	w.zoom_press = {}
-	if event == .Toggle_Zoom_Place && app.settings.pane.zoom_style == .Double_Press {
+	if event == .Toggle_Zoom_Place && zoom != .Pane && app.settings.pane.zoom_style == .Double_Press {
 		content, _ := layout.pane_content(tree, tree.focus)
 		w.zoom_press = {time.tick_now(), content}
 	}

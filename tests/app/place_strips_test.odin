@@ -1054,6 +1054,19 @@ zoom_double_press_shows_the_tab_area_or_the_pane_alone :: proc(t: ^testing.T) {
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
 
+	// Quick presses after a double press take it back to the place: leaving the pane alone arms no double.
+	app.run_action(s, w, .Zoom_Pane)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_unit(w), inner_pane)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_unit(w), inner)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+	zoom_press_age(w)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+
 	// From the zoomed place, a quick double press shows the pane alone.
 	zoom_press_age(w)
 	app.run_action(s, w, .Zoom_Pane)
