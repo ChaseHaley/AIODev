@@ -26,6 +26,8 @@ settings_theme_strip_load :: proc(p: ^views.Editor, s: ^settings.Settings) -> bo
 				detail = fmt.tprintf("Custom · based on %s", settings.theme_display_name(s, theme.base))
 			}
 		}
+		// Glass changes how the whole window looks, so the card says so before the theme is applied.
+		if resolved.glass.on {detail = fmt.tprintf("%s · glass", detail)}
 		source := views.Theme_Card_Source {
 			id     = id,
 			name   = names[i],

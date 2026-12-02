@@ -509,6 +509,52 @@ neovim_floats_show_the_text_under_them_through_their_background :: proc(t: ^test
 	testing.expect_value(t, cell_pixel(&f, pixels, 6, 0, 1, 1), [4]u8{0, 255, 0, 255})
 }
 
+// Neovim's own chrome — its tabline, statuslines, separators and command line — is drawn on the base
+// grid, so under glass it frosts like AIODev's tab bar: its backgrounds take the frost's alpha. A
+// window's colours stay opaque, and without glass nothing changes.
+@(test)
+neovim_glass_frosts_the_base_grids_chrome_backgrounds_only :: proc(t: ^testing.T) {
+	f, ok := headless_create(t)
+	defer fixture_destroy(&f)
+	if !ok {return}
+	c: neovim.Client
+	defer neovim.destroy(&c)
+	v: term_view.Neovim_View
+	defer term_view.neovim_view_destroy(&v)
+	// A red tabline on base row 0, and the same red on the window's first row.
+	w: neovim.Msgpack_Writer
+	redraw_begin(&w, 11)
+	write_highlight(&w, 1, 0xFF0000, 0)
+	write_blank_line(&w, 1, 0, 1, COLUMNS)
+	redraw_event(&w, "grid_resize", 3)
+	write_ints(&w, 2, COLUMNS, ROWS - 1)
+	redraw_event(&w, "win_pos", 6)
+	write_ints(&w, 2, 1000, 1, 0, COLUMNS, ROWS - 1)
+	write_blank_line(&w, 2, 0, 1, COLUMNS)
+	redraw_event(&w, "grid_cursor_goto", 3)
+	write_ints(&w, 2, 0, 0)
+	if !testing.expect(t, redraw_send(&c, &w)) {return}
+	style := term_view.Neovim_Style {
+		family = f.family, cursor_color = {0, 0, 0, 0}, cursor_text = {1, 1, 1, 1},
+		cursor_effects = {preset = .Off}, frost = 0.5,
+	}
+	// The two backgrounds are drawn base grid then window grid; without glass both stay opaque.
+	for glass in ([2]bool{false, true}) {
+		style.glass = glass
+		neovim_render(t, &f, &v, &c, style, frame_at(0))
+		alphas: [2]f32
+		count := 0
+		for r in f.list.rects {
+			if r.color.r == 1 && r.color.g == 0 && r.color.b == 0 {
+				if count < len(alphas) {alphas[count] = r.color.a}
+				count += 1
+			}
+		}
+		testing.expectf(t, count == 2, "both grids draw their red background: %d rects", count)
+		testing.expect_value(t, alphas, glass ? [2]f32{0.5, 1} : [2]f32{1, 1})
+	}
+}
+
 // A grid row of one-cell text starting at `column`, in Neovim's default colours.
 @(private = "file")
 write_text_line :: proc(w: ^neovim.Msgpack_Writer, grid, row, column: i64, text: string) {

@@ -64,6 +64,9 @@ Neovim_Style :: struct {
 	// Glass style: a cell at the grid's own background paints no rect, so the frosted pane card shows
 	// through it, floats included; Neovim's blend and the overlay opacity still apply as before.
 	glass:            bool,
+	// Glass style: the alpha Neovim's own chrome draws its backgrounds at, so the base grid's tabline,
+	// statuslines, separators and command line frost like AIODev's tab bar. A window keeps its colours.
+	frost:            f32,
 	// The shadow floats cast on what is under them; a clear colour casts none.
 	float_shadow:     Neovim_Shadow,
 	// How much a see-through float blurs what shows through it: the gaussian's standard deviation in
@@ -200,6 +203,9 @@ Neovim_Grid_Draw :: struct {
 	opacity:  f32,
 	// A grid drawn in the glass style: cells at its own background leave the frosted card showing.
 	glass:    bool,
+	// How opaque a drawn background is, on top of the opacity: the frost for Neovim's chrome (the base
+	// grid), 1 for a window or float.
+	frost:    f32,
 }
 
 neovim_view_destroy :: proc(v: ^Neovim_View) {
@@ -549,6 +555,9 @@ neovim_build :: proc(
 			origin  = neovim_grid_origin(v, s, &grid, origin, metrics, hook),
 			opacity = neovim_grid_opacity(&grid, style),
 			glass   = style.glass,
+			// Neovim's chrome, the base grid, frosts like AIODev's tab bar; a window or float keeps its
+			// colours. Without glass nothing frosts.
+			frost   = style.glass && grid.kind == .Base ? style.frost : 1,
 		}
 		layer := pane
 		if grid.kind == .Float || grid.kind == .Message {
@@ -1038,6 +1047,7 @@ neovim_row_paints :: proc(v: ^Neovim_View, s: ^neovim.Screen, cells: []neovim.Ce
 
 // Fills runs of one background. A base or window grid leaves Neovim's own background to the pane card;
 // a float fills every cell, at its opacity, unless glass leaves its own background to the card too.
+// Under glass the base grid's backgrounds take the frost, so Neovim's chrome frosts like AIODev's.
 @(private)
 neovim_row_backgrounds :: proc(
 	v: ^Neovim_View,
@@ -1054,7 +1064,7 @@ neovim_row_backgrounds :: proc(
 		// A float fills every cell, except under glass, where a cell at the grid's own background lets
 		// the frosted pane card show as a base or window grid's does.
 		if (draw.floating && !draw.glass) || color != base {
-			color.a *= draw.opacity
+			color.a *= draw.opacity * draw.frost
 			left := draw.origin.x + f32(start) * m.cell_width
 			rect(b, {left, top, f32(x - start) * m.cell_width, m.cell_height}, color)
 		}

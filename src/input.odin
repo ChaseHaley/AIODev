@@ -69,6 +69,8 @@ handle_event :: proc(app: ^App, event: platform.Event) {
 	case platform.Focus_Event:
 		if w := window_find(app, e.window); w != nil {
 			on_focus(app, w, e.focused)
+			// Returning to a window refetches a live wallpaper backdrop, whose scene moved on meanwhile.
+			if e.focused {glass_window_activated(app, w)}
 		}
 	case platform.Capture_Lost_Event:
 		if w := window_find(app, e.window); w != nil {

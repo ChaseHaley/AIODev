@@ -77,3 +77,13 @@ theme_from :: proc(t: theme.Theme, interface: settings.Interface_Settings) -> Th
 	}
 }
 
+// The theme a surface with no wallpaper behind it draws, such as the Remote access page on a phone.
+// Glass frosts its fills and flattens its hover over the desktop's backdrop, so without one the page
+// takes the theme a plain window would draw: the same theme with its glass off.
+theme_without_glass :: proc(t: theme.Theme, interface: settings.Interface_Settings) -> Theme {
+	if !glass_from(t).on {return theme_from(t, interface)}
+	plain := t
+	plain.glass.on = false
+	return theme_from(plain, interface)
+}
+

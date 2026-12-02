@@ -66,6 +66,15 @@ glass_invalidate_all :: proc(app: ^App) {
 	for w in app.windows {host.wallpaper_invalidate(&w.backdrop)}
 }
 
+// A live wallpaper backdrop is a snapshot of an animating desktop, and live wallpaper apps change scenes
+// without Wallpaper_Event, so a window that gains focus refetches it on its next frame. A file wallpaper
+// changes only with Wallpaper_Event, so it stays cached.
+glass_window_activated :: proc(app: ^App, w: ^Window) {
+	if !app.theme.glass.on || !w.backdrop.live {return}
+	host.wallpaper_invalidate(&w.backdrop)
+	w.dirty = true
+}
+
 @(private = "file")
 glass_fill :: proc(w: ^Window, r: render.Rect, color: render.Color) {
 	if r.width <= 0 || r.height <= 0 || color.a <= 0 {return}

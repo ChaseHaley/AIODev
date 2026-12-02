@@ -1991,7 +1991,8 @@ SCHEMA :: [?]Schema_Entry {
 		offset = offset_of(Settings, interface) + offset_of(Interface_Settings, hover_lift),
 		default_value = "1.5",
 		valid = {0, 4},
-		description = "How far interactive controls rise on hover, in DIPs. Zero disables the lift.",
+		description = "How far interactive controls rise on hover, in DIPs. Zero disables the lift. Glass themes " +
+			"hover with a flat wash instead.",
 	},
 	{
 		key = "interface.hover_gloss",
@@ -2001,7 +2002,7 @@ SCHEMA :: [?]Schema_Entry {
 		default_value = "1",
 		valid = {0, 2},
 		description = "Strength of the pointer-following rim light on hovered controls. One is the designed " +
-			"strength; zero disables it.",
+			"strength; zero disables it. Glass themes hover with a flat wash instead.",
 	},
 	{
 		key = "interface.confirm",

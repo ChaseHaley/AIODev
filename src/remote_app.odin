@@ -4,6 +4,7 @@ import "aio:cli_protocol"
 import "aio:events"
 import "aio:remote"
 import "aio:term"
+import "aio:views"
 import "core:encoding/json"
 import "core:fmt"
 import "core:hash"
@@ -758,29 +759,35 @@ remote_snapshot_row_spans :: proc(s: ^term.Snapshot, row: int) -> []Remote_Span_
 
 @(private, require_results)
 remote_theme_json :: proc(app: ^App) -> Remote_Theme_Json {
+	// A phone page has no wallpaper behind its chrome, so a glass theme's frost would wash out over
+	// nothing. The page takes the theme a plain window would draw instead.
+	theme := app.theme
+	if theme.glass.on {
+		theme = views.theme_without_glass(app.settings.active_theme, app.settings.interface)
+	}
 	return {
-		window        = remote_color_css(app.theme.window),
-		chrome        = remote_color_css(app.theme.tab_bar),
-		pane          = remote_color_css(app.theme.pane),
-		surface       = remote_color_css(app.theme.surface),
-		hover         = remote_color_css(app.theme.hover),
-		pressed       = remote_color_css(app.theme.pressed),
-		border        = remote_color_css(app.theme.border),
-		paneBorder    = remote_color_css(app.theme.pane_border),
-		paneFocus     = remote_color_css(app.theme.pane_focus),
-		fg            = remote_color_css(app.theme.text),
-		muted         = remote_color_css(app.theme.muted),
-		faint         = remote_color_css(app.theme.faint),
-		accent        = remote_color_css(app.theme.accent),
-		accentText    = remote_color_css(app.theme.accent_text),
-		accentSoft    = remote_color_css(app.theme.selection),
-		tabActive     = remote_color_css(app.theme.tab_active),
-		tabActiveText = remote_color_css(app.theme.tab_active_text),
-		tabIndicator  = remote_color_css(app.theme.tab_indicator),
-		success       = remote_color_css(app.theme.success),
-		warning       = remote_color_css(app.theme.warning),
-		error         = remote_color_css(app.theme.error),
-		info          = remote_color_css(app.theme.info),
+		window        = remote_color_css(theme.window),
+		chrome        = remote_color_css(theme.tab_bar),
+		pane          = remote_color_css(theme.pane),
+		surface       = remote_color_css(theme.surface),
+		hover         = remote_color_css(theme.hover),
+		pressed       = remote_color_css(theme.pressed),
+		border        = remote_color_css(theme.border),
+		paneBorder    = remote_color_css(theme.pane_border),
+		paneFocus     = remote_color_css(theme.pane_focus),
+		fg            = remote_color_css(theme.text),
+		muted         = remote_color_css(theme.muted),
+		faint         = remote_color_css(theme.faint),
+		accent        = remote_color_css(theme.accent),
+		accentText    = remote_color_css(theme.accent_text),
+		accentSoft    = remote_color_css(theme.selection),
+		tabActive     = remote_color_css(theme.tab_active),
+		tabActiveText = remote_color_css(theme.tab_active_text),
+		tabIndicator  = remote_color_css(theme.tab_indicator),
+		success       = remote_color_css(theme.success),
+		warning       = remote_color_css(theme.warning),
+		error         = remote_color_css(theme.error),
+		info          = remote_color_css(theme.info),
 		termBg        = remote_rgb_hex(app.settings.colors.background),
 		termFg        = remote_rgb_hex(app.settings.colors.foreground),
 		light         = app.settings.colors.light,

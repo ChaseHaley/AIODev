@@ -361,8 +361,8 @@ pane_header_draw :: proc(
 		aside = view.header_status.value
 	}
 	r := pane.rect
-	// The header sits on the pane's own card, so it draws no band; glass would stack a second frosted
-	// fill there, darker than the island it covers.
+	// The header sits on the pane's own card. Under glass its fill would stack a second frosted wash there,
+	// a darker band across the pane's top, so it draws none.
 	header_fill := app.theme.glass.on ? render.Color{} : app.theme.pane
 	result = views.header_draw(
 		&w.list,
