@@ -266,8 +266,9 @@ palette_duplicate_names_keep_tab_and_workspace_identity :: proc(t: ^testing.T) {
 	// The shared title is the only reason either row names its kind.
 	testing.expect(t, views.palette_title_collides(&p, 0))
 	testing.expect(t, views.palette_title_collides(&p, 1))
-	testing.expect_value(t, views.palette_result_context(&p, p.results[0]), "Workspace 2")
-	testing.expect_value(t, views.palette_result_context(&p, p.results[1]), "")
+	buffer: [64]u8
+	testing.expect_value(t, views.palette_result_context(&p, p.results[0], buffer[:]), "Workspace 2")
+	testing.expect_value(t, views.palette_result_context(&p, p.results[1], buffer[:]), "")
 	views.palette_text(&p, &registry, " ")
 	testing.expect_value(t, len(p.results), 0)
 }
@@ -328,7 +329,8 @@ palette_workspace_query_returns_every_owned_tab_in_all_and_tabs_modes :: proc(t:
 			for result, i in p.results {
 				testing.expect_value(t, result.kind, views.Palette_Kind.Tab)
 				testing.expect_value(t, views.palette_target(&p, result).id, u64(i + 1))
-				testing.expect_value(t, views.palette_result_context(&p, result), "main")
+				buffer: [64]u8
+				testing.expect_value(t, views.palette_result_context(&p, result, buffer[:]), "main")
 				testing.expect(t, !result.title_match)
 				testing.expect_value(t, len(result.positions), 0)
 			}
@@ -511,8 +513,13 @@ palette_pane_rows_name_their_tab_and_are_found_by_tab_or_workspace :: proc(t: ^t
 	views.palette_text(&p, &registry, "p:")
 	testing.expect_value(t, p.mode, views.Palette_Mode.Panes)
 	if !testing.expect_value(t, len(p.results), 2) {return}
-	testing.expect_value(t, views.palette_result_context(&p, p.results[0]), "AIODev")
-	testing.expect_value(t, views.palette_result_context(&p, p.results[1]), "Docs")
+	buffer: [64]u8
+	testing.expect_value(t, views.palette_result_context(&p, p.results[0], buffer[:]), "AIODev • Workspace 1")
+	testing.expect_value(t, views.palette_result_context(&p, p.results[1], buffer[:]), "Docs • Notes")
+	// A pair too long for the buffer never ends inside a character: 7 bytes hold "Docs " and two of the
+	// bullet's three bytes, so the text stops before the bullet; 8 hold the whole bullet.
+	testing.expect_value(t, views.palette_result_context(&p, p.results[1], buffer[:7]), "Docs ")
+	testing.expect_value(t, views.palette_result_context(&p, p.results[1], buffer[:8]), "Docs •")
 
 	for query in ([?]string{"docs", "notes"}) {
 		views.palette_key(&p, &registry, key({key = .A, modifiers = {.Control}}))

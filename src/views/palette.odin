@@ -22,6 +22,9 @@ import "cosmos:ui"
 @(private) PALETTE_PADDING :: 8
 @(private) PALETTE_TEXT_INSET :: ui.DIALOG_PADDING
 @(private) PALETTE_SETTING_SUFFIX :: " SETTING"
+// Between a pane row's tab and workspace. The middle dot detail lines use is too small to read at the
+// row's detail size.
+@(private) PALETTE_CONTEXT_SEPARATOR :: " • "
 // A leading icon and the gap after it.
 @(private) PALETTE_GLYPH_WIDTH :: ui.ICON_BUTTON + ui.SPACE_2
 @(private) PALETTE_NO_RANK :: 99
@@ -650,15 +653,25 @@ palette_result_title :: proc(p: ^Palette, r: Palette_Result) -> string {
 }
 
 // The muted right-side field of a tab row: its workspace, which tells same-named tabs apart; of a pane
-// row: its tab.
-palette_result_context :: proc(p: ^Palette, r: Palette_Result) -> string {
+// row: its tab and workspace, joined in `buffer`. A pair longer than the buffer ends at the last whole
+// character that fits, far past where the row fades it out.
+palette_result_context :: proc(p: ^Palette, r: Palette_Result, buffer: []u8) -> string {
 	#partial switch r.kind {
 	case .Item:
 		return p.list_items[r.source].detail
 	case .Tab:
 		return source_item(p.tabs, r.source).owner
 	case .Pane:
-		return source_item(p.panes, r.source).owner
+		item := source_item(p.panes, r.source)
+		if item.owner == "" || item.detail == "" {return item.owner != "" ? item.owner : item.detail}
+		n := copy(buffer, item.owner)
+		n += copy(buffer[n:], PALETTE_CONTEXT_SEPARATOR)
+		n += copy(buffer[n:], item.detail)
+		joined := string(buffer[:n])
+		if n < len(item.owner) + len(PALETTE_CONTEXT_SEPARATOR) + len(item.detail) {
+			for len(joined) > 0 && !utf8.valid_string(joined) {joined = joined[:len(joined) - 1]}
+		}
+		return joined
 	}
 	return ""
 }
@@ -2020,6 +2033,7 @@ palette_draw :: proc(
 		small := ui.text_styled(text, .Detail)
 		kind_text := ui.text_styled(text, .Detail)
 		row_padding := PALETTE_PADDING * scale
+		context_buffer: [256]u8
 		for rows in 0 ..< l.rows {
 			index := p.scroll + rows
 			if index >= len(p.results) {break}
@@ -2067,7 +2081,7 @@ palette_draw :: proc(
 				}
 			}
 			row_baseline := row.y + (row.height - title_text.line_height) / 2 + title_text.ascent
-			if context_label := palette_result_context(p, item); context_label != "" {
+			if context_label := palette_result_context(p, item, context_buffer[:]); context_label != "" {
 				room := max(0, (row.width - 2 * row_padding - PALETTE_GLYPH_WIDTH * scale) * 0.4)
 				label_width := min(ui.text_width(&small, context_label), room)
 				side = row.x + row.width - row_padding - label_width
