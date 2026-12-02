@@ -38,7 +38,7 @@ activity_row_menu_open :: proc(app: ^App, w: ^Window, item: Status_Item, x, y: f
 	choices := [2]Activity_Row_Choice{.Go_To_Pane, mark}
 	for choice in choices[:status_item_markable(item) ? 2 : 1] {
 		row := ui.Menu_Item{label = ACTIVITY_ROW_LABELS[choice], enabled = true, payload = u32(choice)}
-		if added, err := ui.menu_add(menu, row); !added {
+		if err := ui.menu_add(menu, row); err != nil {
 			log.errorf("adding an Activity row menu row failed: %v", err)
 			overlay_close(app, w)
 			return

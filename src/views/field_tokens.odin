@@ -296,7 +296,7 @@ filter_field_draw :: proc(
 		at := origin + token_x(f, tokens, &text, s, f.cursor)
 		width := ui.text_width(&text, " ")
 		if f.cursor < len(value) && len(tokens) == 0 {
-			width = ui.text_width(&text, value[f.cursor:ui.rune_right(f, f.cursor)])
+			width = ui.text_width(&text, value[f.cursor:ui.caret_stop_right(f, f.cursor)])
 		}
 		cell := render.Rect{at, baseline - text.ascent, max(1, min(width, limit - at)), text.line_height}
 		drawn: bool

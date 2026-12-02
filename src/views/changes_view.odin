@@ -530,10 +530,9 @@ changes_notice_text :: proc(view: ^Changes_View) -> (title, body: string) {
 @(private = "file")
 wrap_count :: proc(t: ^ui.Text, s: string, width: f32) -> int {
 	lines := ui.Wrap_Lines {
-		text      = t,
-		s         = s,
-		width     = max(1, width),
-		last_space = -1,
+		text  = t,
+		s     = s,
+		width = max(1, width),
 	}
 	count := 0
 	for {
@@ -856,10 +855,9 @@ notice_draw :: proc(
 	if body != "" {
 		y += ui.SPACE_1 * g.scale
 		lines := ui.Wrap_Lines {
-			text       = &plain,
-			s          = body,
-			width      = max(1, n.width),
-			last_space = -1,
+			text  = &plain,
+			s     = body,
+			width = max(1, n.width),
 		}
 		for {
 			start, end, ok := ui.wrap_next(&lines)

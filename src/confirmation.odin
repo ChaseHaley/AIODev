@@ -46,14 +46,16 @@ confirmation_ask :: proc(
 	overlay_close_all(app, w, reopening)
 	rail_overlay_dismiss(app, w)
 	confirmation_clear(w)
-	ui.confirmation_ask(&w.confirmation, subject, extended, focus, show_option)
+	ui.confirmation_ask(
+		&w.confirmation, &w.ui_focus, CONFIRMATION_FOCUS, subject, extended, focus, show_option,
+	)
 	w.dirty = true
 }
 
 // Answers the asking question. The dialog starts closing with its subject intact, then the subject's
 // file acts on the answer. Acceptance may retire w, so nothing here inspects it afterwards.
 confirmation_finish :: proc(app: ^App, w: ^Window, accept: bool) {
-	c := ui.confirmation_answer(&w.confirmation)
+	c := ui.confirmation_answer(&w.confirmation, &w.ui_focus)
 	if c == nil {return}
 	w.dirty = true
 	switch &subject in c.subject {
@@ -84,6 +86,8 @@ confirmation_finish :: proc(app: ^App, w: ^Window, accept: bool) {
 confirmation_clear :: proc(w: ^Window) {
 	c := ui.confirmation_shown(&w.confirmation)
 	if c == nil {return}
+	// A question released while it still asks gives the keyboard back as an answered one does.
+	ui.confirm_close(&c.dialog, &w.ui_focus)
 	switch &subject in c.subject {
 	case Pending_Close:
 		pending_close_destroy(&subject)
@@ -142,16 +146,33 @@ confirmation_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) -> bool {
 	pane_header_cancel(w)
 	key_suppress(w, e)
 	option := confirmation_text(app, w, ui.confirmation_shown(&w.confirmation), recount = false).option
-	confirmation_outcome(app, w, ui.confirm_key(c, e, option))
+	confirmation_focus_order(w, c)
+	confirmation_outcome(app, w, ui.confirm_key(c, &w.ui_focus, e, option))
 	return true
 }
 
 confirmation_button :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bool {
 	c := ui.confirmation_current(&w.confirmation)
 	if c == nil {return false}
-	outcome := ui.confirm_mouse(c, confirmation_layout(w, c), e.button, e.pressed, f32(e.x), f32(e.y))
+	outcome := ui.confirm_mouse(
+		c, &w.ui_focus, confirmation_layout(w, c), e.button, e.pressed, f32(e.x), f32(e.y),
+	)
 	confirmation_outcome(app, w, outcome)
 	return true
+}
+
+// The confirmation's focus ids: its option, then Cancel and Accept (ui.confirm_open).
+@(private)
+CONFIRMATION_FOCUS :: ui.Focus_Id(1)
+
+// Makes the asking question's controls the window's whole traversal order. They are the only controls
+// the window registers, and keys can arrive before a frame is built, so the order is brought up to date
+// before each key the question takes rather than as frames are built.
+@(private)
+confirmation_focus_order :: proc(w: ^Window, c: ^ui.Confirm) {
+	ui.focus_frame_begin(&w.ui_focus)
+	ui.confirm_focus_add(c, &w.ui_focus)
+	ui.focus_frame_end(&w.ui_focus)
 }
 
 confirmation_hover :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
@@ -204,7 +225,7 @@ confirmation_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if c == nil || !ui.presence_visible(c.dialog.presence) {return .Ok}
 	text := confirmation_text(app, w, c, recount = true)
 	return ui.confirm_draw(
-		&c.dialog, &w.list, &w.ui_text, app.theme, f32(w.width), f32(w.height), w.scale,
+		&c.dialog, w.ui_focus, &w.list, &w.ui_text, app.theme, f32(w.width), f32(w.height), w.scale,
 		text.title, text.body, text.label, text.note, text.option,
 		ui.presence_fade(c.dialog.presence, ui.RISE_DIALOG * w.scale), w.pointer,
 		text.cancel != "" ? text.cancel : "Cancel",

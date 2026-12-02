@@ -162,7 +162,7 @@ divider_menu_open_choices :: proc(
 	for choice in choices {
 		label := DOCK_DIVIDER_CHOICE_LABELS[choice]
 		item := ui.Menu_Item{label = label, enabled = true, payload = u32(choice)}
-		if added, err := ui.menu_add(menu, item); !added {
+		if err := ui.menu_add(menu, item); err != nil {
 			log.errorf("adding a divider menu row failed: %v", err)
 			overlay_close(app, w)
 			return

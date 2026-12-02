@@ -10,7 +10,7 @@ editor_dropdown_choices :: proc(p: ^Editor, row: ^Editor_Row) -> ui.Dropdown_Cho
 		choices = row.choices,
 		labels = row.choice_labels,
 		value = ui.field_string(&p.value),
-		mask = p.choice_set,
+		marked = row.multiple ? choice_marks(p.choice_set, len(row.choices)) : nil,
 		multiple = row.multiple,
 		searchable = row.kind == .Choice && row.searchable,
 		font_filter = row.font_filter,
@@ -77,9 +77,18 @@ choice_set_label :: proc(labels: []string, mask: u32) -> string {
 	if mask == 0 {return "None"}
 	b := strings.builder_make(context.temp_allocator)
 	for label, i in labels {
-		if !ui.choice_set_has(mask, i) {continue}
+		if mask & (1 << u32(i)) == 0 {continue}
 		if strings.builder_len(b) > 0 {strings.write_string(&b, ", ")}
 		strings.write_string(&b, label)
 	}
 	return strings.to_string(b)
+}
+
+// A multiple choice's marks as the dropdown takes them, parallel to its `count` choices: which
+// options `mask` has on. Allocated from the temp allocator.
+@(private)
+choice_marks :: proc(mask: u32, count: int) -> []bool {
+	marks := make([]bool, count, context.temp_allocator)
+	for &mark, i in marks {mark = mask & (1 << u32(i)) != 0}
+	return marks
 }

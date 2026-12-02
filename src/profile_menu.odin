@@ -58,7 +58,7 @@ Profile_Menu_Entry :: struct {
 Profile_Menu :: struct {
 	using menu: ui.Menu,
 	// Each row's payload keys its entry.
-	entries:    [ui.MENU_MAX_ITEMS]Profile_Menu_Entry,
+	entries:    [MENU_ENTRY_ROWS]Profile_Menu_Entry,
 	count:      int,
 	// The shortcut labels the rows show, as bound when the menu opened: the profiles' slots, then
 	// PROFILE_MENU_NEOVIM_SLOT.
@@ -66,7 +66,7 @@ Profile_Menu :: struct {
 }
 
 // Every visible profile, three content choices and their separator.
-#assert(settings.PROFILE_LIMIT + 4 <= ui.MENU_MAX_ITEMS)
+#assert(settings.PROFILE_LIMIT + 4 <= MENU_ENTRY_ROWS)
 
 // The New Tab with Profile N commands label their rows only in the New tab menu.
 @(private)
@@ -121,11 +121,13 @@ profile_menu_push :: proc(
 		log.errorf("profile menu skipped profile %q: its id is too long", profile_id)
 		return
 	}
+	if menu.count >= len(menu.entries) {return}
 	row := item
 	row.payload = u32(menu.count)
-	added, err := ui.menu_add(&menu.menu, row)
-	if err != nil {log.errorf("adding a profile menu row failed: %v", err)}
-	if !added {return}
+	if err := ui.menu_add(&menu.menu, row); err != nil {
+		log.errorf("adding a profile menu row failed: %v", err)
+		return
+	}
 	menu.entries[menu.count] = entry
 	menu.count += 1
 }

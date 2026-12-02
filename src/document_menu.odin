@@ -138,7 +138,7 @@ Document_Menu_Entry :: struct {
 // w.overlay.
 Document_Menu :: struct {
 	using menu:  ui.Menu,
-	entries:     [ui.MENU_MAX_ITEMS]Document_Menu_Entry,
+	entries:     [MENU_ENTRY_ROWS]Document_Menu_Entry,
 	count:       int,
 	text:        [dynamic]string,
 	url:         ui.Text_Field,
@@ -152,7 +152,7 @@ Document_Menu :: struct {
 	order:           Document_Order,
 	// Each row's eased place, in slots, while a row is lifted and while the rows settle after it; only
 	// while order_moving.
-	order_positions: [ui.MENU_MAX_ITEMS]ui.Motion,
+	order_positions: [MENU_ENTRY_ROWS]ui.Motion,
 	order_moving:    bool,
 	// The row drawn on top while it settles into its slot after a drop.
 	order_settle:    Maybe(int),
@@ -345,7 +345,7 @@ link_submenu_build :: proc(
 		place.placement = placement
 		item := ui.Menu_Item{label = row.label, glyph = row.glyph, enabled = true, payload = transmute(u32)place}
 		if placement == default {item.shortcut = "Default"}
-		if _, err := ui.menu_add(submenu, item); err != nil {log.errorf("adding a placement row failed: %v", err)}
+		if err := ui.menu_add(submenu, item); err != nil {log.errorf("adding a placement row failed: %v", err)}
 	}
 }
 
@@ -792,11 +792,13 @@ document_menu_own :: proc(menu: ^Document_Menu, text: string) -> string {
 // Each row's payload keys its entry; a row the menu could not take gets none.
 @(private = "file")
 document_menu_push :: proc(menu: ^Document_Menu, item: ui.Menu_Item, entry: Document_Menu_Entry = {}) {
+	if menu.count >= len(menu.entries) {return}
 	row := item
 	row.payload = u32(menu.count)
-	added, err := ui.menu_add(&menu.menu, row)
-	if err != nil {log.errorf("adding a document menu row failed: %v", err)}
-	if !added {return}
+	if err := ui.menu_add(&menu.menu, row); err != nil {
+		log.errorf("adding a document menu row failed: %v", err)
+		return
+	}
 	menu.entries[menu.count] = entry
 	menu.count += 1
 }
@@ -1295,17 +1297,17 @@ document_actions_open :: proc(app: ^App, w: ^Window, index: int, x, y: f32) {
 	add :: proc(actions: ^ui.Menu, item: ui.Menu_Item, choice: Link_Choice) {
 		row := item
 		row.payload = transmute(u32)choice
-		if _, err := ui.menu_add(actions, row); err != nil {log.errorf("adding a link action failed: %v", err)}
+		if err := ui.menu_add(actions, row); err != nil {log.errorf("adding a link action failed: %v", err)}
 	}
 	document := Document{entry.target, entry.folder}
 	for row in link_choices(app, document) {
 		if choice, is_choice := row.?; is_choice {
 			add(actions, link_choice_item(app, menu, choice, document), choice)
 		} else {
-			_, _ = ui.menu_add(actions, {separator = true})
+			_ = ui.menu_add(actions, {separator = true})
 		}
 	}
-	_, _ = ui.menu_add(actions, {separator = true})
+	_ = ui.menu_add(actions, {separator = true})
 	scopes, found := document_scopes(app, state.content)
 	for level in Document_Level {
 		if level == entry.level || !found || document_scope_list(scopes, level) == nil {continue}

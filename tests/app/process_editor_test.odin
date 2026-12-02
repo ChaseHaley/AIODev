@@ -97,7 +97,7 @@ process_editor_always_confirms_deletion_and_rejects_changed_subjects :: proc(t: 
 	c := ui.confirmation_current(&w.confirmation)
 	if !testing.expect(t, c != nil && ui.confirmation_asking(&w.confirmation, app.Process_Remove) != nil) {return}
 	testing.expect(t, !c.show_option)
-	testing.expect_value(t, c.focus, ui.Confirm_Button.Cancel)
+	testing.expect_value(t, ui.confirm_focused(c^, w.ui_focus), ui.Confirm_Button.Cancel)
 	app.confirmation_finish(s, w, false)
 	testing.expect_value(t, s.settings.process.padding_groups, "Editors:0:nvim,vim;Tools:8:less")
 	app.editor_process_remove_ask(s, w, 1)

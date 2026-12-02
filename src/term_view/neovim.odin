@@ -1189,8 +1189,10 @@ neovim_run :: proc(
 		if scale < 1 || p.wide {left += (span - advance * scale) / 2}
 		baseline := top + m.cell_height / 2 + (m.baseline - m.cell_height / 2) * scale
 		pen: f32
+		foreground: Maybe([3]f32)
+		if p.wide {foreground = neovim_ink(p).rgb}
 		for g in v.shaped[start:end] {
-			entry, result := glyphs.glyph(b.cache, g.glyph, m.size_px * scale, p.wide)
+			entry, result := glyphs.glyph(b.cache, g.glyph, m.size_px * scale, foreground)
 			if result != .Ok {return result}
 			place(b, entry, {left + pen + g.offset.x * scale, baseline - g.offset.y * scale}, neovim_ink(p))
 			pen += g.advance * scale

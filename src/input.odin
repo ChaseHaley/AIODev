@@ -108,7 +108,13 @@ handle_event :: proc(app: ^App, event: platform.Event) {
 		web_events_process(app)
 	case platform.Window_Moved_Event:
 		if w := window_find(app, e.window); w != nil {web_window_moved(app, w)}
-	case platform.Wake_Event:
+	// AIODev keeps its own theme and dark frame, draws no wallpaper and serves no accessibility tree, so
+	// these ask nothing of it yet.
+	case platform.Wake_Event,
+	     platform.Appearance_Event,
+	     platform.Wallpaper_Event,
+	     platform.Access_Invoke_Event,
+	     platform.Access_Focus_Event:
 	}
 }
 

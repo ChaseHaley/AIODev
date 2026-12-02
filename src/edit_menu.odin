@@ -87,7 +87,7 @@ edit_menu_show :: proc(
 	menu.width = EDIT_MENU_WIDTH
 	for command in rows {
 		if command in EDIT_MENU_GROUP_STARTS && len(menu.items) > 0 {
-			if added, err := ui.menu_add(menu, {separator = true}); !added {
+			if err := ui.menu_add(menu, {separator = true}); err != nil {
 				log.errorf("adding an edit menu separator failed: %v", err)
 				overlay_close(app, w)
 				return
@@ -99,7 +99,7 @@ edit_menu_show :: proc(
 			enabled  = enabled[command],
 			payload  = u32(command),
 		}
-		if added, err := ui.menu_add(menu, row); !added {
+		if err := ui.menu_add(menu, row); err != nil {
 			log.errorf("adding an edit menu row failed: %v", err)
 			overlay_close(app, w)
 			return

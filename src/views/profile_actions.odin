@@ -32,11 +32,11 @@ editor_profile_menu_open :: proc(p: ^Editor, row: ^Editor_Row, parts: Profile_Pa
 	}
 	for item in controls {
 		if !item.hidden {continue}
-		added, err := ui.menu_add(
+		err := ui.menu_add(
 			&p.profile_menu,
 			{label = item.label, enabled = true, checked = item.checked, payload = u32(item.control)},
 		)
-		if err != nil || !added {return}
+		if err != nil {return}
 	}
 	ui.menu_anchor(&p.profile_menu, parts.more.x, parts.more.y + parts.more.height)
 	next: Editor_Mode = Editor_Editing{}

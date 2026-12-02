@@ -23,7 +23,7 @@ settings_factory_reset_cancels_then_replaces_every_category_and_open_page :: pro
 	app.editor_outcome(s, w, .Reset_All)
 	c := ui.confirmation_current(&w.confirmation)
 	if !testing.expect(t, c != nil && ui.confirmation_asking(&w.confirmation, app.Settings_Reset) != nil) {return}
-	testing.expect_value(t, c.focus, ui.Confirm_Button.Cancel)
+	testing.expect_value(t, ui.confirm_focused(c^, w.ui_focus), ui.Confirm_Button.Cancel)
 	app.confirmation_finish(s, w, false)
 	testing.expect_value(t, views.editor_source(&w.editor), updated)
 	testing.expect_value(t, s.settings.font.size, 22)

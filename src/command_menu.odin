@@ -92,12 +92,16 @@ Command_Drag :: union {
 	Command_Lift,
 }
 
+// The most rows a menu whose rows key a fixed table of entries holds: enough for the profiles and content
+// choices in the longest New tab menu.
+MENU_ENTRY_ROWS :: 72
+
 // Rows hold their own copies of what they show, so a settings change behind an open menu leaves nothing
 // dangling; an action looks the command up again when it runs. Which pane and mode the rows are for is
 // w.overlay.
 Command_Menu :: struct {
 	using menu: ui.Menu,
-	entries:    [ui.MENU_MAX_ITEMS]Command_Menu_Entry,
+	entries:    [MENU_ENTRY_ROWS]Command_Menu_Entry,
 	count:      int,
 	text:       [dynamic]string,
 	// What the list is filtered by. It has the keyboard while the list shows.
@@ -312,11 +316,13 @@ command_menu_own :: proc(menu: ^Command_Menu, text: string) -> string {
 // Each row's payload keys its entry; a row the menu could not take gets none.
 @(private = "file")
 command_menu_push :: proc(menu: ^Command_Menu, item: ui.Menu_Item, entry: Command_Menu_Entry = {}) {
+	if menu.count >= len(menu.entries) {return}
 	row := item
 	row.payload = u32(menu.count)
-	added, err := ui.menu_add(&menu.menu, row)
-	if err != nil {log.errorf("adding a command menu row failed: %v", err)}
-	if !added {return}
+	if err := ui.menu_add(&menu.menu, row); err != nil {
+		log.errorf("adding a command menu row failed: %v", err)
+		return
+	}
 	menu.entries[menu.count] = entry
 	menu.count += 1
 }
@@ -736,7 +742,7 @@ command_submenu_open :: proc(app: ^App, w: ^Window, row: int, select_first: bool
 	pane, found := command_pane(app, state.content)
 	if command == nil || !found {return}
 	ui.menu_clear(&sub.menu)
-	add :: proc(sub: ^ui.Submenu, item: ui.Menu_Item) {_, _ = ui.menu_add(&sub.menu, item)}
+	add :: proc(sub: ^ui.Submenu, item: ui.Menu_Item) {_ = ui.menu_add(&sub.menu, item)}
 	// Moving and removing follow a divider of their own.
 	divided := false
 	auto := command_auto_choice(app, w, state.content)

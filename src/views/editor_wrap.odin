@@ -34,7 +34,7 @@ description_wrap :: proc(w: ^Description_Wrap, small: ^ui.Text, s: string, width
 	if w.width == width && w.size == small.size_px {return false}
 	count := w.count
 	w.width, w.size, w.count, w.cut = width, small.size_px, 0, false
-	lines := ui.Wrap_Lines{text = small, s = s, width = width, last_space = -1}
+	lines := ui.Wrap_Lines{text = small, s = s, width = width}
 	for start, end in ui.wrap_next(&lines) {
 		if w.count == DESCRIPTION_LINES {
 			w.lines[w.count - 1][1] = i32(len(s))

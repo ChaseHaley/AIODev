@@ -71,9 +71,9 @@ activity_menu_build :: proc(app: ^App, w: ^Window, kind: Activity_Menu_Kind) -> 
 	ui.menu_clear(menu)
 	s := &app.settings.status
 	add :: proc(menu: ^ui.Menu, item: ui.Menu_Item) -> bool {
-		added, err := ui.menu_add(menu, item)
-		if !added {log.errorf("adding an Activity menu row failed: %v", err)}
-		return added
+		err := ui.menu_add(menu, item)
+		if err != nil {log.errorf("adding an Activity menu row failed: %v", err)}
+		return err == nil
 	}
 	heading :: proc(menu: ^ui.Menu, label: string) -> bool {
 		return add(menu, {label = label, payload = activity_menu_payload(.Heading, 0)})

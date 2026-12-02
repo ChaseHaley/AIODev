@@ -359,7 +359,9 @@ consolas_grid_and_combining_cluster :: proc(t: ^testing.T) {
 		left := f32(columns[i]) * m.cell_width
 		if wide { left += (span - advance * scale) / 2 }
 		baseline := m.cell_height / 2 + (m.baseline - m.cell_height / 2) * scale
-		entry, result := glyphs.glyph(&f.cache, g, SIZE_PX * scale, wide)
+		foreground: Maybe([3]f32)
+		if wide { foreground = [3]f32{1, 1, 1} }
+		entry, result := glyphs.glyph(&f.cache, g, SIZE_PX * scale, foreground)
 		testing.expect_value(t, result, render.Build_Status.Ok)
 		if entry.size.x == 0 { continue }
 		testing.expect_value(t, render.push_glyph(&f.list, {

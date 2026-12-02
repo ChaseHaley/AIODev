@@ -683,8 +683,10 @@ draw_run :: proc(v: ^View, b: ^Builder, face: font.Style, top: f32) -> render.Bu
 		}
 		baseline := top + m.cell_height / 2 + (m.baseline - m.cell_height / 2) * scale
 		pen: f32
+		foreground: Maybe([3]f32)
+		if p.width == .Wide {foreground = p.foreground.rgb}
 		for g in v.shaped[start:end] {
-			entry, result := glyphs.glyph(b.cache, g.glyph, m.size_px * scale, p.width == .Wide)
+			entry, result := glyphs.glyph(b.cache, g.glyph, m.size_px * scale, foreground)
 			if result != .Ok {return result}
 			place(
 				b,

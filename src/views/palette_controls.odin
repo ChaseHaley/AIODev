@@ -346,7 +346,10 @@ choice_dropdown :: proc(p: ^Palette, setting: int) -> ui.Dropdown_Choices {
 		font_filter = s.filter_key != "",
 		min_width   = s.choice_min_width,
 	}
-	if c.multiple {c.mask, _, _ = settings.set_parse(c.choices, current)}
+	if c.multiple {
+		mask, _, _ := settings.set_parse(c.choices, current)
+		c.marked = choice_marks(mask, len(c.choices))
+	}
 	if c.font_filter && p.values.value != nil {
 		show_all, _ := p.values.value(p.values.user, s.filter_key)
 		c.show_all_fonts = show_all == "true"
@@ -414,7 +417,8 @@ choice_outcome :: proc(p: ^Palette, setting: int, outcome: ui.Dropdown_Outcome) 
 		s := &p.settings[setting]
 		if c.multiple {
 			palette_use(p, {kind = .Setting, name = s.key})
-			return choose_setting(p, s.key, settings.set_text(c.choices, c.mask ~ (1 << u32(index))))
+			mask, _, _ := settings.set_parse(c.choices, c.value)
+			return choose_setting(p, s.key, settings.set_text(c.choices, mask ~ (1 << u32(index))))
 		}
 		// Choosing closes the list, which frees its copies.
 		value, clone_error := strings.clone(c.choices[index], context.temp_allocator)

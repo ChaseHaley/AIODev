@@ -198,7 +198,7 @@ tab_menu_add_rows :: proc(app: ^App, w: ^Window, rows: []Maybe(Action)) -> bool 
 			item = {label = tab_menu_action_label(action), payload = u32(action)}
 			item.submenu = action == .Add_Tab_To_Group || action == .Tab_Group_Color
 		}
-		if added, err := ui.menu_add(&w.tab_menu.menu, item); !added {
+		if err := ui.menu_add(&w.tab_menu.menu, item); err != nil {
 			log.errorf("adding a tab menu row failed: %v", err)
 			overlay_close(app, w)
 			return false
@@ -381,7 +381,7 @@ tab_submenu_open :: proc(app: ^App, w: ^Window, row: int, select_first: bool) {
 	}
 	if current, open := sub.row.?; open && current == row && !select_first {return}
 	ui.menu_clear(&sub.menu)
-	add :: proc(sub: ^ui.Submenu, item: ui.Menu_Item) {_, _ = ui.menu_add(&sub.menu, item)}
+	add :: proc(sub: ^ui.Submenu, item: ui.Menu_Item) {_ = ui.menu_add(&sub.menu, item)}
 	if Action(menu.items[row].payload) == .Tab_Group_Color {
 		group := tab_menu_group(w)
 		if group == nil {return}

@@ -136,6 +136,9 @@ Window :: struct {
 	using title_controls: Title_Controls,
 	// The question asked before a destructive change, with its subject; see confirmation.odin.
 	confirmation: Maybe(Confirmation),
+	// Which control has the keyboard and the order Tab walks (ui.Focus). Only the confirmation registers
+	// controls in it; see confirmation_focus_order.
+	ui_focus: ui.Focus,
 	using surfaces: Overlay_Surfaces,
 	workspace_picker: Workspace_Picker,
 	maximized: bool,
@@ -245,6 +248,8 @@ window_prepare :: proc(app: ^App, workspace: ^Workspace) -> ^Window {
 		title = app.app_id,
 		hidden = true,
 		tabbed_title_bar = true,
+		// AIODev's frame stays dark whatever the theme or the system's light or dark setting.
+		dark = true,
 		width = i32(g.surface_width),
 		height = i32(g.surface_height),
 	}
@@ -376,6 +381,7 @@ window_free :: proc(w: ^Window) {
 	workspace_picker_destroy(w)
 	floating_window_destroy(&w.floats)
 	confirmation_clear(w)
+	ui.focus_destroy(&w.ui_focus)
 	pane_motion_destroy(w)
 	panel_wrap_destroy(w)
 	workspace_overview_destroy(w)
