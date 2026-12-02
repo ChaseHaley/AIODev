@@ -133,7 +133,7 @@ Place :: struct {
 	float:     Float,
 	hidden:    bool,
 	tab_focus: u64,
-	// The user grouped a lone pane into this place, so it never ungroups by itself (WORK-710).
+	// The user grouped a lone pane into this place, so it never ungroups by itself (WORK-712).
 	kept:      bool,
 }
 
@@ -678,7 +678,7 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 }
 
 // Closes pane `node` as `remove` does, then ungroups each place around it, innermost first, that is left
-// holding one lone pane, unless the user grouped that pane alone (`Place.kept`, WORK-710). Moves use
+// holding one lone pane, unless the user grouped that pane alone (`Place.kept`, WORK-712). Moves use
 // `remove`, so a place a pane leaves on its way elsewhere stays for the move to judge.
 @(require_results)
 close :: proc(l: ^Layout, node: Node_Id) -> bool {

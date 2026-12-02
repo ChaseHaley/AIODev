@@ -552,7 +552,7 @@ recursive_places_save_and_restore :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, depths, [3]int{1, 1, 2})
 	testing.expect_value(t, counts, [3]int{1, 2, 2})
-	// The left pane was grouped alone, so its place stays when it is left alone again (WORK-710).
+	// The left pane was grouped alone, so its place stays when it is left alone again (WORK-712).
 	testing.expect(t, tree2.nodes[w2.stacks[0].root].(layout.Place).kept)
 	testing.expect(t, !tree2.nodes[w2.stacks[1].root].(layout.Place).kept)
 }

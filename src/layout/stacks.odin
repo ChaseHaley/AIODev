@@ -10,7 +10,7 @@ import "base:runtime"
 // keeps it nested. Reducing a multi-tab place to one tab keeps it as a 1-tab place when that tab holds
 // multiple panes (a Split or nested Place) and dissolves it when only a single Pane remains. Closing a pane
 // (`close`) also ungroups a 1-tab place left with one lone pane. A place the user made from a lone pane
-// (`Place.kept`) never dissolves by itself (WORK-710).
+// (`Place.kept`) never dissolves by itself (WORK-712).
 
 // Whether `id` is a Place node.
 is_place :: proc(l: ^Layout, id: Node_Id) -> bool {

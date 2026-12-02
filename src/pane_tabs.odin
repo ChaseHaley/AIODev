@@ -288,7 +288,7 @@ pane_tab_take_out :: proc(
 	return cur
 }
 
-// Wraps pane `node` in a 1-tab Place (D-116) that stays until the user ungroups it (WORK-710). False when
+// Wraps pane `node` in a 1-tab Place (D-116) that stays until the user ungroups it (WORK-712). False when
 // `node` is already a solo tab of a Place or linked.
 pane_group_pane :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> bool {
 	tree := window_tree(w)

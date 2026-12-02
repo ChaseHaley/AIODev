@@ -661,7 +661,7 @@ nested_places_stay_nested_on_sibling_close_and_promote_up :: proc(t: ^testing.T)
 	testing.expect(t, layout.pane_hidden(&l, x))
 }
 
-// Closing a pane ungroups every 1-tab place it leaves holding one lone pane, innermost first (WORK-710).
+// Closing a pane ungroups every 1-tab place it leaves holding one lone pane, innermost first (WORK-712).
 @(test)
 closing_to_one_pane_ungroups_its_places :: proc(t: ^testing.T) {
 	l: layout.Layout
@@ -689,7 +689,7 @@ closing_to_one_pane_ungroups_its_places :: proc(t: ^testing.T) {
 }
 
 // A group the user made from a lone pane stays when closes leave that pane alone again, in a split or as the
-// last of its tabs, and keeps that through a save and restore (WORK-710).
+// last of its tabs, and keeps that through a save and restore (WORK-712).
 @(test)
 a_lone_pane_group_never_ungroups_by_itself :: proc(t: ^testing.T) {
 	l: layout.Layout

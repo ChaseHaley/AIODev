@@ -104,7 +104,7 @@ Saved_Node :: struct {
 	place:     bool `json:"place,omitempty"`,
 	stacked:   bool `json:"stacked,omitempty"`,
 	hidden:    bool `json:"hidden,omitempty"`,
-	// A place the user made from a lone pane, which never ungroups by itself (WORK-710).
+	// A place the user made from a lone pane, which never ungroups by itself (WORK-712).
 	kept:      bool `json:"kept,omitempty"`,
 }
 
