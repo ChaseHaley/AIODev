@@ -217,6 +217,67 @@ revealing_a_range_with_no_text_changes_nothing :: proc(t: ^testing.T) {
 	testing.expect(t, !views.markdown_reveal(&f.view, 900, 905, 300))
 }
 
+// zt, zz and zb in a rich-Markdown Neovim window (WORK-710): the line goes to the top, middle or bottom
+// inside the page's margin, 'scrolloff' keeps more room, and a margin past half the viewport centres it.
+@(test)
+aligning_places_a_line_at_the_top_middle_or_bottom :: proc(t: ^testing.T) {
+	f: Fixture
+	defer fixture_destroy(&f)
+	source := strings.repeat("paragraph\n\n", 60, context.temp_allocator)
+	if !fixture_init(t, &f, source) {return}
+	fit(&f, 500)
+	visible := 300
+	middle := text_index(&f, "paragraph") + 11 * 30
+	top, height := line_of(&f, middle)
+	caret := render.Rect{0, top, 1, height}
+	pad := int(ui.SPACE_4)
+	first, last := int(top + ui.SPACE_4), int(math.ceil(top + height + ui.SPACE_4))
+	testing.expect(t, views.markdown_scroll_align(&f.view, middle, middle + 9, caret, 0, 0, visible))
+	testing.expect_value(t, f.view.scroll, first - pad)
+	testing.expect(t, views.markdown_scroll_align(&f.view, middle, middle + 9, caret, 0, 20, visible))
+	testing.expect_value(t, f.view.scroll, first - pad - 20)
+	testing.expect(t, views.markdown_scroll_align(&f.view, middle, middle + 9, caret, 1, 0, visible))
+	testing.expect_value(t, f.view.scroll, last + pad - visible)
+	testing.expect(t, views.markdown_scroll_align(&f.view, middle, middle + 9, caret, 1, 20, visible))
+	testing.expect_value(t, f.view.scroll, last + pad + 20 - visible)
+	centred := int(math.round(f32(first + last - visible) / 2))
+	testing.expect(t, views.markdown_scroll_align(&f.view, middle, middle + 9, caret, 0.5, 0, visible))
+	testing.expect_value(t, f.view.scroll, centred)
+	f.view.scroll = 0
+	testing.expect(t, views.markdown_scroll_align(&f.view, middle, middle + 9, caret, 0, 1000, visible))
+	testing.expect(t, abs(f.view.scroll - centred) <= 1)
+	// A line with no text, such as a blank source line, places the caret instead.
+	testing.expect(t, views.markdown_scroll_align(&f.view, 0, 0, caret, 0, 0, visible))
+	testing.expect_value(t, f.view.scroll, first - pad)
+}
+
+// A source line that renders taller than the viewport, such as a long paragraph, places the caret's own
+// row, so zt, zz and zb never leave the caret out of view.
+@(test)
+aligning_a_line_taller_than_the_viewport_places_the_caret :: proc(t: ^testing.T) {
+	f: Fixture
+	defer fixture_destroy(&f)
+	words := strings.repeat("word ", 600, context.temp_allocator)
+	tail := strings.repeat("paragraph\n\n", 20, context.temp_allocator)
+	source := strings.concatenate({"intro\n\n", words, "\n\n", tail}, context.temp_allocator)
+	if !fixture_init(t, &f, source) {return}
+	fit(&f, 500)
+	visible := 300
+	start := text_index(&f, "word")
+	end := start + len(strings.trim_space(words))
+	first_top, _ := line_of(&f, start)
+	if !testing.expect(t, first_top >= 0) {return}
+	at := start + 5 * 300
+	top, height := line_of(&f, at)
+	testing.expect(t, top > first_top)
+	caret := render.Rect{0, top, 1, height}
+	pad := int(ui.SPACE_4)
+	testing.expect(t, views.markdown_scroll_align(&f.view, start, end, caret, 0, 0, visible))
+	testing.expect_value(t, f.view.scroll, int(top + ui.SPACE_4) - pad)
+	testing.expect(t, views.markdown_scroll_align(&f.view, start, end, caret, 1, 0, visible))
+	testing.expect_value(t, f.view.scroll, int(math.ceil(top + height + ui.SPACE_4)) + pad - visible)
+}
+
 @(test)
 matches_draw_in_find_colours_with_the_selected_one_distinct :: proc(t: ^testing.T) {
 	f: Fixture

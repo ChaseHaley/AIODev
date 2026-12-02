@@ -141,6 +141,8 @@ Poll :: struct {
 	markdown_changed: bool,
 	// A rich-Markdown window requested a visual-row gj/gk step.
 	markdown_move: bool,
+	// A rich-Markdown window ran zt, zz or zb (Markdown_State.aligns).
+	markdown_align: bool,
 }
 
 Mouse_Button :: enum u8 {
@@ -654,6 +656,8 @@ notification_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		markdown_state_handle(c, r)
 	case "aiodev_md_visual_move":
 		markdown_visual_move_handle(c, r)
+	case "aiodev_md_align":
+		markdown_align_handle(c, r)
 	case "aiodev_md_floats":
 		markdown_floats_handle(c, r)
 	case "nvim_error_event":

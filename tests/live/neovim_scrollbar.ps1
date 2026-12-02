@@ -3,6 +3,7 @@ param([string] $Name = 'neovim-scrollbar')
 # The scrollbar of each Neovim window (WORK-703): a long file shows one bar, dragging its thumb and
 # pressing its track scroll that window and bring the cursor along, :vsplit gives each window its own bar,
 # a rich Markdown window's bar scrolls its page by pixels, and neovim.scrollbar = false hides every bar.
+# On the rich Markdown page zb, zz and zt put the cursor's line at the bottom, middle and top (WORK-710).
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ctl = Join-Path $repo 'build/aioctl.exe'
@@ -146,6 +147,31 @@ try {
     $pageRange = [int]$state['neovim.scrollbar.0.total'] - [int]$state['neovim.scrollbar.0.visible']
     Check ([int]$state['neovim.scrollbar.0.offset'] -eq $pageRange) "page offset $($state['neovim.scrollbar.0.offset']), end $pageRange"
     Capture '04-markdown-end.png'
+
+    # zb, zz and zt place the cursor's line on the page as Neovim places it in the grid the page hides.
+    # Jumping up from the end leaves the line at the top, so zb is the first to have to move the page.
+    Send-Command '81'
+    $state = Read-State
+    $track = Rect $state 'neovim.scrollbar.0.track'
+    $top, $bottom = $track[1], ($track[1] + $track[3])
+    Invoke-Ctl type 'zb' | Out-Null
+    $state = Wait-Until { param($s)
+        $c = Rect $s 'caret.rect'
+        $c[1] - $top -gt ($bottom - $top) / 2 -and $bottom - ($c[1] + $c[3]) -lt 4 * $c[3]
+    } 'zb to put the line at the bottom'
+    Capture '04a-zb.png'
+    Invoke-Ctl type 'zz' | Out-Null
+    $state = Wait-Until { param($s)
+        $c = Rect $s 'caret.rect'
+        [math]::Abs($c[1] + $c[3] / 2 - ($top + $bottom) / 2) -lt 2 * $c[3]
+    } 'zz to put the line in the middle'
+    Capture '04b-zz.png'
+    Invoke-Ctl type 'zt' | Out-Null
+    $state = Wait-Until { param($s)
+        $c = Rect $s 'caret.rect'
+        $c[1] -ge $top -and $c[1] - $top -lt 3 * $c[3]
+    } 'zt to put the line at the top'
+    Capture '04c-zt.png'
 
     # The setting hides every bar, and the track's place goes back to Neovim.
     Invoke-Aio @('settings.set', '--name', 'neovim.scrollbar', 'false')

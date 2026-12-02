@@ -644,6 +644,44 @@ neovim_md_process_visual_moves :: proc(app: ^App, pane: ^Neovim_Pane) {
 	}
 }
 
+// --- zt / zz / zb ---
+
+// Where each of zt, zz and zb puts the cursor's line, as views.markdown_scroll_align's `place`.
+@(private = "file")
+NEOVIM_MD_ALIGN_PLACE := [neovim.Markdown_Align]f32 {
+	.Top    = 0,
+	.Center = 0.5,
+	.Bottom = 1,
+}
+
+// Scrolls each rich-Markdown page whose window ran zt, zz or zb so the cursor's line takes that place on
+// the page, as Neovim places it in its own grid, which the page hides.
+@(private)
+neovim_md_process_aligns :: proc(app: ^App, pane: ^Neovim_Pane) {
+	ms := &pane.client.markdown
+	if len(ms.aligns) == 0 {return}
+	defer clear(&ms.aligns)
+	for request in ms.aligns {
+		mw := neovim.markdown_window_find(ms, request.window)
+		if !neovim_md_active(app, mw) {continue}
+		buf := neovim.markdown_buffer_find(ms, mw.buffer)
+		win := neovim_md_win_find(pane, request.window)
+		if buf == nil || win == nil || len(win.view.lines) == 0 {continue}
+		start, end := neovim.markdown_line_bounds(buf, request.line)
+		caret_src := neovim.markdown_pos_to_offset(buf, request.line, request.column)
+		caret_disp := markdown.live_display(&win.document, caret_src)
+		caret, _, _ := views.markdown_caret_at(&win.view, &win.document, caret_disp)
+		_ = views.markdown_scroll_align(
+			&win.view, markdown.live_display(&win.document, start), markdown.live_display(&win.document, end),
+			caret, NEOVIM_MD_ALIGN_PLACE[request.align], request.scrolloff * views.markdown_line(&win.view),
+			int(win.viewport.height),
+		)
+		// The command left the cursor on that line; its report must not scroll the page again.
+		win.revealed_init = true
+		win.revealed_line, win.revealed_col = request.line, request.column
+	}
+}
+
 // Resets stored visual goal_x for all rich-Markdown windows in `pane` after non-gj/gk input.
 @(private)
 neovim_md_reset_goal :: proc(pane: ^Neovim_Pane) {

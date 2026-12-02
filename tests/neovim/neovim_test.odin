@@ -2589,6 +2589,10 @@ md_has_move :: proc(c: ^neovim.Client, _: rawptr) -> bool {
 	return len(c.markdown.visual_moves) > 0
 }
 
+md_has_align :: proc(c: ^neovim.Client, _: rawptr) -> bool {
+	return len(c.markdown.aligns) > 0
+}
+
 md_text_contains :: proc(c: ^neovim.Client, data: rawptr) -> bool {
 	if len(c.markdown.buffers) == 0 {return false}
 	return strings.contains(neovim.markdown_buffer_text(&c.markdown.buffers[0]), (^string)(data)^)
@@ -2669,6 +2673,29 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 		testing.expect_value(t, c.markdown.visual_moves[0].direction, 1)
 		testing.expect_value(t, c.markdown.visual_moves[0].count, 1)
 	}
+
+	// zt, zz and zb report the line the command left the cursor on, after a count moves it, with the
+	// window's 'scrolloff' (WORK-710).
+	clear(&c.markdown.aligns)
+	testing.expect_value(t, neovim.input(&c, ":set scrolloff=2<CR>3zt"), neovim.Error.None)
+	if testing.expect(t, wait_until(&c, nil, md_has_align), "zt did not emit aiodev_md_align") {
+		testing.expect_value(t, c.markdown.aligns[0].align, neovim.Markdown_Align.Top)
+		testing.expect_value(t, c.markdown.aligns[0].line, 3)
+		testing.expect_value(t, c.markdown.aligns[0].scrolloff, 2)
+	}
+	clear(&c.markdown.aligns)
+	testing.expect_value(t, neovim.input(&c, "5zz"), neovim.Error.None)
+	if testing.expect(t, wait_until(&c, nil, md_has_align), "zz did not emit aiodev_md_align") {
+		testing.expect_value(t, c.markdown.aligns[0].align, neovim.Markdown_Align.Center)
+		testing.expect_value(t, c.markdown.aligns[0].line, 5)
+	}
+	clear(&c.markdown.aligns)
+	testing.expect_value(t, neovim.input(&c, "1z-"), neovim.Error.None)
+	if testing.expect(t, wait_until(&c, nil, md_has_align), "z- did not emit aiodev_md_align") {
+		testing.expect_value(t, c.markdown.aligns[0].align, neovim.Markdown_Align.Bottom)
+		testing.expect_value(t, c.markdown.aligns[0].line, 1)
+	}
+	testing.expect_value(t, neovim.input(&c, ":set scrolloff=0<CR>"), neovim.Error.None)
 
 	// Checkbox toggle via nvim_buf_set_text is undoable with u.
 	buf_id := c.markdown.windows[0].buffer

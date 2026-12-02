@@ -62,6 +62,24 @@ Markdown_Visual_Move :: struct {
 	count:     int,
 }
 
+// Where zt, zz and zb (and z<CR>, z., z-) put the cursor's line in a rich-Markdown window.
+Markdown_Align :: enum u8 {
+	Top,
+	Center,
+	Bottom,
+}
+
+// A zt, zz or zb run in a rich-Markdown window, with the cursor where the command left it and the
+// window's 'scrolloff', so AIODev can place that line on its rendered page.
+Markdown_Align_Request :: struct {
+	window:    i64,
+	align:     Markdown_Align,
+	// 1-based line, 0-based byte column.
+	line:      int,
+	column:    int,
+	scrolloff: int,
+}
+
 // A cursor-anchored float (e.g. completion menu, docs, scrollbar, LSP hover) bound to a
 // rich-Markdown window so AIODev shifts it to align with the proportional Markdown cursor.
 Markdown_Anchored_Float :: struct {
@@ -78,6 +96,7 @@ Markdown_State :: struct {
 	mode:            Markdown_Mode,
 	hlsearch:        bool,
 	visual_moves:    [dynamic]Markdown_Visual_Move,
+	aligns:          [dynamic]Markdown_Align_Request,
 	generation:      u64,
 }
 
@@ -88,8 +107,8 @@ MARKDOWN_MAX_MATCHES :: 4096
 
 // Lua side of the rich Markdown bridge, executed once after ATTACH_LUA.
 // Keeps buffer text in sync via nvim_buf_attach, reports per-window cursor/visual/hlsearch state,
-// exposes :AioMarkdownToggle/:AioMarkdownEnable/:AioMarkdownDisable, routes gj/gk to AIODev while
-// rich rendering is active, and debounces :silent! update autosave for rich-Markdown buffers.
+// exposes :AioMarkdownToggle/:AioMarkdownEnable/:AioMarkdownDisable, routes gj/gk and zt/zz/zb to AIODev
+// while rich rendering is active, and debounces :silent! update autosave for rich-Markdown buffers.
 @(private)
 MARKDOWN_LUA :: `local channel
 for _, chan in ipairs(vim.api.nvim_list_chans()) do
@@ -208,6 +227,18 @@ local function ensure_attached(buf)
 	end
 	vim.keymap.set({'n', 'x'}, 'gj', visual_step(1), { buffer = buf, expr = true, silent = true })
 	vim.keymap.set({'n', 'x'}, 'gk', visual_step(-1), { buffer = buf, expr = true, silent = true })
+	-- Neovim scrolls its own grid, which the rendered page hides, so the page is told to follow.
+	local function align(keys, where)
+		return function()
+			if not is_rich_win(0) then return keys end
+			return keys .. "<Cmd>lua _G._aiodev_md_align('" .. where .. "')<CR>"
+		end
+	end
+	for keys, where in pairs({
+		zt = 'top', ['z<CR>'] = 'top', zz = 'center', ['z.'] = 'center', zb = 'bottom', ['z-'] = 'bottom',
+	}) do
+		vim.keymap.set({'n', 'x'}, keys, align(keys, where), { buffer = buf, expr = true, silent = true })
+	end
 end
 local function report_windows()
 	report_pending = false
@@ -335,6 +366,11 @@ end
 local deco_ns = vim.api.nvim_create_namespace('aiodev_markdown_floats')
 vim.api.nvim_set_decoration_provider(deco_ns, { on_start = function() pcall(sync_floats) end })
 _G._aiodev_md_report = schedule_report
+_G._aiodev_md_align = function(where)
+	local win = vim.api.nvim_get_current_win()
+	local cur = vim.api.nvim_win_get_cursor(win)
+	vim.rpcnotify(channel, 'aiodev_md_align', win, where, cur[1], cur[2], vim.o.scrolloff)
+end
 _G._aiodev_md_flush_all = function()
 	for buf, _ in pairs(attached) do flush_save(buf) end
 end
@@ -392,6 +428,7 @@ markdown_state_destroy :: proc(c: ^Client) {
 	delete(m.hidden_floats)
 	delete(m.anchored_floats)
 	delete(m.visual_moves)
+	delete(m.aligns)
 	m^ = {}
 }
 
@@ -765,6 +802,43 @@ markdown_visual_move_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		count     = max(count, 1),
 	})
 	c.events.markdown_move = true
+}
+
+// Handles `aiodev_md_align`: [win, "top" | "center" | "bottom", line, column, scrolloff].
+@(private)
+markdown_align_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
+	params, ok := tuple_open(r)
+	if !ok || params.remaining != 5 {return}
+	defer _ = tuple_close(&params)
+	win_val, win_ok := tuple_next(&params)
+	where_bytes, where_ok := tuple_bytes(&params)
+	line, line_ok := tuple_int(&params)
+	column, column_ok := tuple_int(&params)
+	scrolloff, scrolloff_ok := tuple_int(&params)
+	if !win_ok || win_val.kind != .Integer || !where_ok || !line_ok || !column_ok || !scrolloff_ok {return}
+	align: Markdown_Align
+	switch string(where_bytes) {
+	case "top":
+		align = .Top
+	case "center":
+		align = .Center
+	case "bottom":
+		align = .Bottom
+	case:
+		return
+	}
+	request := Markdown_Align_Request {
+		window    = win_val.integer,
+		align     = align,
+		line      = max(line, 1),
+		column    = max(column, 0),
+		scrolloff = max(scrolloff, 0),
+	}
+	if _, err := append(&c.markdown.aligns, request); err != nil {
+		c.fault = .Out_Of_Memory
+		return
+	}
+	c.events.markdown_align = true
 }
 
 // Handles `aiodev_md_floats`: [[hidden_win, ...], [float_win, target_win, ...]].

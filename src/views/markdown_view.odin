@@ -1199,10 +1199,10 @@ markdown_select_all :: proc(v: ^Markdown_View, doc: ^markdown.Document) {
 	v.anchor, v.head = 0, len(doc.text)
 }
 
-// Scrolls a range of the text into view as a terminal does a match: left alone when it already shows,
-// otherwise with its first line at the middle. `visible` is the viewport's height.
-markdown_reveal :: proc(v: ^Markdown_View, start, end, visible: int) -> bool {
-	top, bottom := max(f32), min(f32)
+// The top and bottom of the lines showing text from `start` to `end`, in the view's own coordinates.
+@(private = "file")
+range_band :: proc(v: ^Markdown_View, start, end: int) -> (top, bottom: f32, found: bool) {
+	top, bottom = max(f32), min(f32)
 	scan: for line in v.lines {
 		for i in 0 ..< line.run_count {
 			run := v.runs[line.first_run + i]
@@ -1211,11 +1211,43 @@ markdown_reveal :: proc(v: ^Markdown_View, start, end, visible: int) -> bool {
 			top, bottom = min(top, line.top), max(bottom, line.top + line.height)
 		}
 	}
-	if top > bottom {return false}
+	return top, bottom, top <= bottom
+}
+
+// Scrolls a range of the text into view as a terminal does a match: left alone when it already shows,
+// otherwise with its first line at the middle. `visible` is the viewport's height.
+markdown_reveal :: proc(v: ^Markdown_View, start, end, visible: int) -> bool {
+	top, bottom, found := range_band(v, start, end)
+	if !found {return false}
 	inset := ui.SPACE_4 * v.scale
 	first, last := int(top + inset), int(math.ceil(bottom + inset))
 	if first >= v.scroll && last <= v.scroll + visible {return false}
 	return markdown_scroll_by(v, first - visible / 2 - v.scroll, visible)
+}
+
+// Scrolls the lines showing text from `start` to `end` to a place in a viewport `visible` high, as Neovim's
+// zt, zz and zb place the cursor's line: `place` 0 puts them at the top, 1 at the bottom and 0.5 in the
+// middle, with the page's own margin and `margin` more between them and the edge, as 'scrolloff' keeps
+// lines there. Lines that hold no text, or that are taller than the viewport, give way to `caret`, in the
+// view's own coordinates, so the caret still shows.
+markdown_scroll_align :: proc(
+	v: ^Markdown_View,
+	start, end: int,
+	caret: render.Rect,
+	place: f32,
+	margin, visible: int,
+) -> bool {
+	inset := ui.SPACE_4 * v.scale
+	pad := int(inset)
+	top, bottom, found := range_band(v, start, end)
+	if !found || int(math.ceil(bottom - top)) + 2 * pad > visible {top, bottom = caret.y, caret.y + caret.height}
+	first, last := int(top + inset), int(math.ceil(bottom + inset))
+	// As Neovim does, a margin too large for the window leaves the lines in its middle.
+	room := clamp(margin, 0, max(0, (visible - (last - first) - 2 * pad) / 2))
+	above := first - pad - room
+	below := last + pad + room - visible
+	target := int(math.round(f32(above) + place * f32(below - above)))
+	return markdown_scroll_by(v, target - v.scroll, visible)
 }
 
 // The top of the first line showing `offset` or text after it, in the view's own coordinates.

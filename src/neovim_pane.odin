@@ -320,7 +320,10 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if polled.markdown_move {
 		neovim_md_process_visual_moves(app, pane)
 	}
-	if polled.flushed || polled.markdown_changed {
+	if polled.markdown_align {
+		neovim_md_process_aligns(app, pane)
+	}
+	if polled.flushed || polled.markdown_changed || polled.markdown_align {
 		for w in app.windows {
 			for shown in w.panes {if shown.content == content {w.dirty = true}}
 			if hidden_panes_previewing(app, w, content) {w.dirty = true}
