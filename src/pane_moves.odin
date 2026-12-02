@@ -621,7 +621,7 @@ pane_remove :: proc(
 		for w in app.windows {if w.workspace == workspace {pane_motion_close_arm(app, w, &tab.tree, node)}}
 	}
 	floating := layout.float_is_root(&tab.tree, node)
-	if !layout.remove(&tab.tree, node) {return}
+	if !layout.close(&tab.tree, node) {return}
 	if pane_owns_session(content.kind) {session_close(app, content.id)}
 	workspace_mutation_finish(app, workspace, {.Structure})
 	tab_update_title(app, tab)

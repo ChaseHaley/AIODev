@@ -8,7 +8,9 @@ import "base:runtime"
 // Every tab except the shown one is hidden, marked on its root: its panes keep running, take no space and
 // never hold focus. Places may nest arbitrarily inside tabs; closing the last sibling beside a nested place
 // keeps it nested. Reducing a multi-tab place to one tab keeps it as a 1-tab place when that tab holds
-// multiple panes (a Split or nested Place) and dissolves it when only a single Pane remains.
+// multiple panes (a Split or nested Place) and dissolves it when only a single Pane remains. Closing a pane
+// (`close`) also ungroups a 1-tab place left with one lone pane. A place the user made from a lone pane
+// (`Place.kept`) never dissolves by itself (WORK-710).
 
 // Whether `id` is a Place node.
 is_place :: proc(l: ^Layout, id: Node_Id) -> bool {
@@ -480,7 +482,8 @@ in_stack :: proc(l: ^Layout, id: Node_Id) -> bool {
 // Detaches `id` from its parent without vacating `id`, returning the surviving sibling (or INVALID_NODE if
 // the tree emptied). When a Place drops from 2 tabs to 1 tab, it stays as a 1-tab Place if that tab holds
 // multiple panes (Split or nested Place) and dissolves back into the Pane if only a single Pane remains
-// (D-116). When a 1-tab Place loses its sole tab, the Place itself collapses out of its parent.
+// (D-116), unless the user grouped a lone pane into it (`kept`). When a 1-tab Place loses its sole tab, the
+// Place itself collapses out of its parent.
 @(private)
 node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := true) -> Node_Id {
 	parent := parent_of(l, id)
@@ -520,7 +523,7 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := tr
 		// D-116 2 -> 1 rule: dissolve only when dropping from 2+ tabs to 1 tab of a single lone Pane.
 		if dissolve && branch.stacked && grandparent != INVALID_NODE {
 			if p, ok := l.nodes[grandparent].(Place); ok {
-				if _, lone := l.nodes[sibling].(Pane); lone {
+				if _, lone := l.nodes[sibling].(Pane); lone && !p.kept {
 					node_replace(l, parent_of(l, grandparent), grandparent, sibling)
 					if p.linked {node_set_linked(l, sibling, true)}
 					if p.floating {node_set_float(l, sibling, true, p.float)}
@@ -539,9 +542,10 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := tr
 }
 
 // Wraps `node` (a Pane or non-stacked Split) in a new 1-tab Place (pane group, D-116), transferring any
-// detached/hidden marks onto the Place so its position and visibility stay intact. Returns the Place node.
+// detached/hidden marks onto the Place so its position and visibility stay intact. `kept` marks a group the
+// user made from a lone pane, which never dissolves by itself. Returns the Place node.
 @(require_results)
-place_wrap :: proc(l: ^Layout, node: Node_Id) -> (Node_Id, runtime.Allocator_Error) {
+place_wrap :: proc(l: ^Layout, node: Node_Id, kept := false) -> (Node_Id, runtime.Allocator_Error) {
 	if int(node) >= len(l.nodes) {return INVALID_NODE, .Invalid_Argument}
 	switch n in l.nodes[node] {
 	case Vacant, Place:
@@ -575,6 +579,7 @@ place_wrap :: proc(l: ^Layout, node: Node_Id) -> (Node_Id, runtime.Allocator_Err
 			float     = frame,
 			hidden    = hidden,
 			tab_focus = focus_order,
+			kept      = kept,
 		},
 	)
 	node_replace(l, parent, node, place)
@@ -611,6 +616,18 @@ place_ungroup :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	}
 	l.nodes[place_node] = Vacant{}
 	return true
+}
+
+// Whether `id` is one lone pane, alone or under 1-tab places only.
+@(private)
+place_lone :: proc(l: ^Layout, id: Node_Id) -> bool {
+	#partial switch node in l.nodes[id] {
+	case Pane:
+		return true
+	case Place:
+		return place_lone(l, node.child)
+	}
+	return false
 }
 
 // Promotes a nested Place's tabs up one level into its enclosing Place (D-116). When the nested Place is a

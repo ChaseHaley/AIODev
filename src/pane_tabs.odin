@@ -288,13 +288,14 @@ pane_tab_take_out :: proc(
 	return cur
 }
 
-// Wraps pane `node` in a 1-tab Place (D-116). False when `node` is already a solo tab of a Place or linked.
+// Wraps pane `node` in a 1-tab Place (D-116) that stays until the user ungroups it (WORK-710). False when
+// `node` is already a solo tab of a Place or linked.
 pane_group_pane :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> bool {
 	tree := window_tree(w)
 	if tree == nil || int(node) >= len(tree.nodes) {return false}
 	if layout.link_root(tree, node) != layout.INVALID_NODE {return false}
 	if layout.has_place(tree, node) && layout.stack_tab(tree, node) == node {return false}
-	if _, err := layout.place_wrap(tree, node); err != nil {return false}
+	if _, err := layout.place_wrap(tree, node, kept = true); err != nil {return false}
 	pane_motion_arm(w, .Move)
 	window_relayout(app, w)
 	pane_tab_store(app, w)

@@ -104,6 +104,8 @@ Saved_Node :: struct {
 	place:     bool `json:"place,omitempty"`,
 	stacked:   bool `json:"stacked,omitempty"`,
 	hidden:    bool `json:"hidden,omitempty"`,
+	// A place the user made from a lone pane, which never ungroups by itself (WORK-710).
+	kept:      bool `json:"kept,omitempty"`,
 }
 
 // Bounds are fractions of the tab's content area; see layout.Float.
@@ -318,7 +320,7 @@ layout_tree_encode :: proc(
 		}
 		if node.linked {layout_link_encode(app, flat[i:], &nodes[i])}
 		nodes[i].float = layout_float_encode(node.floating, node.float)
-		nodes[i].stacked, nodes[i].hidden = node.stacked, node.hidden
+		nodes[i].stacked, nodes[i].hidden, nodes[i].kept = node.stacked, node.hidden, node.kept
 	}
 	return nodes, focus, true
 }
@@ -795,6 +797,7 @@ layout_tree_decode :: proc(saved: ^Saved_Tab, tree: ^layout.Layout) -> bool {
 			linked  = node.linked,
 			stacked = node.stacked,
 			hidden  = node.hidden,
+			kept    = node.kept,
 		}
 		if len(node.float) == 1 {flat[i].floating, flat[i].float = true, layout_float_decode(node.float[0])}
 	}

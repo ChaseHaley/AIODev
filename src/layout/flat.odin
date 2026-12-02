@@ -35,6 +35,8 @@ Flat_Node :: struct {
 	float:         Float,
 	stacked:       bool,
 	hidden:        bool,
+	// A place the user made from a lone pane, which never ungroups by itself.
+	kept:          bool,
 }
 
 // Appends the tree in flat form and returns the index of its focused pane, 0 when focus is elsewhere.
@@ -69,6 +71,7 @@ flatten_node :: proc(l: ^Layout, id: Node_Id, out: ^[dynamic]Flat_Node, focus: ^
 			floating = node.floating,
 			float    = node.float,
 			hidden   = node.hidden,
+			kept     = node.kept,
 		}
 		append(out, flat)
 		child := flatten_node(l, node.child, out, focus)
@@ -164,6 +167,7 @@ unflatten_node :: proc(
 			floating = floating,
 			float    = floating ? float_import(node.float) : {},
 			hidden   = node.hidden,
+			kept     = node.kept,
 		}
 		return true
 	}

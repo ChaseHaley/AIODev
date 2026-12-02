@@ -660,3 +660,66 @@ nested_places_stay_nested_on_sibling_close_and_promote_up :: proc(t: ^testing.T)
 	testing.expect(t, layout.pane_hidden(&l, q))
 	testing.expect(t, layout.pane_hidden(&l, x))
 }
+
+// Closing a pane ungroups every 1-tab place it leaves holding one lone pane, innermost first (WORK-710).
+@(test)
+closing_to_one_pane_ungroups_its_places :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	testing.expect_value(t, layout.init(&l, terminal(1)), nil)
+	b, err := layout.split(&l, l.root, .Horizontal, 0.5, terminal(2))
+	testing.expect_value(t, err, nil)
+	c, c_err := layout.split_direction(&l, b, .Down, 0.5, terminal(3))
+	testing.expect_value(t, c_err, nil)
+	outer, outer_err := layout.place_wrap(&l, layout.find_group(&l, {terminal(2), terminal(3)}))
+	testing.expect_value(t, outer_err, nil)
+	d, d_err := layout.split(&l, c, .Horizontal, 0.5, terminal(4))
+	testing.expect_value(t, d_err, nil)
+	inner, inner_err := layout.place_wrap(&l, layout.find_group(&l, {terminal(3), terminal(4)}))
+	testing.expect_value(t, inner_err, nil)
+	// A | Outer[ B / Inner[ C | D ] ]: closing B leaves Inner, still two panes, nested in Outer.
+	testing.expect(t, layout.close(&l, b))
+	testing.expect_value(t, layout.parent_place(&l, inner), outer)
+	testing.expect_value(t, len(stacks_of(&l)), 2)
+	// Closing D leaves C alone in both, so both ungroup.
+	testing.expect(t, layout.close(&l, d))
+	testing.expect_value(t, len(stacks_of(&l)), 0)
+	testing.expect(t, !layout.has_place(&l, layout.find_content(&l, terminal(3))))
+	testing.expect_value(t, len(placed(&l)), 2)
+}
+
+// A group the user made from a lone pane stays when closes leave that pane alone again, in a split or as the
+// last of its tabs, and keeps that through a save and restore (WORK-710).
+@(test)
+a_lone_pane_group_never_ungroups_by_itself :: proc(t: ^testing.T) {
+	l: layout.Layout
+	defer layout.destroy(&l)
+	testing.expect_value(t, layout.init(&l, terminal(1)), nil)
+	b, err := layout.split(&l, l.root, .Horizontal, 0.5, terminal(2))
+	testing.expect_value(t, err, nil)
+	group, group_err := layout.place_wrap(&l, b, kept = true)
+	testing.expect_value(t, group_err, nil)
+	c, c_err := layout.split_direction(&l, b, .Down, 0.5, terminal(3))
+	testing.expect_value(t, c_err, nil)
+	testing.expect_value(t, layout.stack_root(&l, c), group)
+	testing.expect(t, layout.close(&l, c))
+	testing.expect_value(t, layout.stack_root(&l, b), group)
+	d, d_err := layout.stack_insert(&l, b, 1, terminal(4))
+	testing.expect_value(t, d_err, nil)
+	testing.expect_value(t, layout.stack_count(&l, group), 2)
+	testing.expect(t, layout.close(&l, d))
+	testing.expect_value(t, layout.stack_root(&l, b), group)
+	testing.expect_value(t, len(stacks_of(&l)), 1)
+
+	flat := make([dynamic]layout.Flat_Node, context.temp_allocator)
+	focus, flat_ok := layout.flatten(&l, &flat)
+	testing.expect(t, flat_ok)
+	restored: layout.Layout
+	defer layout.destroy(&restored)
+	testing.expect(t, layout.unflatten(&restored, flat[:], focus, {.Terminal}))
+	lone := layout.find_content(&restored, terminal(2))
+	e, e_err := layout.split_direction(&restored, lone, .Down, 0.5, terminal(5))
+	testing.expect_value(t, e_err, nil)
+	testing.expect(t, layout.close(&restored, e))
+	testing.expect(t, layout.has_place(&restored, lone))
+}

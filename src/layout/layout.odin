@@ -133,6 +133,8 @@ Place :: struct {
 	float:     Float,
 	hidden:    bool,
 	tab_focus: u64,
+	// The user grouped a lone pane into this place, so it never ungroups by itself (WORK-710).
+	kept:      bool,
 }
 
 Node :: union {
@@ -672,6 +674,24 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 	}
 	l.nodes[node] = Vacant{}
 	links_repair(l)
+	return true
+}
+
+// Closes pane `node` as `remove` does, then ungroups each place around it, innermost first, that is left
+// holding one lone pane, unless the user grouped that pane alone (`Place.kept`, WORK-710). Moves use
+// `remove`, so a place a pane leaves on its way elsewhere stays for the move to judge.
+@(require_results)
+close :: proc(l: ^Layout, node: Node_Id) -> bool {
+	around := make([dynamic]Node_Id, context.temp_allocator)
+	for place := parent_place(l, node); place != INVALID_NODE; place = parent_place(l, place) {
+		append(&around, place)
+	}
+	if !remove(l, node) {return false}
+	// `remove` allocates nothing, so a place it vacated is Vacant here, never a new node.
+	for place in around {
+		p, ok := l.nodes[place].(Place)
+		if ok && !p.kept && place_lone(l, p.child) {_ = place_ungroup(l, place)}
+	}
 	return true
 }
 
