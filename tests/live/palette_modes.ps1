@@ -90,9 +90,6 @@ try {
     Shot 'tabs-scope'
 
     Invoke-Aio key Tab
-    Invoke-Aio expect state 'palette.mode=panes'
-    Invoke-Aio expect state 'palette.prefix=p:'
-    Invoke-Aio key Tab
     Invoke-Aio expect state 'palette.mode=workspaces'
     Invoke-Aio expect state 'palette.prefix=w:'
     Invoke-Aio key Tab
@@ -104,7 +101,7 @@ try {
     Invoke-Aio expect state 'palette.prefix='
     Write-Output 'PASS Tab cycles scopes and returns to all'
 
-    foreach ($mode in @('commands', 'settings', 'workspaces', 'panes', 'tabs', 'all')) {
+    foreach ($mode in @('commands', 'settings', 'workspaces', 'tabs', 'panes', 'all')) {
         Invoke-Aio key Shift+Tab
         Invoke-Aio expect state "palette.mode=$mode"
         Invoke-Aio expect state 'palette.query=aio'
@@ -112,9 +109,10 @@ try {
     Write-Output 'PASS Shift+Tab cycles modes backwards, wraps and preserves the query'
 
     Invoke-Aio key Tab
-    Invoke-Aio expect state 'palette.mode=tabs'
+    Invoke-Aio expect state 'palette.mode=panes'
+    Assert-Match (Read-State)['palette.prefix'] 'p:' 'Tab from all enters panes, left of tabs'
     $state = Read-State
-    foreach ($mode in @('commands', 'settings', 'all', 'panes', 'tabs', 'workspaces')) {
+    foreach ($mode in @('commands', 'settings', 'all', 'tabs', 'panes', 'workspaces')) {
         $state = Read-State
         $rect = @($state["palette.mode.$mode"] -split ',' | ForEach-Object { [double]$_ })
         $x = [int]($rect[0] + $rect[2]/2)
@@ -132,7 +130,8 @@ try {
     Invoke-Aio expect state 'palette.query=aio'
     Write-Output 'PASS Backspace at query start returns to All without changing the query'
 
-    # p: lists every pane; Enter on the first, the one the split left, focuses it again.
+    # p: lists every pane, and finds them by their workspace's name; Enter on the first, the one the
+    # split left, focuses it again.
     Invoke-Aio key Esc
     Invoke-Aio command pane.split_right
     $splitPane = (Read-State)['panes.focused']
@@ -142,6 +141,10 @@ try {
     Invoke-Aio expect state 'palette.prefix=p:'
     Invoke-Aio expect state 'palette.items=2'
     Shot 'panes-scope'
+    Invoke-Aio type 'palette test'
+    Invoke-Aio expect state 'palette.query=palette test'
+    Invoke-Aio expect state 'palette.items=2'
+    Write-Output 'PASS p: finds both panes by their workspace name'
     Invoke-Aio key Enter
     Invoke-Aio expect state 'palette.open=false'
     $state = Read-State

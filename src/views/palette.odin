@@ -69,8 +69,8 @@ Palette_Kind :: enum {
 
 Palette_Mode :: enum {
 	All,
-	Tabs,
 	Panes,
+	Tabs,
 	Workspaces,
 	Settings,
 	Commands,
@@ -84,8 +84,8 @@ Palette_Mode_Info :: struct {
 
 @(private) PALETTE_MODES := [Palette_Mode]Palette_Mode_Info {
 	.All         = {"All", "all", "", "Search everything", .Grid},
-	.Tabs        = {"Tabs", "tabs", "t:", "Search tabs", .Layout_Top},
 	.Panes       = {"Panes", "panes", "p:", "Search panes", .Split_Right},
+	.Tabs        = {"Tabs", "tabs", "t:", "Search tabs", .Layout_Top},
 	.Workspaces  = {"Workspaces", "workspaces", "w:", "Search workspaces", .Workspace},
 	.Settings    = {"Settings", "settings", "s:", "Search settings", .Settings},
 	.Commands    = {"Commands", "commands", "c:", "Search commands", .Command},
@@ -93,8 +93,8 @@ Palette_Mode_Info :: struct {
 
 @(private) PALETTE_CYCLE := [?]Palette_Mode {
 	.All,
-	.Tabs,
 	.Panes,
+	.Tabs,
 	.Workspaces,
 	.Settings,
 	.Commands,
@@ -104,8 +104,8 @@ Palette_Mode_Info :: struct {
 // fit the 512 DIP bar of a 560 DIP wide window.
 @(private) PALETTE_MODE_WIDTHS := [Palette_Mode]f32 {
 	.All = 56,
-	.Tabs = 68,
 	.Panes = 76,
+	.Tabs = 68,
 	.Workspaces = 112,
 	.Settings = 88,
 	.Commands = 108,

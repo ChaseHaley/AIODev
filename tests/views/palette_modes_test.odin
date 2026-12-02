@@ -133,8 +133,8 @@ palette_tab_cycles_every_mode :: proc(t: ^testing.T) {
 	defer views.palette_destroy(&p)
 	views.palette_open(&p, &registry)
 	order := [?]views.Palette_Mode {
-		.Tabs,
 		.Panes,
+		.Tabs,
 		.Workspaces,
 		.Settings,
 		.Commands,
@@ -147,7 +147,7 @@ palette_tab_cycles_every_mode :: proc(t: ^testing.T) {
 		testing.expect_value(t, views.palette_mode_prefix(p.mode) != "", expected != .All)
 	}
 	views.palette_text(&p, &registry, "pane")
-	for expected in ([?]views.Palette_Mode{.Commands, .Settings, .Workspaces, .Panes, .Tabs, .All}) {
+	for expected in ([?]views.Palette_Mode{.Commands, .Settings, .Workspaces, .Tabs, .Panes, .All}) {
 		p.selected, p.scroll = 3, 2
 		outcome, _ := views.palette_key(&p, &registry, key({key = .Tab, modifiers = {.Shift}}))
 		testing.expect_value(t, outcome, views.Outcome.Changed)
@@ -538,7 +538,7 @@ palette_scope_tabs_preserve_the_query_and_caret :: proc(t: ^testing.T) {
 		views.palette_open(&p, &registry)
 		views.palette_text(&p, &registry, "pane")
 		p.query.cursor, p.query.anchor = 2, 1
-		for mode in ([?]views.Palette_Mode{.Tabs, .Panes, .Workspaces, .Settings, .Commands, .All}) {
+		for mode in ([?]views.Palette_Mode{.Panes, .Tabs, .Workspaces, .Settings, .Commands, .All}) {
 			l := views.palette_layout(&p, 560 * scale, 700 * scale, scale)
 			r := l.modes[mode]
 			x, y := r.x + r.width / 2, r.y + r.height / 2
@@ -615,7 +615,7 @@ palette_scope_and_query_never_overlap :: proc(t: ^testing.T) {
 	defer views.palette_destroy(&p)
 	text: ui.Text
 	for scale in ([?]f32{1, 1.5, 2}) {
-		for mode in ([?]views.Palette_Mode{.Tabs, .Panes, .Workspaces, .Settings, .Commands}) {
+		for mode in ([?]views.Palette_Mode{.Panes, .Tabs, .Workspaces, .Settings, .Commands}) {
 			views.palette_open_mode(&p, &registry, mode)
 			for width in ([?]f32{240, 560, 1200}) {
 				l := views.palette_layout(&p, width * scale, 700 * scale, scale)
