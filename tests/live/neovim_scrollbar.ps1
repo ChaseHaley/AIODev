@@ -3,7 +3,8 @@ param([string] $Name = 'neovim-scrollbar')
 # The scrollbar of each Neovim window (WORK-703): a long file shows one bar, dragging its thumb and
 # pressing its track scroll that window and bring the cursor along, :vsplit gives each window its own bar,
 # a rich Markdown window's bar scrolls its page by pixels, and neovim.scrollbar = false hides every bar.
-# On the rich Markdown page zb, zz and zt put the cursor's line at the bottom, middle and top (WORK-710).
+# On the rich Markdown page zb, zz and zt put the cursor's line at the bottom, middle and top, and with
+# smooth scrolling on the page glides there (WORK-714).
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ctl = Join-Path $repo 'build/aioctl.exe'
@@ -172,6 +173,23 @@ try {
         $c[1] -ge $top -and $c[1] - $top -lt 3 * $c[3]
     } 'zt to put the line at the top'
     Capture '04c-zt.png'
+
+    # With smooth scrolling on the page glides there. A drive waits for motion to end, so the zb comes a
+    # moment after the command returns, and the glide is caught mid-way before it lands. caret.target is
+    # where the page draws the cursor, apart from the caret's own motion.
+    Invoke-Aio @('settings.set', '--name', 'neovim.smooth_scroll', 'true')
+    Invoke-Aio @('settings.set', '--name', 'neovim.scroll_duration', '1000')
+    Send-Command "lua vim.defer_fn(function() vim.cmd('normal zb') end, 300)"
+    $state = Wait-Until { param($s) $s['neovim.scrolling'] -eq 'true' } 'the page to glide'
+    $gliding = Rect $state 'caret.target'
+    Capture '04d-gliding.png'
+    $state = Wait-Until { param($s)
+        $c = Rect $s 'caret.target'
+        $s['neovim.scrolling'] -eq 'false' -and $bottom - ($c[1] + $c[3]) -lt 4 * $c[3]
+    } 'the glide to land at the bottom'
+    $landed = Rect $state 'caret.target'
+    Check ($landed[1] - $gliding[1] -gt $landed[3]) "the cursor was already at $($gliding[1]) of $($landed[1]) mid-glide"
+    Capture '04e-landed.png'
 
     # The setting hides every bar, and the track's place goes back to Neovim.
     Invoke-Aio @('settings.set', '--name', 'neovim.scrollbar', 'false')

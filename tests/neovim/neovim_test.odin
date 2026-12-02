@@ -2675,7 +2675,7 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 	}
 
 	// zt, zz and zb report the line the command left the cursor on, after a count moves it, with the
-	// window's 'scrolloff' (WORK-710).
+	// window's 'scrolloff' (WORK-714).
 	clear(&c.markdown.aligns)
 	testing.expect_value(t, neovim.input(&c, ":set scrolloff=2<CR>3zt"), neovim.Error.None)
 	if testing.expect(t, wait_until(&c, nil, md_has_align), "zt did not emit aiodev_md_align") {

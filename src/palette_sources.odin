@@ -54,6 +54,57 @@ palette_tab_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
 	return {}
 }
 
+// A pane's palette identity, as long as it shows its content. Content each workspace shows at most once
+// (Settings) has the same id in every workspace, so its key names the workspace instead.
+@(private)
+palette_pane_key :: proc(workspace: ^Workspace, content: layout.Content) -> u64 {
+	id := CONTENT_POLICY[content.kind].one_per_workspace ? workspace.id : content.id
+	return u64(content.kind) << 32 | u64(id)
+}
+
+@(private)
+palette_pane_count :: proc(user: rawptr) -> int {
+	app := cast(^App)user
+	count := 0
+	for workspace in app.workspaces {
+		if workspace.provisional {continue}
+		for tab in workspace.tabs {count += tab_pane_count(tab)}
+	}
+	return count
+}
+
+// A pane row: the title its header shows, its tab beside it, and its tab and workspace to search by.
+@(private)
+palette_pane_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
+	app := cast(^App)user
+	remaining := index
+	for workspace in app.workspaces {
+		if workspace.provisional {continue}
+		for tab, tab_index in workspace.tabs {
+			count := tab_pane_count(tab)
+			if remaining >= count {
+				remaining -= count
+				continue
+			}
+			walk := workspace_tab_panes(app, &tab.tree, tab_index)
+			for pane in workspace_pane_next(&walk) {
+				if remaining > 0 {
+					remaining -= 1
+					continue
+				}
+				return {
+					label  = content_pane_title(app, pane.session, pane.content),
+					detail = workspace.name,
+					owner  = tab.title,
+					id     = palette_pane_key(workspace, pane.content),
+				}
+			}
+			return {}
+		}
+	}
+	return {}
+}
+
 @(private)
 palette_workspace_count :: proc(user: rawptr) -> int {
 	app := cast(^App)user
@@ -127,6 +178,7 @@ palette_set_sources :: proc(app: ^App) {
 	views.palette_set_sources(
 		&app.palette,
 		{user = app, count = palette_tab_count, item = palette_tab_at},
+		{user = app, count = palette_pane_count, item = palette_pane_at},
 		{user = app, count = palette_workspace_count, item = palette_workspace_at},
 	)
 	views.palette_set_values(
@@ -152,6 +204,23 @@ palette_activate_tab :: proc(app: ^App, w: ^Window, key: u64) -> bool {
 	tab_select(app, owner, tab_index)
 	if owner != w {return window_activate(app, owner)}
 	return true
+}
+
+// Shows the pane a palette row names wherever it now is, as a focus jump does: in the window that shows
+// its workspace, else in `w`. A pane closed since the row was listed reports that it could not be shown.
+palette_activate_pane :: proc(app: ^App, w: ^Window, key: u64) -> bool {
+	for workspace in app.workspaces {
+		if workspace.provisional {continue}
+		walk := workspace_panes(app, workspace)
+		for pane in workspace_pane_next(&walk) {
+			if palette_pane_key(workspace, pane.content) != key {continue}
+			target := window_for_workspace(app, workspace)
+			if target == nil {target = w}
+			if target != w && !window_activate(app, target) {return false}
+			return pane_show(app, target, workspace, pane)
+		}
+	}
+	return pane_show(app, w, nil, {})
 }
 
 palette_activate_workspace :: proc(app: ^App, w: ^Window, id: u32) -> bool {

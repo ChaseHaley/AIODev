@@ -61,6 +61,8 @@ Window :: struct {
 	ui_text: ui.Text,
 	// Every text field caret this window draws; ui_text points here.
 	carets: ui.Carets,
+	// The code text of Agent changes diffs: the terminal's family at turns.diff_font_size.
+	diff_text: ui.Text,
 	using markdown_pointer: Markdown_Pointer,
 	neovim_md_hover: Neovim_Markdown_Hover,
 	neovim_md_clicks: ui.Click_Run,
@@ -434,6 +436,11 @@ window_apply_settings :: proc(app: ^App, w: ^Window) {
 	w.ui_text = app.ui_text
 	w.ui_text.carets = &w.carets
 	ui.text_set_size(&w.ui_text, points_pixels(f32(app.settings.interface.font_size), w.scale))
+	// A diff size of zero keeps the code at nine tenths of the interface text, as Markdown code is.
+	w.diff_text = ui.text_mono(&w.ui_text, app.family)
+	if points := f32(app.settings.turns.diff_font_size); points > 0 {
+		ui.text_set_size(&w.diff_text, points_pixels(points, w.scale))
+	}
 	fields := window_settings_fields(app, w.scale, window_linked(w))
 	w.metrics = fields.metrics
 	w.rail_default_width = fields.rail_default_width

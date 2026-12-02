@@ -22,6 +22,9 @@ import "cosmos:ui"
 @(private) PALETTE_PADDING :: 8
 @(private) PALETTE_TEXT_INSET :: ui.DIALOG_PADDING
 @(private) PALETTE_SETTING_SUFFIX :: " SETTING"
+// Between a pane row's tab and workspace. The middle dot detail lines use is too small to read at the
+// row's detail size.
+@(private) PALETTE_CONTEXT_SEPARATOR :: " • "
 // A leading icon and the gap after it.
 @(private) PALETTE_GLYPH_WIDTH :: ui.ICON_BUTTON + ui.SPACE_2
 @(private) PALETTE_NO_RANK :: 99
@@ -48,6 +51,7 @@ Outcome :: enum {
 	// A setting control chose a new value; the owner takes it with palette_chosen_take. The palette stays open.
 	Set_Setting,
 	Open_Tab,
+	Open_Pane,
 	Open_Workspace,
 	// A conflict chain resolved: the owner saves palette_chain_changes, then palette_chain_close.
 	Save_Chain,
@@ -60,6 +64,7 @@ Palette_Kind :: enum {
 	Command,
 	Setting,
 	Tab,
+	Pane,
 	Workspace,
 	Unassigned,
 	Item,
@@ -67,6 +72,7 @@ Palette_Kind :: enum {
 
 Palette_Mode :: enum {
 	All,
+	Panes,
 	Tabs,
 	Workspaces,
 	Settings,
@@ -81,6 +87,7 @@ Palette_Mode_Info :: struct {
 
 @(private) PALETTE_MODES := [Palette_Mode]Palette_Mode_Info {
 	.All         = {"All", "all", "", "Search everything", .Grid},
+	.Panes       = {"Panes", "panes", "p:", "Search panes", .Split_Right},
 	.Tabs        = {"Tabs", "tabs", "t:", "Search tabs", .Layout_Top},
 	.Workspaces  = {"Workspaces", "workspaces", "w:", "Search workspaces", .Workspace},
 	.Settings    = {"Settings", "settings", "s:", "Search settings", .Settings},
@@ -89,27 +96,32 @@ Palette_Mode_Info :: struct {
 
 @(private) PALETTE_CYCLE := [?]Palette_Mode {
 	.All,
+	.Panes,
 	.Tabs,
 	.Workspaces,
 	.Settings,
 	.Commands,
 }
 
+// Each fits its icon and word at 13 px with the control inset on both sides, on the 4 DIP grid. All six
+// fit the 512 DIP bar of a 560 DIP wide window.
 @(private) PALETTE_MODE_WIDTHS := [Palette_Mode]f32 {
-	.All = 72,
-	.Tabs = 80,
-	.Workspaces = 128,
-	.Settings = 104,
-	.Commands = 120,
+	.All = 56,
+	.Panes = 76,
+	.Tabs = 68,
+	.Workspaces = 112,
+	.Settings = 88,
+	.Commands = 108,
 }
 
 // The order of an empty query's never-run results and of equal-ranked matches: the original domains first.
-@(private) PALETTE_DOMAIN_ORDER := [?]Palette_Kind{.Command, .Setting, .Tab, .Workspace}
+@(private) PALETTE_DOMAIN_ORDER := [?]Palette_Kind{.Command, .Setting, .Tab, .Pane, .Workspace}
 
 @(private) PALETTE_KIND_WORDS := [Palette_Kind]string {
 	.Command = "Command",
 	.Setting = "Setting",
 	.Tab = "Tab",
+	.Pane = "Pane",
 	.Workspace = "Workspace",
 	.Unassigned = "Shortcut",
 	.Item = "Item",
@@ -121,6 +133,7 @@ Palette_Mode_Info :: struct {
 	.Command = .Commands,
 	.Setting = .Settings,
 	.Tab = .Tabs,
+	.Pane = .Panes,
 	.Workspace = .Workspaces,
 	.Unassigned = .Commands,
 	.Item = .All,
@@ -162,14 +175,14 @@ Palette_Setting :: struct {
 	default_value:          string,
 }
 
-// One searchable tab or workspace. The strings are borrowed from its live record, so an opened
+// One searchable tab, pane or workspace. The strings are borrowed from its live record, so an opened
 // palette reflects title changes; they are never stored past the frame that reads them.
 Palette_Item :: struct {
 	label, detail, owner: string,
 	id:                     u64,
 }
 
-// A caller-owned list of tabs or workspaces. The palette reads it on every query so titles stay
+// A caller-owned list of tabs, panes or workspaces. The palette reads it on every query so titles stay
 // live and it never takes ownership of session data.
 Palette_Source :: struct {
 	user:  rawptr,
@@ -230,6 +243,7 @@ Palette :: struct {
 	haystack:       [dynamic]u8,
 	settings:       []Palette_Setting,
 	tabs:           Palette_Source,
+	panes:          Palette_Source,
 	workspaces:     Palette_Source,
 	mode:           Palette_Mode,
 	mode_hover:     int,
@@ -272,13 +286,14 @@ Palette :: struct {
 }
 
 // What the last outcome names for the owner: the setting to reveal (Open_Setting), the value to save
-// (Set_Setting), or the tab or workspace to show (Open_Tab, Open_Workspace). Set only with that
-// outcome, by palette_choose; the owner takes it with palette_chosen_take as it handles the outcome,
-// and opening or closing the palette drops one nobody took.
+// (Set_Setting), or the tab, pane or workspace to show (Open_Tab, Open_Pane, Open_Workspace). Set only
+// with that outcome, by palette_choose; the owner takes it with palette_chosen_take as it handles the
+// outcome, and opening or closing the palette drops one nobody took.
 Palette_Chosen :: union {
 	Chosen_Setting,
 	Chosen_Value,
 	Chosen_Tab,
+	Chosen_Pane,
 	Chosen_Workspace,
 	Chosen_Item,
 }
@@ -293,6 +308,10 @@ Chosen_Value :: struct {
 }
 
 Chosen_Tab :: struct {
+	id: u64,
+}
+
+Chosen_Pane :: struct {
 	id: u64,
 }
 
@@ -389,9 +408,9 @@ palette_destroy :: proc(p: ^Palette) {
 	p^ = {}
 }
 
-// The app supplies its live tab and workspace lists once; the callbacks read current records.
-palette_set_sources :: proc(p: ^Palette, tabs, workspaces: Palette_Source) {
-	p.tabs, p.workspaces = tabs, workspaces
+// The app supplies its live tab, pane and workspace lists once; the callbacks read current records.
+palette_set_sources :: proc(p: ^Palette, tabs, panes, workspaces: Palette_Source) {
+	p.tabs, p.panes, p.workspaces = tabs, panes, workspaces
 }
 
 palette_set_availability :: proc(p: ^Palette, availability: Palette_Availability) {
@@ -601,6 +620,8 @@ palette_result_name :: proc(p: ^Palette, r: Palette_Result) -> string {
 		return r.setting >= 0 && r.setting < len(p.settings) ? p.settings[r.setting].key : ""
 	case .Tab:
 		return source_item(p.tabs, r.source).label
+	case .Pane:
+		return source_item(p.panes, r.source).label
 	case .Workspace:
 		return source_item(p.workspaces, r.source).label
 	case .Unassigned:
@@ -619,6 +640,8 @@ palette_result_title :: proc(p: ^Palette, r: Palette_Result) -> string {
 		return r.setting >= 0 && r.setting < len(p.settings) ? p.settings[r.setting].title : ""
 	case .Tab:
 		return source_item(p.tabs, r.source).label
+	case .Pane:
+		return source_item(p.panes, r.source).label
 	case .Workspace:
 		return source_item(p.workspaces, r.source).label
 	case .Unassigned:
@@ -629,10 +652,28 @@ palette_result_title :: proc(p: ^Palette, r: Palette_Result) -> string {
 	return ""
 }
 
-// The muted right-side field of a tab row: its workspace, which tells same-named tabs apart.
-palette_result_context :: proc(p: ^Palette, r: Palette_Result) -> string {
-	if r.kind == .Item {return p.list_items[r.source].detail}
-	return r.kind == .Tab ? source_item(p.tabs, r.source).owner : ""
+// The muted right-side field of a tab row: its workspace, which tells same-named tabs apart; of a pane
+// row: its tab and workspace, joined in `buffer`. A pair longer than the buffer ends at the last whole
+// character that fits, far past where the row fades it out.
+palette_result_context :: proc(p: ^Palette, r: Palette_Result, buffer: []u8) -> string {
+	#partial switch r.kind {
+	case .Item:
+		return p.list_items[r.source].detail
+	case .Tab:
+		return source_item(p.tabs, r.source).owner
+	case .Pane:
+		item := source_item(p.panes, r.source)
+		if item.owner == "" || item.detail == "" {return item.owner != "" ? item.owner : item.detail}
+		n := copy(buffer, item.owner)
+		n += copy(buffer[n:], PALETTE_CONTEXT_SEPARATOR)
+		n += copy(buffer[n:], item.detail)
+		joined := string(buffer[:n])
+		if n < len(item.owner) + len(PALETTE_CONTEXT_SEPARATOR) + len(item.detail) {
+			for len(joined) > 0 && !utf8.valid_string(joined) {joined = joined[:len(joined) - 1]}
+		}
+		return joined
+	}
+	return ""
 }
 
 // Another result has the same title, so the row names its kind after the title.
@@ -657,6 +698,8 @@ palette_target :: proc(p: ^Palette, r: Palette_Result) -> Palette_Target {
 		}
 	case .Tab:
 		return {kind = .Tab, id = r.id}
+	case .Pane:
+		return {kind = .Pane, id = r.id}
 	case .Workspace:
 		return {kind = .Workspace, id = r.id}
 	case .Unassigned:
@@ -950,13 +993,14 @@ refresh :: proc(p: ^Palette, registry: ^commands.Registry) {
 	empty := strings.trim_space(query) == ""
 	width := empty ? 0 : utf8.rune_count(query)
 	tabs := (p.mode == .All || p.mode == .Tabs) ? count_of(p.tabs) : 0
+	panes := (p.mode == .All || p.mode == .Panes) ? count_of(p.panes) : 0
 	workspaces := (p.mode == .All || p.mode == .Workspaces) ? count_of(p.workspaces) : 0
 	enabled_commands := 0
 	if p.mode == .All || p.mode == .Commands {
 		for &command in registry.items {if !command.hidden {enabled_commands += 1}}
 	}
 	setting_count := (p.mode == .All || p.mode == .Settings) ? len(p.settings) : 0
-	candidates := tabs + workspaces + setting_count + enabled_commands
+	candidates := tabs + panes + workspaces + setting_count + enabled_commands
 	// Every candidate's storage is in place before ranking, so the appends below cannot fail and the
 	// published list is complete. Without room the palette lists nothing rather than a partial list.
 	if reserve(&p.ordered, candidates) != nil || reserve(&p.results, candidates + 1) != nil ||
@@ -992,6 +1036,31 @@ refresh :: proc(p: ^Palette, registry: ^commands.Registry) {
 			}
 		}
 		spans[.Tab] = {start, len(p.ordered)}
+	}
+	if p.mode == .All || p.mode == .Panes {
+		start := len(p.ordered)
+		for index in 0 ..< panes {
+			item := source_item(p.panes, index)
+			if empty {
+				append(&p.ordered, Palette_Result{kind = .Pane, setting = -1, source = index, id = item.id,
+					rank = PALETTE_NO_RANK})
+			} else {
+				consider_item(
+					p,
+					.Pane,
+					nil,
+					-1,
+					index,
+					item.id,
+					item.label,
+					query,
+					width,
+					[]string{item.owner, item.detail},
+					.Words,
+				)
+			}
+		}
+		spans[.Pane] = {start, len(p.ordered)}
 	}
 	if p.mode == .All || p.mode == .Workspaces {
 		start := len(p.ordered)
@@ -1166,6 +1235,9 @@ run :: proc(p: ^Palette, registry: ^commands.Registry, index: int) -> (Outcome, 
 	case .Tab:
 		palette_choose(p, Chosen_Tab{result.id})
 		return .Open_Tab, 0
+	case .Pane:
+		palette_choose(p, Chosen_Pane{result.id})
+		return .Open_Pane, 0
 	case .Workspace:
 		palette_choose(p, Chosen_Workspace{result.id})
 		return .Open_Workspace, 0
@@ -1818,6 +1890,8 @@ palette_key_hints :: proc(p: ^Palette, out: ^[PALETTE_HINT_CAP]ui.Key_Hint) -> i
 			}
 		case .Tab:
 			add(out, &count, PALETTE_ACCEPT_LABEL, "", "Switch tab")
+		case .Pane:
+			add(out, &count, PALETTE_ACCEPT_LABEL, "", "Go to pane")
 		case .Workspace:
 			add(out, &count, PALETTE_ACCEPT_LABEL, "", "Switch workspace")
 		case .Unassigned:
@@ -1959,6 +2033,7 @@ palette_draw :: proc(
 		small := ui.text_styled(text, .Detail)
 		kind_text := ui.text_styled(text, .Detail)
 		row_padding := PALETTE_PADDING * scale
+		context_buffer: [256]u8
 		for rows in 0 ..< l.rows {
 			index := p.scroll + rows
 			if index >= len(p.results) {break}
@@ -2006,7 +2081,7 @@ palette_draw :: proc(
 				}
 			}
 			row_baseline := row.y + (row.height - title_text.line_height) / 2 + title_text.ascent
-			if context_label := palette_result_context(p, item); context_label != "" {
+			if context_label := palette_result_context(p, item, context_buffer[:]); context_label != "" {
 				room := max(0, (row.width - 2 * row_padding - PALETTE_GLYPH_WIDTH * scale) * 0.4)
 				label_width := min(ui.text_width(&small, context_label), room)
 				side = row.x + row.width - row_padding - label_width

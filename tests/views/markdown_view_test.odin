@@ -217,7 +217,7 @@ revealing_a_range_with_no_text_changes_nothing :: proc(t: ^testing.T) {
 	testing.expect(t, !views.markdown_reveal(&f.view, 900, 905, 300))
 }
 
-// zt, zz and zb in a rich-Markdown Neovim window (WORK-710): the line goes to the top, middle or bottom
+// zt, zz and zb in a rich-Markdown Neovim window (WORK-714): the line goes to the top, middle or bottom
 // inside the page's margin, 'scrolloff' keeps more room, and a margin past half the viewport centres it.
 @(test)
 aligning_places_a_line_at_the_top_middle_or_bottom :: proc(t: ^testing.T) {

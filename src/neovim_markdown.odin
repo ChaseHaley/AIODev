@@ -9,6 +9,7 @@ import "aio:views"
 import "core:log"
 import "core:math"
 import "core:strings"
+import "core:time"
 import "cosmos:colour"
 import "cosmos:input"
 import "cosmos:platform"
@@ -46,6 +47,8 @@ Neovim_Markdown_Win :: struct {
 	nvim_cursor_valid: bool,
 	// Saved x coordinate in view-local pixels for gj/gk stepping across shorter lines.
 	goal_x:            f32,
+	// How fast the page's glide (view.glide) is closing, in pixels a second.
+	glide_velocity:    f32,
 	// Heading anchor to scroll and jump to once the buffer loads.
 	pending_heading: string,
 	// Display-offset ranges for hlsearch and <C-v> Visual Block.
@@ -56,6 +59,8 @@ Neovim_Markdown_Win :: struct {
 Neovim_Markdown :: struct {
 	windows:         [dynamic]^Neovim_Markdown_Win,
 	pending_heading: string,
+	// When the pages' glides last advanced, so the next frame steps them by the time between.
+	glided:          time.Tick,
 }
 
 Neovim_Md_Link_Hover :: struct {
@@ -328,6 +333,9 @@ neovim_md_fit_window :: proc(
 		win.pending_heading = ""
 	}
 	if !win.revealed_init || win.revealed_line != mw.cursor_line || win.revealed_col != mw.cursor_col {
+		// The page first shows where it opens; afterwards it glides after the cursor.
+		glides := win.revealed_init
+		before := win.view.scroll
 		win.revealed_init = true
 		win.revealed_line, win.revealed_col = mw.cursor_line, mw.cursor_col
 		caret_src := neovim.markdown_pos_to_offset(buf, mw.cursor_line, mw.cursor_col)
@@ -335,6 +343,7 @@ neovim_md_fit_window :: proc(
 		if rect, _, found := views.markdown_caret_at(&win.view, &win.document, caret_disp); found {
 			_ = views.markdown_scroll_to_show(&win.view, rect, visible)
 		}
+		if glides {neovim_md_glide(app, win, before, visible)}
 	}
 	_ = views.markdown_scroll_by(&win.view, 0, visible)
 	return
@@ -421,7 +430,7 @@ neovim_md_float_offset :: proc(
 	md_cell, found := views.markdown_caret_cell(&win.view, &win.document, caret_disp)
 	if !found {return {}}
 	md_cell.x += g.left
-	md_cell.y += g.top - f32(win.view.scroll)
+	md_cell.y += g.top - views.markdown_scroll_shown(&win.view)
 	nvim_cell := render.Rect {
 		origin.x + f32(md_grid.column + win.nvim_cursor_col) * cw,
 		origin.y + f32(md_grid.row + win.nvim_cursor_row) * ch,
@@ -539,7 +548,7 @@ neovim_md_hook_cursor :: proc(
 	cell, found = views.markdown_caret_cell(&win.view, &win.document, caret_disp)
 	if !found {return {}, true, true}
 	cell.x += g.left
-	cell.y += g.top - f32(win.view.scroll)
+	cell.y += g.top - views.markdown_scroll_shown(&win.view)
 	if cell.y + cell.height <= viewport.y || cell.y >= viewport.y + viewport.height {
 		return {}, true, true
 	}
@@ -671,15 +680,70 @@ neovim_md_process_aligns :: proc(app: ^App, pane: ^Neovim_Pane) {
 		caret_src := neovim.markdown_pos_to_offset(buf, request.line, request.column)
 		caret_disp := markdown.live_display(&win.document, caret_src)
 		caret, _, _ := views.markdown_caret_at(&win.view, &win.document, caret_disp)
+		before := win.view.scroll
+		visible := int(win.viewport.height)
 		_ = views.markdown_scroll_align(
 			&win.view, markdown.live_display(&win.document, start), markdown.live_display(&win.document, end),
 			caret, NEOVIM_MD_ALIGN_PLACE[request.align], request.scrolloff * views.markdown_line(&win.view),
-			int(win.viewport.height),
+			visible,
 		)
+		neovim_md_glide(app, win, before, visible)
 		// The command left the cursor on that line; its report must not scroll the page again.
 		win.revealed_init = true
 		win.revealed_line, win.revealed_col = request.line, request.column
 	}
+}
+
+// --- Smooth scrolling ---
+
+// Lets the page's drawing glide from scroll `before` to where it is now, as a Neovim window's text glides
+// when Neovim scrolls it; at most a viewport `visible` high of it, so a long jump glides only its end. With
+// smooth scrolling or animations off the page jumps.
+@(private = "file")
+neovim_md_glide :: proc(app: ^App, win: ^Neovim_Markdown_Win, before, visible: int) {
+	if !app.animations || !app.settings.neovim.smooth_scroll {
+		win.view.glide, win.glide_velocity = 0, 0
+		return
+	}
+	if win.view.glide == 0 {win.glide_velocity = 0}
+	reach := f32(max(visible, 0))
+	win.view.glide = clamp(win.view.glide + f32(before - win.view.scroll), -reach, reach)
+}
+
+// Advances the glide of every rich-Markdown page of `pane` to `frame` on the spring Neovim's own windows
+// scroll with, settling in about `duration`; true while any page moved. Without `enabled` they land.
+@(private)
+neovim_md_glide_animate :: proc(
+	pane: ^Neovim_Pane,
+	frame: render.Frame_Time,
+	duration: time.Duration,
+	enabled: bool,
+) -> bool {
+	m := &pane.markdown
+	dt := f32(time.duration_seconds(frame.period))
+	if m.glided != {} {dt = clamp(f32(time.duration_seconds(time.tick_diff(m.glided, frame.display))), 0, 0.1)}
+	m.glided = frame.display
+	length := f32(time.duration_seconds(duration))
+	moved := false
+	for win in m.windows {
+		if win.view.glide == 0 {continue}
+		moved = true
+		if !enabled || frame.display == {} || length <= dt {
+			win.view.glide, win.glide_velocity = 0, 0
+			continue
+		}
+		term_view.neovim_spring_step(&win.view.glide, &win.glide_velocity, dt, length)
+		if abs(win.view.glide) < 0.5 {win.view.glide, win.glide_velocity = 0, 0}
+	}
+	if !moved {m.glided = {}}
+	return moved
+}
+
+// Whether a rich-Markdown page of `pane` is still gliding to its scroll.
+@(private)
+neovim_md_gliding :: proc(pane: ^Neovim_Pane) -> bool {
+	for win in pane.markdown.windows {if win.view.glide != 0 {return true}}
+	return false
 }
 
 // Resets stored visual goal_x for all rich-Markdown windows in `pane` after non-gj/gk input.
@@ -1079,7 +1143,9 @@ neovim_md_wheel :: proc(
 			}
 		}
 	}
+	before := win.view.scroll
 	if views.markdown_scroll_by(&win.view, -rows * views.markdown_line(&win.view), int(g.area.height)) {
+		neovim_md_glide(app, win, before, int(g.area.height))
 		w.dirty = true
 	}
 	return true

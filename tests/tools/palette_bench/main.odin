@@ -126,7 +126,13 @@ main :: proc() {
 
 	p: views.Palette
 	if views.palette_init(&p, table[:]) != nil {fmt.eprintln("palette failed"); return}
-	views.palette_set_sources(&p, {&b.tabs, tab_count, tab_at}, {&b.workspaces, tab_count, tab_at})
+	// Each tab is also one pane.
+	views.palette_set_sources(
+		&p,
+		{&b.tabs, tab_count, tab_at},
+		{&b.tabs, tab_count, tab_at},
+		{&b.workspaces, tab_count, tab_at},
+	)
 
 	defaults, _ := settings.defaults()
 	editor: views.Editor

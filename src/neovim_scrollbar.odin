@@ -101,7 +101,8 @@ neovim_scrollbar_scroll_to :: proc(app: ^App, id: u32, window: i64, offset: int)
 	pane := neovim_find(app, id)
 	if pane == nil || !pane.started || pane.exited {return}
 	if view := neovim_md_view(app, pane, window); view != nil {
-		view.scroll = offset
+		// The page follows the thumb at once, as a Markdown pane's does.
+		view.scroll, view.glide = offset, 0
 		return
 	}
 	for grid in pane.client.screen.grids {

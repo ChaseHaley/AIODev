@@ -39,6 +39,7 @@ aio = {}
 ---@overload fun(name: "app.lua_types", fields?: aio.fields.app.lua_types): aio.Reply?, string?, integer?
 ---@overload fun(name: "app.notify", fields: aio.fields.app.notify): aio.Reply?, string?, integer?
 ---@overload fun(name: "app.palette_commands", fields?: aio.fields.app.palette_commands): aio.Reply?, string?, integer?
+---@overload fun(name: "app.palette_panes", fields?: aio.fields.app.palette_panes): aio.Reply?, string?, integer?
 ---@overload fun(name: "app.palette_settings", fields?: aio.fields.app.palette_settings): aio.Reply?, string?, integer?
 ---@overload fun(name: "app.palette_tabs", fields?: aio.fields.app.palette_tabs): aio.Reply?, string?, integer?
 ---@overload fun(name: "app.palette_workspaces", fields?: aio.fields.app.palette_workspaces): aio.Reply?, string?, integer?
@@ -1244,6 +1245,17 @@ function aio.app.notify(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.app.palette_commands(fields) end
+
+---The fields of app.palette_panes.
+---@class aio.fields.app.palette_panes
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Show palette: panes
+---@param fields? aio.fields.app.palette_panes
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.app.palette_panes(fields) end
 
 ---The fields of app.palette_settings.
 ---@class aio.fields.app.palette_settings
