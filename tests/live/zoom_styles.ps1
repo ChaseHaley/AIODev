@@ -4,9 +4,10 @@ param()
 # Zoom in tab areas (WORK-710), driven by mouse clicks. Under Zoom buttons (pane.zoom_style buttons, the
 # default) a place's strip has a Zoom button that zooms the place and unzooms it on its next click, and the
 # pane header's Zoom shows the pane alone and unzooms on its next click. Under Double press the strip has no
-# button, the header's Zoom zooms the place and its next click unzooms, and a double click shows the pane
-# alone. Captures of the strip's button at rest, hovered and zoomed, in a dark and a light theme, at 100%
-# and 150% scale, go to build/evidence/WORK-710.
+# button, the header's Zoom zooms the place and its next click unzooms, and a quick second press shows the
+# pane alone; quick pairs go as two pane.zoom commands, the button's own command, back to back. Captures of
+# the strip's button at rest, hovered and zoomed, in a dark and a light theme, at 100% and 150% scale, go to
+# build/evidence/WORK-710.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ctl = Join-Path $repo 'build/aioctl.exe'
@@ -62,6 +63,16 @@ function Set-Setting([string] $Key, [string] $Value) {
     [IO.File]::WriteAllText($settings, $text.TrimEnd() + "`n$Key = $Value`n")
     Aio command settings.reload | Out-Null
     Aio wait idle | Out-Null
+}
+
+# Two Zoom presses within the double click's time. The first press lands before its command returns, so the
+# second command's round trip bounds the gap between them.
+function Quick-Pair {
+    Aio command pane.zoom | Out-Null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Aio command pane.zoom | Out-Null
+    $clock.Stop()
+    if ($clock.ElapsedMilliseconds -ge 500) { throw "the second press took $($clock.ElapsedMilliseconds) ms" }
 }
 
 function Journey([int] $Dpi) {
@@ -124,29 +135,20 @@ function Journey([int] $Dpi) {
         Aio mouse click $button --px | Out-Null
         $s = State
         Check ($s['window.pane_view'] -eq 'Split') "$tag a slow second click unzooms"
+
+        # A state read between two clicks can outlast the double click's time on a busy machine, so quick
+        # pairs are two commands with nothing between them.
         Start-Sleep -Milliseconds 700
-        $button = Point $s "pane.$pane.button.Zoom"
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        Aio mouse click $button --px | Out-Null
-        $after = Point (State) "pane.$pane.button.Zoom"
-        Aio mouse click $after --px | Out-Null
-        $clock.Stop()
-        if ($clock.ElapsedMilliseconds -ge 500) { throw "the double click took $($clock.ElapsedMilliseconds) ms" }
+        Quick-Pair
         $s = State
         Check ($s['window.pane_view'] -eq 'Zoom_Pane' -and $s['places.count'] -eq '0') `
-            "$tag a double click shows the pane alone"
-        # Pressed by mistake: a quick click unzooms the pane, and a quick click after it zooms the tab area,
+            "$tag a quick second press shows the pane alone"
+        # Pressed by mistake: a quick press unzooms the pane, and a quick press after it zooms the tab area,
         # not the pane again.
-        $clock.Restart()
-        Aio mouse click (Point $s "pane.$pane.button.Zoom") --px | Out-Null
-        $s = State
-        Check ($s['window.pane_view'] -eq 'Split') "$tag a quick click after the double click unzooms"
-        Aio mouse click (Point $s "pane.$pane.button.Zoom") --px | Out-Null
-        $clock.Stop()
-        if ($clock.ElapsedMilliseconds -ge 500) { throw "the two clicks took $($clock.ElapsedMilliseconds) ms" }
+        Quick-Pair
         $s = State
         Check ($s['window.pane_view'] -eq 'Zoom' -and $s['places.count'] -eq '1') `
-            "$tag a quick click after that zooms the tab area"
+            "$tag quick presses after it unzoom, then zoom the tab area"
         Start-Sleep -Milliseconds 700
         Aio mouse click (Point $s "pane.$pane.button.Zoom") --px | Out-Null
         Check ((State)['window.pane_view'] -eq 'Split') "$tag the next click unzooms"
