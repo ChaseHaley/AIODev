@@ -405,7 +405,7 @@ place_strip_moves_marked_tabs_as_a_block :: proc(t: ^testing.T) {
 }
 
 // The pointer over a strip is the title bar's: the arrow on the shown tab, the hand on every other tab, on
-// close buttons and on +.
+// close buttons, on + and on the Zoom button.
 @(test)
 place_strip_pointer_shows_the_hand_except_on_the_shown_tab :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -423,8 +423,8 @@ place_strip_pointer_shows_the_hand_except_on_the_shown_tab :: proc(t: ^testing.T
 	pointer_expect_move(t, s, w, x, y, .Hand)
 	add := views.tab_new_rect(strip.bar)
 	pointer_expect_move(t, s, w, add.x + add.width / 2, add.y + add.height / 2, .Hand)
-	empty := strip.strip
-	pointer_expect_move(t, s, w, empty.x + empty.width - 4, empty.y + empty.height / 2, .Arrow)
+	pointer_expect_move(t, s, w, strip.zoom.x + strip.zoom.width / 2, strip.zoom.y + strip.zoom.height / 2, .Hand)
+	pointer_expect_move(t, s, w, strip.zoom.x - 4, strip.strip.y + strip.strip.height / 2, .Arrow)
 }
 
 // A pane dragged by its header onto a strip joins that place at the pointer's index and shows there; a
@@ -737,7 +737,7 @@ ctrl_nests_a_tab_but_not_a_whole_place_or_a_block :: proc(t: ^testing.T) {
 	strip := strip_of_root(t, s, w, source)
 	_, tx, ty := strip_tab(strip, 1)
 	empty := strip.strip
-	ex, ey := empty.x + empty.width - 4, empty.y + empty.height / 2
+	ex, ey := strip.zoom.x - 4, empty.y + empty.height / 2
 	gesture_button(s, w, .Left, true, ex, ey)
 	_ = app.pane_drag_move(s, w, ex - 12, ey + 12, false, true)
 	_ = app.pane_drag_move(s, w, x, y, false, true)
@@ -898,7 +898,9 @@ nested_places_stay_nested_promote_and_strip_drag_merge :: proc(t: ^testing.T) {
 	// Dragging the nested place's empty strip onto the outer place's strip merges its tabs up.
 	outer_strip := strip_of_root(t, s, w, outer)
 	inner_strip := strip_of_root(t, s, w, inner)
-	ex, ey := inner_strip.strip.x + inner_strip.strip.width - 4, inner_strip.strip.y + inner_strip.strip.height / 2
+	// The empty room before the strip's Zoom button drags the place.
+	ex := inner_strip.strip.x + inner_strip.strip.width - inner_strip.zoom.width - 4
+	ey := inner_strip.strip.y + inner_strip.strip.height / 2
 	ox, oy := outer_strip.strip.x + outer_strip.strip.width - 4, outer_strip.strip.y + outer_strip.strip.height / 2
 	_ = strip_drag(s, w, ex, ey, ox, oy)
 	app.update_motion(s)
@@ -906,59 +908,169 @@ nested_places_stay_nested_promote_and_strip_drag_merge :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.stack_count(tree, outer), 3)
 }
 
-// Anchored outer zoom & closest-first drill-down (D-116): zooming an outer place from its strip menu stays
-// anchored when focus enters a nested place inside it, and pressing Zoom then drills outer -> inner -> pane
-// -> Split.
-@(test)
-anchored_outer_zoom_drills_into_nested_place :: proc(t: ^testing.T) {
-	f: Palette_Fixture
-	defer palette_fixture_destroy(t, &f)
-	left, right, ok := strip_places(t, &f, "anchored-outer-zoom")
-	if !ok {return}
+// The middle of `r`.
+@(private = "file")
+rect_middle :: proc(r: render.Rect) -> (x, y: f32) {
+	return r.x + r.width / 2, r.y + r.height / 2
+}
+
+// A | Outer[ Tab1(outer_direct / Inner[ .., inner_pane ]), Tab2 ], focused on inner_pane.
+@(private = "file")
+nested_zoom_places :: proc(
+	t: ^testing.T,
+	f: ^Palette_Fixture,
+	name: string,
+) -> (
+	outer, inner, outer_direct, inner_pane: layout.Node_Id,
+	ok: bool,
+) {
+	left, _, made := strip_places(t, f, name)
+	if !made {return}
 	s, w := &f.state, f.state.windows[0]
 	tree := app.window_tree(w)
-	outer := layout.stack_root(tree, layout.find_content(tree, left[1]))
-	app.pane_focus(s, w, layout.find_content(tree, left[1]))
+	outer_direct = layout.find_content(tree, left[1])
+	outer = layout.stack_root(tree, outer_direct)
+	app.pane_focus(s, w, outer_direct)
 	app.pane_split(s, w, .Down, 0.5)
-	testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus))
+	if !testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus)) {return}
 	app.update_motion(s)
-	inner_pane := tree.focus
-	inner := layout.stack_root(tree, inner_pane)
-	outer_direct := layout.find_content(tree, left[1])
-	outside := layout.find_content(tree, right)
-	testing.expect(t, inner != outer)
+	inner_pane = tree.focus
+	inner = layout.stack_root(tree, inner_pane)
+	return outer, inner, outer_direct, inner_pane, testing.expect(t, inner != outer)
+}
 
-	// Closest-first zoom from inner_pane: Split -> inner -> inner_pane -> Split.
-	app.pane_view_toggle(s, w, .Toggle_Zoom)
-	testing.expect_value(t, app.pane_view_unit(w), inner)
-	app.pane_view_toggle(s, w, .Toggle_Zoom)
+// Zoom buttons (pane.zoom_style buttons, WORK-710): each place's strip, nested or not, has a Zoom button
+// that zooms that place and unzooms it on its next press; the pane header's Zoom shows the pane alone from
+// any view and unzooms on its next press; Zoom tab area does for the focused pane's closest place what its
+// strip's button does. The strip menu's Zoom tab area anchors the zoom on its place while focus moves
+// inside it.
+@(test)
+zoom_buttons_zoom_a_tab_area_or_the_pane_and_unzoom_in_one_press :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	outer, inner, outer_direct, inner_pane, ok := nested_zoom_places(t, &f, "zoom-buttons")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+
+	for place in ([?]layout.Node_Id{outer, inner}) {
+		strip := strip_of_root(t, s, w, place)
+		if !testing.expect(t, strip.zoom.width > 0) {return}
+		x, y := rect_middle(strip.zoom)
+		tip, _ := app.place_strip_tooltip(s, w, x, y)
+		testing.expect_value(t, tip, "Zoom tab area")
+		strip_click(s, w, .Left, x, y)
+		testing.expect_value(t, app.pane_view_unit(w), place)
+		testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
+		strip = strip_of_root(t, s, w, place)
+		x, y = rect_middle(strip.zoom)
+		tip, _ = app.place_strip_tooltip(s, w, x, y)
+		testing.expect_value(t, tip, "Unzoom")
+		strip_click(s, w, .Left, x, y)
+		testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+	}
+
+	app.pane_focus(s, w, inner_pane)
+	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_unit(w), inner_pane)
-	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)
+	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
 
-	// Zooming outer directly (via strip context menu -> "Zoom tab area") anchors zoom on outer.
+	app.run_action(s, w, .Zoom_Area)
+	testing.expect_value(t, app.pane_view_unit(w), inner)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_unit(w), inner_pane)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+
+	// Zooming outer from its strip menu anchors the zoom on outer, which stays as focus moves inside it.
 	outer_strip := strip_of_root(t, s, w, outer)
-	strip_click(s, w, .Right, outer_strip.strip.x + outer_strip.strip.width - 4,
-		outer_strip.strip.y + outer_strip.strip.height / 2)
-	testing.expect(t, app.tab_menu_shown(w))
+	strip_click(s, w, .Right, outer_strip.zoom.x - 4, outer_strip.strip.y + outer_strip.strip.height / 2)
+	if !testing.expect(t, app.tab_menu_shown(w)) {return}
 	testing.expect_value(t, w.tab_menu.items[0].label, "Zoom tab area")
 	app.tab_menu_choose(s, w)
 	app.update_motion(s)
 	testing.expect_value(t, app.pane_view_unit(w), outer)
-	testing.expect(t, layout.find_content(tree, right) == outside)
-
-	// Moving focus from outer_direct into inner_pane keeps outer zoomed (anchored).
 	app.pane_focus(s, w, outer_direct)
 	testing.expect_value(t, app.pane_view_unit(w), outer)
 	app.pane_focus(s, w, inner_pane)
 	testing.expect_value(t, app.pane_view_unit(w), outer)
 
-	// Pressing Zoom again drills outer -> inner -> inner_pane -> Split.
-	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	// Zoom tab area there shows the focused pane's closest place, and again the split view.
+	app.run_action(s, w, .Zoom_Area)
 	testing.expect_value(t, app.pane_view_unit(w), inner)
-	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	app.run_action(s, w, .Zoom_Area)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+}
+
+// Ages w's last Zoom press past a double click's time.
+@(private = "file")
+zoom_press_age :: proc(w: ^app.Window) {
+	w.zoom_press.at._nsec -= 2 * i64(time.Second)
+}
+
+// The Zoom button's tooltip on the focused pane.
+@(private = "file")
+zoom_tooltip :: proc(s: ^app.App, w: ^app.Window) -> string {
+	tree := app.window_tree(w)
+	for pane in w.panes {
+		if pane.node != tree.focus {continue}
+		return app.pane_header_tooltip(s, w, pane, app.Pane_Header_Target(app.Pane_Header_Button.Zoom))
+	}
+	return ""
+}
+
+// Double press (pane.zoom_style double_press, WORK-710): strips have no Zoom button; Zoom shows the pane's
+// closest place and its next press unzooms, while a quick second press on the same pane shows the pane
+// alone, from the split view or from the zoomed place; a press from an outer place zoomed from its strip
+// menu unzooms.
+@(test)
+zoom_double_press_shows_the_tab_area_or_the_pane_alone :: proc(t: ^testing.T) {
+	f: Palette_Fixture
+	defer palette_fixture_destroy(t, &f)
+	outer, inner, outer_direct, inner_pane, ok := nested_zoom_places(t, &f, "zoom-double-press")
+	if !ok {return}
+	s, w := &f.state, f.state.windows[0]
+	s.settings.pane.zoom_style = .Double_Press
+	app.window_relayout(s, w)
+	testing.expect_value(t, strip_of_root(t, s, w, outer).zoom, render.Rect{})
+	testing.expect_value(t, zoom_tooltip(s, w), "Zoom tab area (double-click: pane alone)")
+
+	// A slow second press unzooms.
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_unit(w), inner)
+	testing.expect_value(t, zoom_tooltip(s, w), "Zoom pane")
+	zoom_press_age(w)
+	testing.expect_value(t, zoom_tooltip(s, w), "Unzoom")
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+
+	// A quick second press shows the pane alone, and the next press unzooms.
+	zoom_press_age(w)
+	app.run_action(s, w, .Zoom_Pane)
+	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_unit(w), inner_pane)
-	app.pane_view_toggle(s, w, .Toggle_Zoom)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
+
+	// From the zoomed place, a quick double press shows the pane alone.
+	zoom_press_age(w)
+	app.run_action(s, w, .Zoom_Pane)
+	zoom_press_age(w)
+	app.run_action(s, w, .Zoom_Pane)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)
+	zoom_press_age(w)
+	app.run_action(s, w, .Zoom_Pane)
+
+	// A second press on another pane is a first press there.
+	zoom_press_age(w)
+	app.pane_focus(s, w, outer_direct)
+	app.run_action(s, w, .Zoom_Pane)
+	testing.expect_value(t, app.pane_view_unit(w), outer)
+	app.pane_focus(s, w, inner_pane)
+	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
 }
 

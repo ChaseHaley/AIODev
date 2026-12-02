@@ -85,7 +85,7 @@ pane_header_card :: proc(
 	case .Add_Tab:
 		return {description = "Right-click to choose what opens as a tab."}
 	case .Zoom:
-		return pane_preview_view(app, w, pane.node, .Toggle_Zoom)
+		return pane_preview_view(app, w, pane.node, pane_zoom_event(app, w, pane.node))
 	case .Fill_Window:
 		return pane_preview_view(app, w, pane.node, .Toggle_Fill)
 	case .Dock:

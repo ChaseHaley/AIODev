@@ -250,21 +250,21 @@ pane_view_size_checks_use_the_area_panes_return_to :: proc(t: ^testing.T) {
 	testing.expect_value(t, w.pane_fill, layout.Pane_Fill.Screen)
 }
 
-// The Zoom button's tooltip on the focused pane, which names the step its press takes.
+// The Zoom button's tooltip on the focused pane, which names what its press does.
 @(private = "file")
-view_zoom_tooltip :: proc(w: ^app.Window) -> string {
+view_zoom_tooltip :: proc(s: ^app.App, w: ^app.Window) -> string {
 	tree := app.window_tree(w)
 	for pane in w.panes {
 		if pane.node == tree.focus {
-			return app.pane_header_tooltip(w, pane, app.Pane_Header_Target(app.Pane_Header_Button.Zoom))
+			return app.pane_header_tooltip(s, w, pane, app.Pane_Header_Target(app.Pane_Header_Button.Zoom))
 		}
 	}
 	return ""
 }
 
-// On a pane in a place with tabs, Zoom first fills the tab with the place, whose tabs still switch and whose
-// header carries the hidden panes glyph, then with the pane alone, then shows the split view again. A pane
-// outside the place zooms in one step.
+// Under Zoom buttons, Zoom tab area fills the tab with the place, whose tabs still switch and whose header
+// carries the hidden panes glyph; the pane's Zoom shows the pane alone from there, and again shows the
+// split view. A pane outside the place zooms in one step.
 @(test)
 pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -276,9 +276,9 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 	if !testing.expect(t, app.pane_tab_add_shell(s, w, first)) {return}
 	second := tree.focus
 	place := layout.stack_root(tree, second)
-	testing.expect_value(t, view_zoom_tooltip(w), "Zoom tab area")
+	testing.expect_value(t, view_zoom_tooltip(s, w), "Zoom pane")
 
-	app.run_action(s, w, .Zoom_Pane)
+	app.run_action(s, w, .Zoom_Area)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
 	testing.expect_value(t, tree.zoom, layout.Pane_Zoom.Place)
 	view_expect_coherent(t, s, w)
@@ -289,7 +289,7 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 		// The place's strip spans the top of the tiled area.
 		testing.expect_value(t, [3]f32{strip.x, strip.y, strip.width}, [3]f32{tiled.x, tiled.y, tiled.width})
 	}
-	testing.expect_value(t, view_zoom_tooltip(w), "Zoom pane")
+	testing.expect_value(t, view_zoom_tooltip(s, w), "Zoom pane")
 	if testing.expect_value(t, len(w.panes), 1) {
 		testing.expect(t, app.hidden_panes_glyph_shown(w, w.panes[0]), "the pane beside the place is hidden")
 	}
@@ -305,7 +305,7 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom_Pane)
 	view_expect_coherent(t, s, w)
 	testing.expect_value(t, len(w.stacks), 0)
-	testing.expect_value(t, view_zoom_tooltip(w), "Unzoom")
+	testing.expect_value(t, view_zoom_tooltip(s, w), "Unzoom")
 
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
@@ -314,11 +314,11 @@ pane_view_zoom_shows_the_tab_area_then_the_pane :: proc(t: ^testing.T) {
 
 	app.run_action(s, w, .Focus_Left)
 	testing.expect(t, layout.stack_root(tree, tree.focus) != place)
-	testing.expect_value(t, view_zoom_tooltip(w), "Zoom")
+	testing.expect_value(t, view_zoom_tooltip(s, w), "Zoom")
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
 	view_expect_coherent(t, s, w)
-	testing.expect_value(t, view_zoom_tooltip(w), "Unzoom")
+	testing.expect_value(t, view_zoom_tooltip(s, w), "Unzoom")
 	app.run_action(s, w, .Zoom_Pane)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Split)
 }
@@ -362,7 +362,7 @@ pane_view_split_and_close_inside_a_zoomed_tab_area_keep_the_zoom :: proc(t: ^tes
 	tree := app.window_tree(w)
 	if !testing.expect(t, app.pane_tab_add_shell(s, w, tree.focus)) {return}
 	place := layout.stack_root(tree, tree.focus)
-	app.run_action(s, w, .Zoom_Pane)
+	app.run_action(s, w, .Zoom_Area)
 	testing.expect_value(t, app.pane_view_current(w), layout.Pane_View.Zoom)
 
 	app.pane_split(s, w, .Down)

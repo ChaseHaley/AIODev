@@ -184,6 +184,24 @@ SHELL_MODE_BADGE_LABELS :: []string {
 	SHELL_MODE_BADGE_LABEL[Shell_Mode_Badge(2)],
 	SHELL_MODE_BADGE_LABEL[Shell_Mode_Badge(3)],
 }
+// How Zoom reaches a pane in a tab area and its tab area (WORK-710). Buttons: the pane header's Zoom shows
+// the pane alone and a Zoom button on each tab area's strip shows that tab area. Double press: Zoom shows
+// the tab area, and a quick second press shows the pane alone. In both, pressing again returns to the split.
+Zoom_Style :: enum int {
+	Buttons,
+	Double_Press,
+}
+ZOOM_STYLE_NAME :: [Zoom_Style]string {
+	.Buttons      = "buttons",
+	.Double_Press = "double_press",
+}
+ZOOM_STYLE_LABEL :: [Zoom_Style]string {
+	.Buttons      = "Zoom buttons",
+	.Double_Press = "Double press",
+}
+#assert(len(Zoom_Style) == 2)
+ZOOM_STYLE_NAMES :: []string{ZOOM_STYLE_NAME[Zoom_Style(0)], ZOOM_STYLE_NAME[Zoom_Style(1)]}
+ZOOM_STYLE_LABELS :: []string{ZOOM_STYLE_LABEL[Zoom_Style(0)], ZOOM_STYLE_LABEL[Zoom_Style(1)]}
 Pane_Settings :: struct {
 	gap, corner_radius:            int,
 	markdown_floating:             bool,
@@ -192,6 +210,7 @@ Pane_Settings :: struct {
 	web_navigator:                 bool,
 	web_floating:                  bool,
 	shell_mode_badge:              Shell_Mode_Badge,
+	zoom_style:                    Zoom_Style,
 	drop_limit:                    int,
 	resume_programs:               bool,
 	resume_agents:                 bool,
@@ -1073,6 +1092,20 @@ SCHEMA :: [?]Schema_Entry {
 		description = "Where to show the active Vim or input mode reported by the shell (OSC 7502): in " +
 			"the pane header, in a slim strip beneath the terminal, as a floating corner pill, or off. " +
 			"Automatically hidden on the alternate screen.",
+	},
+	{
+		key = "pane.zoom_style",
+		title = "Zoom in tab areas",
+		keywords = "zoom unzoom tab area place group double click press",
+		kind = .Enum,
+		offset = offset_of(Settings, pane) + offset_of(Pane_Settings, zoom_style),
+		default_value = "buttons",
+		names = ZOOM_STYLE_NAMES,
+		labels = ZOOM_STYLE_LABELS,
+		description = "How Zoom reaches a pane in a tab area. Zoom buttons: the pane header's Zoom shows the " +
+			"pane alone, and a Zoom button at the end of each tab area's strip shows that tab area. Double " +
+			"press: Zoom shows the pane's tab area, and pressing Zoom twice quickly shows the pane alone. " +
+			"Pressing Zoom again always returns to the split.",
 	},
 	{
 		key = "pane.drop_limit",

@@ -3,6 +3,7 @@ package main
 import "aio:layout"
 import "cosmos:platform"
 import "cosmos:ui"
+import "core:time"
 
 // The window's half of layout.PANE_VIEW_TRANSITIONS. Each tab owns its view, tree.fill and the zooms of
 // its tiling and floats, and keeps it while other tabs show; only pane_view_apply changes it. A view acts
@@ -95,6 +96,67 @@ pane_view_zoom_place_apply :: proc(app: ^App, w: ^Window, place_node: layout.Nod
 	return true
 }
 
+// A Zoom press under pane.zoom_style Double_Press: when, and on which pane.
+Zoom_Press :: struct {
+	at:      time.Tick,
+	content: layout.Content,
+}
+
+// The event a Zoom press on `node` sends under pane.zoom_style (WORK-710). Outside every place Zoom shows the
+// pane, as its own place, and in a place that is all its container shows, the pane alone. In any other
+// place, Buttons shows the pane alone (the place's strip has its own Zoom button), and Double_Press shows
+// the place, or the pane alone when this is the same pane's second press within a double click's time.
+pane_zoom_event :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> layout.Pane_View_Event {
+	tree := window_tree(w)
+	if tree == nil || !layout.has_place(tree, node) {return .Toggle_Zoom_Place}
+	if layout.zoom_place(tree, node) == layout.INVALID_NODE || app.settings.pane.zoom_style == .Buttons {
+		return .Toggle_Zoom_Pane
+	}
+	press := w.zoom_press
+	content, _ := layout.pane_content(tree, node)
+	doubled :=
+		press.at != {} &&
+		press.content == content &&
+		time.tick_since(press.at) <= time.Duration(ui.DOUBLE_CLICK_NS)
+	return doubled ? .Show_Pane : .Toggle_Zoom_Place
+}
+
+// Zoom on the focused pane (pane.zoom, the pane header's Zoom button). A press that shows the place, or
+// leaves a view, under Double_Press is remembered so a quick second press shows the pane alone; the
+// second press is not, so a third starts again.
+pane_zoom_press :: proc(app: ^App, w: ^Window) {
+	tree := window_tree(w)
+	if tree == nil {return}
+	event := pane_zoom_event(app, w, tree.focus)
+	w.zoom_press = {}
+	if event == .Toggle_Zoom_Place && app.settings.pane.zoom_style == .Double_Press {
+		content, _ := layout.pane_content(tree, tree.focus)
+		w.zoom_press = {time.tick_now(), content}
+	}
+	pane_view_toggle(app, w, event)
+}
+
+// Zoom tab area (pane.zoom_area) on the focused pane's place: shows it, or the split view when it shows
+// already. Nothing outside every place, or in a place that is all its container shows.
+pane_zoom_area :: proc(app: ^App, w: ^Window) {
+	tree := window_tree(w)
+	if tree == nil {return}
+	if place := layout.zoom_place(tree, tree.focus); place != layout.INVALID_NODE {
+		_ = pane_view_toggle_place(app, w, place)
+	}
+}
+
+// The Zoom button of a place's strip: shows the place at `place_node` zoomed, or the split view when it
+// shows so already. Focus moves into the place first, as the view acts on the focused pane's container.
+pane_view_toggle_place :: proc(app: ^App, w: ^Window, place_node: layout.Node_Id) -> bool {
+	tree := window_tree(w)
+	if tree == nil || !layout.is_place(tree, place_node) {return false}
+	if !layout.place_holds(tree, place_node, tree.focus) {pane_focus(app, w, layout.tab_pane(tree, place_node))}
+	if !layout.pane_view_place_zoomed(tree, place_node) {return pane_view_zoom_place_apply(app, w, place_node)}
+	pane_view_toggle(app, w, .Toggle_Zoom_Place)
+	return true
+}
+
 // Runs at the top of every layout, which every change to a shown tree reaches, so no caller can forget
 // to end a view. A tab changed while hidden ends its view when it is next shown. A window showing another
 // tab takes that tab's view.
@@ -121,8 +183,7 @@ pane_view_apply :: proc(
 	tree.panes_changed = false
 	from := layout.pane_view_at(tree, node)
 	to, fill := layout.pane_view_next(tree, node, event)
-	drilling := event == .Toggle_Zoom && layout.pane_view_zoom_event(tree, node) == .Toggle_Zoom_Nested
-	if to == from && !drilling {return false}
+	if to == from {return false}
 	if !pane_fill_set(app, w, fill) {return false}
 	layout.pane_view_set(tree, node, to)
 	divider_cancel(w)

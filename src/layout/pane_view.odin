@@ -19,8 +19,8 @@ Pane_Zoom :: enum u8 {
 }
 
 // What a tab shows of its panes. Zoom, fill and fullscreen are one choice: the one the owner last made is
-// the one in force, and turning it off clears the tab's zoom as well as its fill. Zoom first shows the
-// focused pane's closest place (D-116); on a pane in a place, the next Zoom shows the pane alone.
+// the one in force, and turning it off clears the tab's zoom as well as its fill. Zoom shows the focused
+// pane's place or the pane alone; which one a press shows is the window's choice (pane.zoom_style, WORK-710).
 Pane_View :: enum u8 {
 	Split,
 	Zoom,
@@ -33,20 +33,14 @@ Pane_View :: enum u8 {
 	Screen_Over_Zoom_Pane,
 }
 
-// Callers send Toggle_Zoom; pane_view_next sends the table the zoom event the pane's place calls for
-// (pane_view_zoom_event), so the table alone says which step Zoom skips.
 Pane_View_Event :: enum u8 {
-	// Zoom on a pane in a place that shares its container with other panes or outer strips: both steps show
-	// something of their own.
-	Toggle_Zoom,
-	// Zoom on a pane outside every place: its place is the pane, so there is no pane step.
-	Toggle_Zoom_Alone,
-	// Zoom on a pane in a place that is its whole container: the place step would show the split view, so
-	// there is no place step.
-	Toggle_Zoom_Whole,
-	// Zoom on a pane inside a nested place while already zoomed on an enclosing outer place: drills down to
-	// the focused pane's closest place while staying in Zoom (D-116).
-	Toggle_Zoom_Nested,
+	// Zoom shows the focused pane's place (the pane itself outside every place), and again returns to the
+	// split view.
+	Toggle_Zoom_Place,
+	// Zoom shows the focused pane alone, and again returns to the split view.
+	Toggle_Zoom_Pane,
+	// Shows the focused pane alone from any view: a quick second press of Zoom.
+	Show_Pane,
 	Toggle_Fill,
 	Toggle_Screen,
 	// The tab gained a pane, or lost its focused one: its panes must be seen, so every view ends.
@@ -63,90 +57,81 @@ Pane_View_Event :: enum u8 {
 @(rodata)
 PANE_VIEW_TRANSITIONS := [Pane_View][Pane_View_Event]Pane_View {
 	.Split = {
-		.Toggle_Zoom = .Zoom,
-		.Toggle_Zoom_Alone = .Zoom,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom,
+		.Toggle_Zoom_Place = .Zoom,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Fill,
 		.Toggle_Screen = .Screen,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Zoom = {
-		.Toggle_Zoom = .Zoom_Pane,
-		.Toggle_Zoom_Alone = .Split,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom,
+		.Toggle_Zoom_Place = .Split,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Fill_Over_Zoom,
 		.Toggle_Screen = .Screen_Over_Zoom,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Zoom,
 	},
 	.Zoom_Pane = {
-		.Toggle_Zoom = .Split,
-		.Toggle_Zoom_Alone = .Split,
-		.Toggle_Zoom_Whole = .Split,
-		.Toggle_Zoom_Nested = .Split,
+		.Toggle_Zoom_Place = .Split,
+		.Toggle_Zoom_Pane = .Split,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Fill_Over_Zoom_Pane,
 		.Toggle_Screen = .Screen_Over_Zoom_Pane,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Fill = {
-		.Toggle_Zoom = .Zoom,
-		.Toggle_Zoom_Alone = .Zoom,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom,
+		.Toggle_Zoom_Place = .Zoom,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Fill_Over_Zoom = {
-		.Toggle_Zoom = .Zoom,
-		.Toggle_Zoom_Alone = .Zoom,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom,
+		.Toggle_Zoom_Place = .Zoom,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen_Over_Zoom,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Fill_Over_Zoom_Pane = {
-		.Toggle_Zoom = .Zoom_Pane,
-		.Toggle_Zoom_Alone = .Zoom_Pane,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom_Pane,
+		.Toggle_Zoom_Place = .Zoom_Pane,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Split,
 		.Toggle_Screen = .Screen_Over_Zoom_Pane,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Screen = {
-		.Toggle_Zoom = .Zoom,
-		.Toggle_Zoom_Alone = .Zoom,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom,
+		.Toggle_Zoom_Place = .Zoom,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Fill,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Screen_Over_Zoom = {
-		.Toggle_Zoom = .Zoom,
-		.Toggle_Zoom_Alone = .Zoom,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom,
+		.Toggle_Zoom_Place = .Zoom,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Fill_Over_Zoom,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
 		.Place_Panes_Changed = .Split,
 	},
 	.Screen_Over_Zoom_Pane = {
-		.Toggle_Zoom = .Zoom_Pane,
-		.Toggle_Zoom_Alone = .Zoom_Pane,
-		.Toggle_Zoom_Whole = .Zoom_Pane,
-		.Toggle_Zoom_Nested = .Zoom_Pane,
+		.Toggle_Zoom_Place = .Zoom_Pane,
+		.Toggle_Zoom_Pane = .Zoom_Pane,
+		.Show_Pane = .Zoom_Pane,
 		.Toggle_Fill = .Fill_Over_Zoom_Pane,
 		.Toggle_Screen = .Split,
 		.Panes_Changed = .Split,
@@ -298,34 +283,28 @@ compute_place :: proc(
 	if shown := zoomed_root(l, .Place); shown != INVALID_NODE {place(l, shown, area, gap, frame, out, stacks)}
 }
 
-// The zoom event Zoom on `node` sends the table (D-116: closest-first, anchored):
-// - outside every Place -> Toggle_Zoom_Alone (no pane step);
-// - already in Zoom on an enclosing outer Place holding `node`'s closest Place -> Toggle_Zoom_Nested
-//   (drills from outer Place to closest Place);
-// - closest Place is its whole container -> Toggle_Zoom_Whole (skips place step);
-// - otherwise -> Toggle_Zoom (closest Place, then Pane, then Split).
+// The place Zoom can show apart from `node` alone: `node`'s closest place, unless `node` lies outside every
+// place or that place is all its container shows, so zooming it would show the split view; INVALID_NODE
+// then. A place stands for itself.
 @(require_results)
-pane_view_zoom_event :: proc(l: ^Layout, node: Node_Id) -> Pane_View_Event {
-	if !has_place(l, node) {return .Toggle_Zoom_Alone}
+zoom_place :: proc(l: ^Layout, node: Node_Id) -> Node_Id {
+	if !has_place(l, node) {return INVALID_NODE}
 	closest := stack_root(l, node)
-	view := pane_view_at(l, node)
-	if view == .Zoom {
-		root := float_root(l, node)
-		current := root != INVALID_NODE ? float_zoomed_root(l, root) : zoomed_root(l, .Place)
-		if is_place(l, current) && current != closest && node_holds(l, current, closest) {
-			return .Toggle_Zoom_Nested
-		}
-	}
-	whole: bool
-	if root := float_root(l, node); root != INVALID_NODE {
-		whole = closest == root
-	} else {
-		whole =
-			l.root == INVALID_NODE ||
-			closest == l.root ||
-			(shown_count(l, l.root) <= shown_count(l, closest) && parent_place(l, closest) == INVALID_NODE)
-	}
-	return whole ? .Toggle_Zoom_Whole : .Toggle_Zoom
+	if root := float_root(l, node); root != INVALID_NODE {return closest == root ? INVALID_NODE : closest}
+	whole :=
+		l.root == INVALID_NODE ||
+		closest == l.root ||
+		(shown_count(l, l.root) <= shown_count(l, closest) && parent_place(l, closest) == INVALID_NODE)
+	return whole ? INVALID_NODE : closest
+}
+
+// Whether the container holding place `place_node` shows that place zoomed, with no fill over it.
+@(require_results)
+pane_view_place_zoomed :: proc(l: ^Layout, place_node: Node_Id) -> bool {
+	if !is_place(l, place_node) || pane_view_at(l, place_node) != .Zoom {return false}
+	root := float_root(l, place_node)
+	shown := root != INVALID_NODE ? float_zoomed_root(l, root) : zoomed_root(l, .Place)
+	return shown == place_node
 }
 
 // The floating pane the tab's fill shows alone: the focused pane, while the fill belongs to its group.
@@ -356,10 +335,8 @@ pane_view_next :: proc(
 	to: Pane_View,
 	fill: Pane_Fill,
 ) {
-	input := event
-	if input == .Toggle_Zoom {input = pane_view_zoom_event(l, node)}
 	from := pane_view_at(l, node)
-	to = PANE_VIEW_TRANSITIONS[from][input]
+	to = PANE_VIEW_TRANSITIONS[from][event]
 	from_fill, _ := pane_view_parts(from)
 	fill, _ = pane_view_parts(to)
 	if fill == from_fill {fill = l.fill}
@@ -367,7 +344,7 @@ pane_view_next :: proc(
 }
 
 // Gives the container holding `node` the view `to`, as pane_view_next found it, anchoring `zoom_place` to
-// `node`'s closest Place when entering or drilling into `.Place`.
+// `node`'s closest Place when entering `.Place`.
 pane_view_set :: proc(l: ^Layout, node: Node_Id, to: Pane_View) {
 	from_fill, _ := pane_view_parts(pane_view_at(l, node))
 	fill, zoom := pane_view_parts(to)

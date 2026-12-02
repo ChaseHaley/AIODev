@@ -574,7 +574,19 @@ tab_new_draw :: proc(
 	hover, pressed, scale: f32,
 	pointer: [2]f32 = {},
 ) -> render.Build_Status {
-	r := tab_new_rect(bar)
+	return tab_button_draw(list, theme, bar, tab_new_rect(bar), .Add, hover, pressed, scale, pointer)
+}
+
+// Draws a strip's icon button across `r`, as the new-tab button draws: a tile standing in the strip's room.
+tab_button_draw :: proc(
+	list: ^render.Draw_List,
+	theme: Theme,
+	bar: Tab_Bar,
+	r: render.Rect,
+	icon: ui.Icon,
+	hover, pressed, scale: f32,
+	pointer: [2]f32 = {},
+) -> render.Build_Status {
 	if render.push_layer(list, r) != .None {return .Ok}
 	ui.draw_rect(list, {rect = r, color = tab_room_color(theme, bar)})
 	lift := ui.hover_lift_at(theme, hover, scale)
@@ -590,7 +602,7 @@ tab_new_draw :: proc(
 	fill.a *= pressed
 	ui.draw_rect(list, {rect = tile, color = fill, radius = radius})
 	if r.width <= 16 * scale {return .Ok}
-	ui.icon_draw(list, .Add, tile, hover > 0 || pressed > 0 ? theme.text : theme.muted, ui.ICON_BUTTON, scale)
+	ui.icon_draw(list, icon, tile, hover > 0 || pressed > 0 ? theme.text : theme.muted, ui.ICON_BUTTON, scale)
 	if hover > 0 {
 		if result := ui.hover_rim_draw(list, theme, tile, radius, hover, scale, pointer, true, compact = true);
 		   result != .None {return .Ok}

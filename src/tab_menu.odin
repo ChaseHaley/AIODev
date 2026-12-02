@@ -116,7 +116,7 @@ place_menu_actions :: proc(w: ^Window, place_id: u64, rows: ^[dynamic]Maybe(Acti
 	root := layout.find_place(tree, place_id)
 	if root == layout.INVALID_NODE || !layout.is_place(tree, root) {return}
 	if root != tree.root && !layout.float_is_root(tree, root) {
-		append(rows, Action.Zoom_Pane)
+		append(rows, Action.Zoom_Area)
 	}
 	if layout.stack_count(tree, root) == 1 {
 		append(rows, Action.Pane_Ungroup)
@@ -224,7 +224,6 @@ tab_menu_action_label :: proc(action: Action) -> string {
 	case .Move_Tab_Group_Workspace: return "Move group to workspace…"
 	case .Ungroup_Tabs: return "Ungroup"
 	case .Close_Tab_Group: return "Close group"
-	case .Zoom_Pane: return "Zoom tab area"
 	case .Pane_Ungroup: return "Ungroup"
 	case .Pane_Promote_Tabs: return "Promote tabs up"
 	}
@@ -279,7 +278,7 @@ place_tab_menu_enabled :: proc(w: ^Window, place_id: u64, place: Maybe(layout.Co
 	tree := window_tree(w)
 	root := place_id != 0 ? layout.find_place(tree, place_id) : layout.INVALID_NODE
 	#partial switch Action(w.tab_menu.items[index].payload) {
-	case .Zoom_Pane:
+	case .Zoom_Area:
 		return root != layout.INVALID_NODE && layout.is_place(tree, root) &&
 			root != tree.root && !layout.float_is_root(tree, root)
 	case .Pane_Ungroup:
@@ -313,7 +312,7 @@ place_tab_menu_choose :: proc(
 	tree := window_tree(w)
 	root := place_id != 0 ? layout.find_place(tree, place_id) : layout.INVALID_NODE
 	#partial switch action {
-	case .Zoom_Pane:
+	case .Zoom_Area:
 		if root != layout.INVALID_NODE {_ = pane_view_zoom_place_apply(app, w, root)}
 		return
 	case .Pane_Ungroup:

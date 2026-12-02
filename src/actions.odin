@@ -249,6 +249,7 @@ Action :: enum u32 {
 	Pane_Group_Split,
 	Pane_Ungroup,
 	Pane_Promote_Tabs,
+	Zoom_Area,
 }
 
 // Everything one command is: its name and title, default shortcuts, what it does when a linked window
@@ -963,6 +964,9 @@ ACTIONS :: [Action]Command_Descriptor {
 	},
 	.Pane_Promote_Tabs = {
 		"pane.promote_tabs", "Promote tabs up", nil, .Local, {keywords = "tab place nested promote flatten"},
+	},
+	.Zoom_Area = {
+		"pane.zoom_area", "Zoom tab area", nil, .Local, {keywords = "place group tab area zoom unzoom"},
 	},
 }
 
@@ -1920,7 +1924,9 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	case .Split_Right, .Split_Down, .Split_Left, .Split_Up:
 		pane_split(app, w, param.direction)
 	case .Zoom_Pane:
-		pane_view_toggle(app, w, .Toggle_Zoom)
+		pane_zoom_press(app, w)
+	case .Zoom_Area:
+		pane_zoom_area(app, w)
 	case .Fill_Window_Pane:
 		pane_view_toggle(app, w, .Toggle_Fill)
 	case .Fullscreen_Pane:

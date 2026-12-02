@@ -139,6 +139,9 @@ Window :: struct {
 	maximized: bool,
 	// The fill the window lays out with: its shown tab's; see pane_view.odin.
 	pane_fill: layout.Pane_Fill,
+	// The last Zoom press under pane.zoom_style Double_Press, which a quick second press on the same pane
+	// turns into the pane alone; see pane_view.odin.
+	zoom_press: Zoom_Press,
 	// The zoomed-out flight between workspaces; see workspace_overview.odin.
 	overview: Workspace_Overview,
 	paste_confirm: Paste_Confirm,

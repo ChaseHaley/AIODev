@@ -368,6 +368,9 @@
     },
     "workspace_transfer_cleanup": {
       "lane": "headless"
+    },
+    "zoom_styles": {
+      "lane": "headless"
     }
   }
 }

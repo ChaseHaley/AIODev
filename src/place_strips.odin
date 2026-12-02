@@ -35,6 +35,8 @@ Place_Strip_State :: struct {
 	anchor, shown: layout.Content,
 	strip:         render.Rect,
 	motion:        Tab_Strip_Motion(layout.Content),
+	// The hover and press of the strip's Zoom button.
+	zoom_control:  ui.Control_Motion,
 }
 
 // A tab of a strip by its key, and whether the point is on its close button.
@@ -46,10 +48,14 @@ Place_Strip_Tab :: struct {
 // +, after the last tab: a new shell tab at the place's end.
 Place_Strip_New :: struct {}
 
+// The Zoom button at the strip's right end, under pane.zoom_style Buttons: the place zoomed, or unzoomed.
+Place_Strip_Zoom :: struct {}
+
 // What a point on a strip does, or nil for its empty part, which drags the whole place.
 Place_Strip_Target :: union {
 	Place_Strip_Tab,
 	Place_Strip_New,
+	Place_Strip_Zoom,
 }
 
 // A strip control of the place at `root`.
@@ -85,11 +91,12 @@ Place_Strips :: struct {
 	reorder: Place_Strip_Reorder,
 }
 
-// A place's strip as laid out now.
+// A place's strip as laid out now, with its Zoom button's rect, empty when it has none.
 Place_Strip_Point :: struct {
 	root:  layout.Node_Id,
 	bar:   views.Tab_Bar,
 	strip: render.Rect,
+	zoom:  render.Rect,
 }
 
 place_strips_destroy :: proc(w: ^Window) {
@@ -147,7 +154,8 @@ place_key_index :: proc(keys: []layout.Content, key: layout.Content) -> int {
 	return -1
 }
 
-// The strip of `stack` as laid out now, opening room for a tab a drop would add.
+// The strip of `stack` as laid out now, opening room for a tab a drop would add and keeping room for its
+// Zoom button.
 @(private = "file")
 place_strip_bar :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> views.Tab_Bar {
 	tree := window_tree(w)
@@ -156,7 +164,18 @@ place_strip_bar :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> view
 	plate := views.place_plate_color(app.theme, stack.depth)
 	incoming := place_strip_gap(app, w, stack.root) >= 0 ? 1 : 0
 	count := layout.stack_count(tree, stack.root)
-	return views.place_strip_bar(place_rect(stack.strip), count, incoming, room, plate, w.scale)
+	trailing := place_strip_zoom(app, w, stack).width
+	return views.place_strip_bar(place_rect(stack.strip), count, incoming, room, plate, w.scale, trailing)
+}
+
+// The Zoom button of `stack`'s strip, under pane.zoom_style Buttons for a place Zoom can show apart from
+// its panes (layout.zoom_place); empty otherwise.
+@(private = "file")
+place_strip_zoom :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> render.Rect {
+	if app.settings.pane.zoom_style != .Buttons {return {}}
+	tree := window_tree(w)
+	if tree == nil || layout.zoom_place(tree, stack.root) != stack.root {return {}}
+	return views.place_strip_zoom_rect(place_rect(stack.strip), w.scale)
 }
 
 // The strip under x, y, unless a pane of another float covers it there.
@@ -167,7 +186,7 @@ place_strip_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (Place_Strip_Point, 
 		if pane, covered := layout.hit_test(w.panes[:], x, y);
 		   covered && (!stack.floating || pane.group != stack.group) {return {}, false}
 		place_strips_sync(w)
-		return {stack.root, place_strip_bar(app, w, stack), strip}, true
+		return {stack.root, place_strip_bar(app, w, stack), strip, place_strip_zoom(app, w, stack)}, true
 	}
 	return {}, false
 }
@@ -228,6 +247,7 @@ place_strips_sync :: proc(w: ^Window) {
 		tab_strip_motion_clear(&state.motion)
 		state.motion.tab_underline, state.motion.tab_underline_offset = {}, {}
 		ui.armed_cancel(&state.motion.tab_close_armed)
+		state.zoom_control = {}
 		state.anchor, state.shown = {}, {}
 	}
 }
@@ -353,23 +373,26 @@ place_strips_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> boo
 		}
 		changed = ui.motion_update(&state.motion.tab_underline, frame) || changed
 		hovered: Maybe(layout.Content)
-		on_new := false
+		on_new, on_zoom := false, false
 		if over, found := w.place_strips.hover.?; found && over.root == stack.root {
 			switch t in over.target {
 			case Place_Strip_Tab: if place_key_index(state.keys[:], t.key) >= 0 {hovered = t.key}
 			case Place_Strip_New: on_new = true
+			case Place_Strip_Zoom: on_zoom = true
 			}
 		}
 		changed = tab_strip_controls_update(&state.motion, hovered, pressed, animate, frame) || changed
 		new_tab := &state.motion.new_tab_control
 		changed = ui.control_update(new_tab, on_new, on_new && pressed, animate, frame) || changed
+		changed = ui.control_update(&state.zoom_control, on_zoom, on_zoom && pressed, animate, frame) || changed
 	}
 	return changed
 }
 
 place_strips_animating :: proc(w: ^Window) -> bool {
 	for &state in w.place_strips.states {
-		if len(state.keys) > 0 && tab_strip_motion_animating(&state.motion) {return true}
+		if len(state.keys) == 0 {continue}
+		if tab_strip_motion_animating(&state.motion) || ui.control_active(state.zoom_control) {return true}
 	}
 	return false
 }
@@ -452,6 +475,14 @@ place_strip_draw :: proc(app: ^App, w: ^Window, stack: layout.Stack_Rect) -> ren
 				w.pointer)
 			if drawn != .Ok {return drawn}
 		}
+	}
+	if zoom := place_strip_zoom(app, w, stack); zoom.width > 0 {
+		icon: ui.Icon = layout.pane_view_place_zoomed(tree, stack.root) ? .Collapse : .Expand
+		control: ui.Control_Motion
+		if state != nil {control = state.zoom_control}
+		drawn := views.tab_button_draw(&w.list, app.theme, bar, zoom, icon, control.hover.value,
+			control.press.value, w.scale, w.pointer)
+		if drawn != .Ok {return drawn}
 	}
 	if shown < 0 || render.push_layer(&w.list, place_rect(stack.strip)) != .None {return .Ok}
 	motion: Tab_Strip_Motion(layout.Content)
@@ -559,6 +590,7 @@ place_tab_status :: proc(app: ^App, tree: ^layout.Layout, id: layout.Node_Id, su
 // from the last, each across its slot as it draws now, then +.
 place_strip_hit :: proc(app: ^App, w: ^Window, point: Place_Strip_Point, x, y: f32) -> Place_Strip_Target {
 	if !render.rect_contains(point.strip, x, y) {return nil}
+	if render.rect_contains(point.zoom, x, y) {return Place_Strip_Zoom{}}
 	bar := point.bar
 	tree := window_tree(w)
 	state := place_strip_state(w, point.root)
@@ -600,7 +632,7 @@ place_strip_pointer :: proc(app: ^App, w: ^Window, x, y: f32, enabled: bool) -> 
 		tree := window_tree(w)
 		shown := place_tab_key(tree, layout.stack_shown_tab(tree, over.root)) == t.key
 		return tab_strip_pointer(true, shown, t.close) == .Hand
-	case Place_Strip_New:
+	case Place_Strip_New, Place_Strip_Zoom:
 		return true
 	}
 	return false
@@ -615,7 +647,13 @@ place_strip_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) ->
 	if !on_strip {return false}
 	if selection_active(w) {return true}
 	gesture_swallow(w, e.button, .Pane_Header)
-	hit := place_strip_tab_hit(w, point.root, place_strip_hit(app, w, point, x, y))
+	target := place_strip_hit(app, w, point, x, y)
+	if _, zoom := target.(Place_Strip_Zoom); zoom && e.button == .Left {
+		w.place_strips.held = true
+		_ = pane_view_toggle_place(app, w, point.root)
+		return true
+	}
+	hit := place_strip_tab_hit(w, point.root, target)
 	if hit.index >= 0 || hit.new {
 		if e.button == .Left {w.place_strips.held = true}
 		anchor := [2]f32{x, point.strip.y + point.strip.height}
@@ -647,6 +685,7 @@ place_strip_tab_hit :: proc(
 		return {index = place_strip_index(w, root, t.key), close = t.close}
 	case Place_Strip_New:
 		return {index = -1, new = true}
+	case Place_Strip_Zoom:
 	}
 	return {index = -1}
 }
@@ -767,6 +806,9 @@ place_strip_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> (string, bool) 
 	point, on_strip := place_strip_at(app, w, x, y)
 	if !on_strip {return "", false}
 	hit := place_strip_hit(app, w, point, x, y)
+	if _, zoom := hit.(Place_Strip_Zoom); zoom {
+		return layout.pane_view_place_zoomed(window_tree(w), point.root) ? "Unzoom" : "Zoom tab area", true
+	}
 	return tab_strip_tooltip(place_strip_tab_hit(w, point.root, hit)), true
 }
 
@@ -829,7 +871,10 @@ place_strip_drag_along :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x: f32
 @(private = "file")
 place_strip_point_for :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (Place_Strip_Point, bool) {
 	for stack in w.stacks {
-		if stack.root == root {return {root, place_strip_bar(app, w, stack), place_rect(stack.strip)}, true}
+		if stack.root == root {
+			return {root, place_strip_bar(app, w, stack), place_rect(stack.strip), place_strip_zoom(app, w, stack)},
+				true
+		}
 	}
 	return {}, false
 }
@@ -1000,6 +1045,7 @@ when AIO_CONTROL {
 			state_value(r, state_key("place.%d.shown", n),
 				layout.stack_index(tree, layout.stack_shown_tab(tree, stack.root)))
 			state_rect(r, state_key("place.%d.add", n), views.tab_new_rect(bar))
+			state_rect(r, state_key("place.%d.zoom", n), place_strip_zoom(app, w, stack))
 			marks := 0
 			for i in 0 ..< bar.count {
 				j := i + 1

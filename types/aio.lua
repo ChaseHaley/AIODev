@@ -172,6 +172,7 @@ aio = {}
 ---@overload fun(name: "pane.toggle_web_navigator", fields?: aio.fields.pane.toggle_web_navigator): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.ungroup", fields?: aio.fields.pane.ungroup): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.zoom", fields?: aio.fields.pane.zoom): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.zoom_area", fields?: aio.fields.pane.zoom_area): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_1", fields?: aio.fields.profile.open_1): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_2", fields?: aio.fields.profile.open_2): aio.Reply?, string?, integer?
 ---@overload fun(name: "profile.open_3", fields?: aio.fields.profile.open_3): aio.Reply?, string?, integer?
@@ -2846,6 +2847,17 @@ function aio.pane.ungroup(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.pane.zoom(fields) end
+
+---The fields of pane.zoom_area.
+---@class aio.fields.pane.zoom_area
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Zoom tab area
+---@param fields? aio.fields.pane.zoom_area
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.zoom_area(fields) end
 
 ---The profile.* commands.
 aio.profile = {}

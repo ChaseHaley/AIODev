@@ -574,9 +574,9 @@ motion_place_drawn :: proc(w: ^app.Window, key: u64, r: layout.Rect) -> layout.R
 	return {shown.x, shown.y, shown.width, shown.height}
 }
 
-// Zoom on a pane in a place with tabs grows the whole place, its strip and plate with its panes, from where
-// the split view drew it, drawn above what it covers; focus moving to the pane beside it slides the view
-// there.
+// Zoom tab area on a pane in a place with tabs grows the whole place, its strip and plate with its panes,
+// from where the split view drew it, drawn above what it covers; focus moving to the pane beside it slides
+// the view there.
 @(test)
 zooming_a_tab_area_grows_its_strip_with_its_panes :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -588,7 +588,7 @@ zooming_a_tab_area_grows_its_strip_with_its_panes :: proc(t: ^testing.T) {
 	key := app.pane_motion_place_key(tree, root)
 	before := app.place_area(w.stacks[0])
 
-	app.run_action(s, w, .Zoom_Pane)
+	app.run_action(s, w, .Zoom_Area)
 	if !testing.expect_value(t, len(w.stacks), 1) {return}
 	after := app.place_area(w.stacks[0])
 	testing.expect(t, after.width > before.width, "the place fills the tiled area")

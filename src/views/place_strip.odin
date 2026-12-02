@@ -15,20 +15,28 @@ PLATE_RADIUS :: f32(8)
 PLACE_STRIP_GRAB :: ui.SPACE_4
 
 // The strip of a place across `strip`, with `count` tabs and `incoming` more a drop offers. Its first tile
-// starts at the strip's left edge, which is the plate's; `room` is the colour around the place.
+// starts at the strip's left edge, which is the plate's; `room` is the colour around the place. `trailing`
+// pixels at the strip's right end are kept for its Zoom button (place_strip_zoom_rect).
 place_strip_bar :: proc(
 	strip: render.Rect,
 	count, incoming: int,
 	room, plate: render.Color,
 	scale: f32,
+	trailing: f32 = 0,
 ) -> Tab_Bar {
 	// A tile is inset from its slot, so the slots start that far left of the strip.
 	inset := 2 * scale
-	width := max(0, strip.width + inset - PLACE_STRIP_GRAB * scale)
+	width := max(0, strip.width + inset - PLACE_STRIP_GRAB * scale - trailing)
 	bar := tab_bar_layout(strip.x - inset, width, scale, count, incoming)
 	bar.y, bar.height = strip.y, strip.height
 	bar.style = {standing = true, room = room, plate = plate}
 	return bar
+}
+
+// The Zoom button at the right end of a place's strip (pane.zoom_style Buttons, WORK-710), as wide as +.
+place_strip_zoom_rect :: proc(strip: render.Rect, scale: f32) -> render.Rect {
+	width := min(strip.width, ui.TITLE_BUTTON_WIDTH * scale)
+	return {strip.x + strip.width - width, strip.y, width, strip.height}
 }
 
 // The plate colour for nesting `depth` (1 = outermost, stepped tint capped at depth 3, D-116).

@@ -181,21 +181,32 @@ pane_header_view :: proc(w: ^Window, pane: layout.Pane_Rect) -> layout.Pane_View
 	return tree == nil ? .Split : layout.pane_view_at(tree, pane.node)
 }
 
-// The view the pane's Zoom button leads to, the view it leaves, and whether the pane's place has tabs that
-// step shows: the press focuses the pane, and Zoom acts on its container.
+// The view the pane's Zoom button leads to and the event it sends: the press focuses the pane, and Zoom acts
+// on its container.
 @(private = "file")
-pane_header_zoom :: proc(w: ^Window, pane: layout.Pane_Rect) -> (to, from: layout.Pane_View, tabs: bool) {
+pane_header_zoom :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: layout.Pane_Rect,
+) -> (
+	to: layout.Pane_View,
+	event: layout.Pane_View_Event,
+) {
 	tree := window_tree(w)
-	if tree == nil {return .Split, .Split, false}
-	ev := layout.pane_view_zoom_event(tree, pane.node)
-	to, _ = layout.pane_view_next(tree, pane.node, .Toggle_Zoom)
-	tabs = ev == .Toggle_Zoom || ev == .Toggle_Zoom_Nested
-	return to, layout.pane_view_at(tree, pane.node), tabs
+	if tree == nil {return .Split, .Toggle_Zoom_Pane}
+	event = pane_zoom_event(app, w, pane.node)
+	to, _ = layout.pane_view_next(tree, pane.node, event)
+	return
 }
 
 // The icon a header button shows, which can follow the view of the pane's container.
 @(private = "file")
-pane_header_icon :: proc(w: ^Window, pane: layout.Pane_Rect, button: Pane_Header_Button) -> ui.Icon {
+pane_header_icon :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: layout.Pane_Rect,
+	button: Pane_Header_Button,
+) -> ui.Icon {
 	switch button {
 	case .Links:
 		return .Link
@@ -212,7 +223,7 @@ pane_header_icon :: proc(w: ^Window, pane: layout.Pane_Rect, button: Pane_Header
 	case .Add_Tab:
 		return .Add
 	case .Zoom:
-		to, _, _ := pane_header_zoom(w, pane)
+		to, _ := pane_header_zoom(app, w, pane)
 		return to == .Split ? .Collapse : .Expand
 	case .Fill_Window:
 		fill, _ := layout.pane_view_parts(pane_header_view(w, pane))
@@ -257,7 +268,12 @@ pane_header_command :: proc(button: Pane_Header_Button) -> (Action, bool) {
 }
 
 // What a header control's tooltip says it does, which can depend on the pane's view.
-pane_header_tooltip :: proc(w: ^Window, pane: layout.Pane_Rect, target: Pane_Header_Target) -> string {
+pane_header_tooltip :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: layout.Pane_Rect,
+	target: Pane_Header_Target,
+) -> string {
 	if _, badge := target.(views.Header_Badge); badge && pane_content_menu_available(pane.content.kind) {
 		return "Change pane content"
 	}
@@ -279,16 +295,12 @@ pane_header_tooltip :: proc(w: ^Window, pane: layout.Pane_Rect, target: Pane_Hea
 	case .Add_Tab:
 		return "Add tab"
 	case .Zoom:
-		to, from, tabs := pane_header_zoom(w, pane)
-		#partial switch to {
-		case .Split:
-			return "Unzoom"
-		case .Zoom:
-			if tabs {return "Zoom tab area"}
-		case .Zoom_Pane:
-			if from == .Zoom {return "Zoom pane"}
-		}
-		return "Zoom"
+		to, event := pane_header_zoom(app, w, pane)
+		tree := window_tree(w)
+		in_place := tree != nil && layout.zoom_place(tree, pane.node) != layout.INVALID_NODE
+		if to == .Split {return "Unzoom"}
+		if event == .Toggle_Zoom_Place && in_place {return "Zoom tab area (double-click: pane alone)"}
+		return in_place ? "Zoom pane" : "Zoom"
 	case .Fill_Window:
 		fill, _ := layout.pane_view_parts(pane_header_view(w, pane))
 		return fill == .Content ? "Exit fill window" : "Fill window"
@@ -314,7 +326,7 @@ pane_header_draw :: proc(
 	buttons: [Pane_Header_Button]views.Header_Button
 	view := pane_view(w, pane.content)
 	for &face, button in buttons {
-		face.icon = pane_header_icon(w, pane, button)
+		face.icon = pane_header_icon(app, w, pane, button)
 		if view == nil {continue}
 		face.motion = view.header_controls[button]
 		face.disabled = view.header_refused[button] != .None
@@ -626,7 +638,7 @@ header_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mous
 header_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 	if tip, on_strip := place_strip_tooltip(app, w, x, y); on_strip {return tip}
 	pane, target, _ := pane_header_hit(w, x, y)
-	return pane_header_tooltip(w, pane, target)
+	return pane_header_tooltip(app, w, pane, target)
 }
 
 @(private)
