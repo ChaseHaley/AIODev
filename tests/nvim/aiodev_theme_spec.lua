@@ -21,7 +21,9 @@ local function write_file(path, text)
 end
 
 -- The record AIODev would write for a theme, replaced the way AIODev does it: temp file, then rename.
-local function record(id, light, colorscheme, background)
+-- `glass` is the record's glass object, or false; nil leaves the field out, as records written before
+-- glass existed.
+local function record(id, light, colorscheme, background, glass)
   local palette = {}
   for i = 0, 15 do
     palette[#palette + 1] = string.format("#%02x%02x%02x", 16 * i, 255 - 16 * i, 128)
@@ -30,7 +32,7 @@ local function record(id, light, colorscheme, background)
   if colorscheme then
     neovim = { plugin = "owner/" .. colorscheme, colorscheme = colorscheme, background = background }
   end
-  return vim.json.encode({
+  local body = {
     version = 2,
     generation = 1,
     theme = id,
@@ -46,6 +48,7 @@ local function record(id, light, colorscheme, background)
       selection = "#0088ff40",
       window = light and "#e8e8e8" or "#0a0a0a",
       tab_bar = light and "#e8e8e8" or "#0a0a0a",
+      border = light and "#20202080" or "#d0d0d080",
       pane_border = light and "#20202080" or "#d0d0d080",
       diff_added = "#00ff0026",
       markdown_h1_text = "#123456",
@@ -62,7 +65,11 @@ local function record(id, light, colorscheme, background)
       info = "#0000aa",
       palette = palette,
     },
-  })
+  }
+  if glass ~= nil then
+    body.glass = glass
+  end
+  return vim.json.encode(body)
 end
 
 -- The rename retries while the plugin has the record open for reading, as AIODev's writer does.
@@ -91,16 +98,41 @@ local function normal_background()
 end
 
 -- Colorschemes that stand in for installed community plugins and the user's own, as the real ones
--- behave: they clear the highlights and set 'background' and g:colors_name.
+-- behave: they clear the highlights, set 'background' and g:colors_name, and dress the groups glass
+-- normally empties so the specification can see them emptied.
 for name, background in pairs({ ["tokyonight-day"] = "light", ["tokyonight-storm"] = "dark", ["users-own"] = "dark" }) do
   vim.fn.mkdir(root .. "/community/colors", "p")
   write_file(
     root .. "/community/colors/" .. name .. ".lua",
-    string.format('vim.cmd("highlight clear") vim.o.background = "%s" vim.g.colors_name = "%s"', background, name)
+    string.format(
+      'vim.cmd("highlight clear") vim.o.background = "%s" vim.g.colors_name = "%s"\n'
+        .. 'vim.api.nvim_set_hl(0, "CursorLine", { bg = 0x2a2a2a, fg = 0x222222 })\n'
+        .. 'vim.api.nvim_set_hl(0, "CursorLineNr", { bg = 0x2a2a2a, bold = true })\n'
+        .. 'vim.api.nvim_set_hl(0, "TreesitterContext", { bg = 0x202020, fg = 0xaaaaaa })\n'
+        .. 'vim.api.nvim_set_hl(0, "TreesitterContextLineNumber", { bg = 0x202020, fg = 0x888888 })\n'
+        .. 'vim.api.nvim_set_hl(0, "TreesitterContextBottom", { bg = 0x202020 })',
+      background,
+      name
+    )
   )
 end
 vim.opt.rtp:prepend(root .. "/community")
 vim.opt.rtp:append(plugin)
+
+-- Every `User AIODevGlass` the plugin fires, in order, with its data and the cursor line's background
+-- at the moment of the announcement, which shows glass changed the groups before telling config.
+-- Registered before setup, so the announcement of the first record read is seen too. One record per
+-- event: a cleared background is nil, and a nil cannot end a Lua array.
+local glass_events = {}
+vim.api.nvim_create_autocmd("User", {
+  pattern = "AIODevGlass",
+  callback = function(args)
+    glass_events[#glass_events + 1] = {
+      data = args.data,
+      cursor_bg = vim.api.nvim_get_hl(0, { name = "CursorLine", link = false }).bg,
+    }
+  end,
+})
 
 -- An error ends the run: headless Neovim would otherwise sit waiting for input.
 local function guarded(run)
@@ -212,6 +244,73 @@ vim.api.nvim_create_autocmd("VimEnter", {
     publish(record("day-followed", true, "tokyonight-day"))
     check("reselected: theme changes are followed again", wait_for(function()
       return vim.g.colors_name == "tokyonight-day"
+    end), vim.g.colors_name)
+
+    -- Glass themes: Neovim learns them, empties the backgrounds glass wants clear, and tells config.
+    local function hl(name)
+      return vim.api.nvim_get_hl(0, { name = name, link = false })
+    end
+    check("glass: a theme without glass leaves vim.g.aiodev_glass false", vim.g.aiodev_glass == false,
+      tostring(vim.g.aiodev_glass))
+    check("glass: glass() is nil for a theme without glass", require("aiodev_theme").glass() == nil)
+    check("glass: the first record announced the off state", #glass_events == 1 and glass_events[1].data == false,
+      vim.inspect(glass_events))
+
+    publish(record("glass-day", true, "tokyonight-day", nil, { brightness = 55, softness = 100, frost = 35 }))
+    check("glass: a glass theme is followed", wait_for(function()
+      return vim.g.aiodev_glass == true and vim.g.colors_name == "tokyonight-day"
+    end), tostring(vim.g.aiodev_glass) .. " " .. tostring(vim.g.colors_name))
+    local active = require("aiodev_theme").glass()
+    check("glass: glass() returns the record's levels", type(active) == "table" and active.brightness == 55
+      and active.softness == 100 and active.frost == 35, vim.inspect(active))
+    local last = glass_events[#glass_events]
+    check("glass: the User event carries the levels after the highlights", type(last.data) == "table"
+      and last.data.frost == 35 and last.cursor_bg == nil, vim.inspect(last))
+    check("glass: the cursor line loses its background", hl("CursorLine").bg == nil, vim.inspect(hl("CursorLine")))
+    check("glass: the cursor line keeps its other attributes", hl("CursorLine").fg == 0x222222, hl("CursorLine").fg)
+    check("glass: the cursor line number keeps its background", hl("CursorLineNr").bg == 0x2a2a2a, hl("CursorLineNr").bg)
+    check("glass: the treesitter-context loses its background", hl("TreesitterContext").bg == nil,
+      vim.inspect(hl("TreesitterContext")))
+    check("glass: the treesitter-context keeps its other attributes", hl("TreesitterContext").fg == 0xaaaaaa,
+      hl("TreesitterContext").fg)
+    check("glass: the context line number loses its background", hl("TreesitterContextLineNumber").bg == nil,
+      vim.inspect(hl("TreesitterContextLineNumber")))
+    check("glass: the context separator underlines in the theme's border colour",
+      hl("TreesitterContextBottom").underline and hl("TreesitterContextBottom").sp == 0x888888,
+      vim.inspect(hl("TreesitterContextBottom")))
+
+    vim.cmd.colorscheme("tokyonight-day")
+    check("glass: reapplied after the followed colorscheme runs again", hl("CursorLine").bg == nil
+      and hl("TreesitterContext").bg == nil and glass_events[#glass_events].cursor_bg == nil,
+      vim.inspect(glass_events[#glass_events]))
+
+    publish(record("plain-day", true, "tokyonight-day", nil, false))
+    check("glass: off runs the scheme again so its groups return", wait_for(function()
+      return vim.g.aiodev_glass == false and hl("CursorLine").bg == 0x2a2a2a
+    end), vim.inspect(hl("CursorLine")))
+    check("glass: glass() is nil once off", require("aiodev_theme").glass() == nil)
+    check("glass: turning off is announced with false", glass_events[#glass_events].data == false,
+      vim.inspect(glass_events[#glass_events]))
+
+    publish(record("glass-paper", true, nil, nil, { brightness = 60, softness = 80, frost = 20 }))
+    check("glass: the generated scheme gets the treatment", wait_for(function()
+      return vim.g.colors_name == "aiodev" and hl("CursorLine").bg == nil and hl("TreesitterContext").bg == nil
+    end), vim.inspect(hl("CursorLine")))
+    check("glass: the generated separator underlines in the theme's border colour",
+      hl("TreesitterContextBottom").underline and hl("TreesitterContextBottom").sp == 0x888888,
+      vim.inspect(hl("TreesitterContextBottom")))
+
+    vim.cmd.colorscheme("users-own")
+    check("glass: a scheme the user picks is not styled", hl("CursorLine").bg == 0x2a2a2a,
+      vim.inspect(hl("CursorLine")))
+    publish(record("glass-paper-again", true, nil, nil, { brightness = 60, softness = 80, frost = 20 }))
+    vim.wait(400)
+    vim.cmd.colorscheme("aiodev")
+    check("glass: reselecting from another background applies it", vim.g.colors_name == "aiodev"
+      and hl("CursorLine").bg == nil, vim.inspect(hl("CursorLine")))
+    publish(record("glass-storm", false, "tokyonight-storm", nil, { brightness = 55, softness = 100, frost = 35 }))
+    check("glass: the reselected plugin keeps following", wait_for(function()
+      return vim.g.colors_name == "tokyonight-storm" and hl("CursorLine").bg == nil
     end), vim.g.colors_name)
 
     io.stdout:write(failures == 0 and "ALL PASS\n" or string.format("%d FAILED\n", failures))

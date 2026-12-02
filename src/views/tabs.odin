@@ -22,8 +22,11 @@ Tab_Bar :: struct {
 // edge, clears each tab's room to `room`, the colour around the place, and fills its selected tab with
 // `plate` down into the plate below it, so the tab and its plate read as one shape.
 Tab_Strip_Style :: struct {
-	standing:    bool,
-	room, plate: render.Color,
+	standing:         bool,
+	// Whether the room around the strip sits on the backdrop rather than on a fill of its own colour, so
+	// glass must paint it there.
+	room_on_backdrop: bool,
+	room, plate:      render.Color,
 }
 
 // A strip tab is never wider than this; it shares the strip's room below it.
@@ -465,6 +468,13 @@ tab_room_color :: proc(theme: Theme, bar: Tab_Bar) -> render.Color {
 	return bar.style.standing ? bar.style.room : theme.tab_bar
 }
 
+// Whether a strip's rooms paint their own fill: under glass a second wash of a colour over the one already
+// beneath it darkens the strip, so only rooms standing on the backdrop paint one.
+@(private = "file")
+tab_room_paints :: proc(theme: Theme, bar: Tab_Bar) -> bool {
+	return !theme.glass.on || bar.style.room_on_backdrop
+}
+
 // Draws a tab at `x`, its place in the strip as it moves.
 tab_draw :: proc(
 	list: ^render.Draw_List,
@@ -481,7 +491,7 @@ tab_draw :: proc(
 	left := math.round(x)
 	room := render.Rect{left, bar.y, math.round(x + width) - left, bar.height}
 	if render.push_layer(list, room) != .None {return .Ok}
-	ui.draw_rect(list, {rect = room, color = tab_room_color(theme, bar)})
+	if tab_room_paints(theme, bar) {ui.draw_rect(list, {rect = room, color = tab_room_color(theme, bar)})}
 	if t.tray.a > 0 {
 		y, height := tab_tray_band(bar.height, scale)
 		slice := render.Rect{room.x, y, room.width, height}
@@ -588,7 +598,7 @@ tab_button_draw :: proc(
 	pointer: [2]f32 = {},
 ) -> render.Build_Status {
 	if render.push_layer(list, r) != .None {return .Ok}
-	ui.draw_rect(list, {rect = r, color = tab_room_color(theme, bar)})
+	if tab_room_paints(theme, bar) {ui.draw_rect(list, {rect = r, color = tab_room_color(theme, bar)})}
 	lift := ui.hover_lift_at(theme, hover, scale)
 	tile := tab_tile_rect(bar, r.x, r.width, lift, scale)
 	radius := ui.RADIUS_CONTROL * scale

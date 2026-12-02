@@ -7,6 +7,7 @@ import "aio:views"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "cosmos:theme"
 
 // One change to the settings. Every surface that writes settings (the page, the palette, toolbar
 // buttons, confirmations) describes its change here, and settings_change builds, checks, saves and
@@ -58,6 +59,7 @@ Opener_Field_Value :: struct {
 // A change to the active theme of the revision.
 Theme_Change :: union #no_nil {
 	Theme_Color,
+	Theme_Glass,
 	Theme_Name,
 	Theme_Rename,
 	Theme_Duplicate,
@@ -67,6 +69,12 @@ Theme_Change :: union #no_nil {
 // An empty value returns the color to the base theme.
 Theme_Color :: struct {
 	token_key, value: string,
+}
+
+// One glass field of the active theme; an empty value returns it to the base theme.
+Theme_Glass :: struct {
+	field: theme.Glass_Field,
+	value: string,
 }
 
 Theme_Name :: struct {
@@ -567,6 +575,12 @@ settings_theme_edit :: proc(
 	switch c in change {
 	case Theme_Color:
 		updated, id, issue, error = settings.theme_color_edit(model, source, c.token_key, c.value)
+		if error == .None && updated == source {
+			delete(updated)
+			return {result = {status = .Unchanged}}
+		}
+	case Theme_Glass:
+		updated, id, issue, error = settings.theme_glass_edit(model, source, c.field, c.value)
 		if error == .None && updated == source {
 			delete(updated)
 			return {result = {status = .Unchanged}}

@@ -79,6 +79,14 @@ this to your `init.lua`:
 if vim.env.AIODEV_CLI then vim.opt.rtp:append(vim.fs.dirname(vim.env.AIODEV_CLI) .. "/nvim") require("aiodev_theme").setup() vim.cmd.colorscheme("aiodev") end
 ```
 
+In a glass theme the plugin turns off the background of the cursor line and of the treesitter-context
+groups. To react yourself, read `vim.g.aiodev_glass` or wait for its event (data: the glass levels, or
+`false`):
+
+```lua
+vim.api.nvim_create_autocmd("User", { pattern = "AIODevGlass", callback = function(ev) ... end })
+```
+
 `setup()` never picks a colorscheme; theme changes recolour Neovim only while `aiodev` is the selected
 colorscheme. Then the plugin sets `background` and applies the theme's colorscheme when it is
 installed, and otherwise one generated from the theme's palette. Run any other `:colorscheme` and

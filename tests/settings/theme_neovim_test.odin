@@ -162,6 +162,16 @@ record_object :: proc(t: ^testing.T, source: string, generation: u64) -> json.Ob
 	return value.(json.Object)
 }
 
+// A theme that is not glass writes `"glass": false`, never leaving the field out.
+@(private)
+expect_glass_off :: proc(t: ^testing.T, record: json.Object) {
+	value, has_glass := record["glass"]
+	if !testing.expect(t, has_glass, "a record of a theme that is not glass has no glass field") {return}
+	flag, is_boolean := value.(json.Boolean)
+	testing.expect(t, is_boolean, "the glass field of a theme that is not glass is not false")
+	testing.expect_value(t, bool(flag), false)
+}
+
 @(test)
 neovim_record_holds_the_theme_and_its_colors :: proc(t: ^testing.T) {
 	record := record_object(t, "theme.name = tokyonight-day\n", 7)
@@ -170,6 +180,7 @@ neovim_record_holds_the_theme_and_its_colors :: proc(t: ^testing.T) {
 	testing.expect_value(t, json_text(record["theme"]), "tokyonight-day")
 	testing.expect_value(t, json_text(record["name"]), "Tokyo Night Day")
 	testing.expect_value(t, json_flag(record["light"]), true)
+	expect_glass_off(t, record)
 	neovim := record["neovim"].(json.Object)
 	testing.expect_value(t, json_text(neovim["plugin"]), "folke/tokyonight.nvim")
 	testing.expect_value(t, json_text(neovim["colorscheme"]), "tokyonight-day")
@@ -201,6 +212,37 @@ neovim_record_holds_the_theme_and_its_colors :: proc(t: ^testing.T) {
 	testing.expect(t, !has_palette_key, "the palette goes out as one array only")
 	dark := record_object(t, "theme.name = tokyonight-storm\n", 1)
 	testing.expect_value(t, json_flag(dark["light"]), false)
+}
+
+@(test)
+neovim_record_holds_the_glass_levels_of_a_glass_theme :: proc(t: ^testing.T) {
+	glass_record := record_object(t, "theme.name = studio-glass\n", 1)
+	glass, is_glass := glass_record["glass"].(json.Object)
+	if !testing.expect(t, is_glass, "the record of a glass theme has no glass object") {return}
+	testing.expect_value(t, json_number(glass["brightness"]), f64(theme_api.GLASS_BRIGHTNESS_DEFAULT))
+	testing.expect_value(t, json_number(glass["softness"]), f64(theme_api.GLASS_SOFTNESS_DEFAULT))
+	testing.expect_value(t, json_number(glass["frost"]), f64(theme_api.GLASS_FROST_DEFAULT))
+	// A custom theme carries its own levels, and can turn glass off over a glass base.
+	custom := record_object(
+		t,
+		"theme.name = mine\ntheme.custom.mine.glass = true\n" +
+		"theme.custom.mine.glass_brightness = 60\ntheme.custom.mine.glass_softness = 90\n" +
+		"theme.custom.mine.glass_frost = 20\n",
+		1,
+	)
+	custom_glass, custom_is_glass := custom["glass"].(json.Object)
+	if !testing.expect(t, custom_is_glass, "a custom glass theme's record has no glass object") {return}
+	testing.expect_value(t, json_number(custom_glass["brightness"]), f64(60))
+	testing.expect_value(t, json_number(custom_glass["softness"]), f64(90))
+	testing.expect_value(t, json_number(custom_glass["frost"]), f64(20))
+	off := record_object(
+		t,
+		"theme.name = off\ntheme.custom.off.base = studio-glass\ntheme.custom.off.glass = false\n",
+		1,
+	)
+	expect_glass_off(t, off)
+	// A theme that is not glass says so, so an old record's missing field is the only other form.
+	expect_glass_off(t, record_object(t, "theme.name = studio-dark\n", 1))
 }
 
 @(test)

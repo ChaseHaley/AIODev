@@ -450,8 +450,8 @@ Width and height are 1..`)
 			&w,
 			`.
 Output is one line: ok; <changes>, e.g. ok; glass.backdrop=image. Failures start with error:.
-State reports glass.style, glass.accent, glass.frost, glass.brightness, glass.softness, the last three
-in percent, and, for the selected window, glass.backdrop as none, solid, or image.
+State reports glass.on, the theme's glass level in percent as glass.frost, glass.brightness and
+glass.softness, and, for the selected window, glass.backdrop as none, solid, or image.
 A desktop instance has no simulated desktop, so it refuses the command.
 `,
 		)

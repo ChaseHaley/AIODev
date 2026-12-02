@@ -53,6 +53,7 @@ Page_Action :: enum {
 	Theme_Delete,
 	Theme_Export,
 	Theme_Color,
+	Theme_Glass,
 	Opener_Add,
 	Label_Add,
 	Label_Reset,

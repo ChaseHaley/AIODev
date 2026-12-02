@@ -38,12 +38,12 @@ theme_neovim :: proc(s: ^Settings, id: string) -> theme_api.Neovim {
 }
 
 // The record the Neovim plugin reads: the active theme's id and name, whether the shell background is
-// light, the Neovim colorscheme it names if any, and every colour of the theme under its theme file key
-// (`text`, `pane_border`, `markdown_h1_text`, ...), so a generated colorscheme can give each Neovim
-// element the colour its AIODev counterpart has. Opaque colours are `#rrggbb` and translucent ones
-// `#rrggbbaa`, for the plugin to lay over the colour behind them. A colour that is none (alpha 0) is
-// left out, and the cursor colours are the ones they end at. `generation` counts the records one app
-// run has written.
+// light, its glass levels when it is a glass theme, the Neovim colorscheme it names if any, and every
+// colour of the theme under its theme file key (`text`, `pane_border`, `markdown_h1_text`, ...), so a
+// generated colorscheme can give each Neovim element the colour its AIODev counterpart has. Opaque
+// colours are `#rrggbb` and translucent ones `#rrggbbaa`, for the plugin to lay over the colour behind
+// them. A colour that is none (alpha 0) is left out, and the cursor colours are the ones they end at.
+// `generation` counts the records one app run has written.
 @(require_results)
 neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.allocator) -> (string, bool) {
 	theme := s.active_theme
@@ -61,6 +61,17 @@ neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.a
 		return "", false
 	}
 	if write_parts(&builder, "  \"light\": ", theme.terminal_light ? "true" : "false", ",\n") != nil {
+		return "", false
+	}
+	if theme.glass.on {
+		glass := fmt.tprintf(
+			"  \"glass\": {{\n    \"brightness\": %d,\n    \"softness\": %d,\n    \"frost\": %d\n  }},\n",
+			theme.glass.brightness,
+			theme.glass.softness,
+			theme.glass.frost,
+		)
+		if write_parts(&builder, glass) != nil {return "", false}
+	} else if write_parts(&builder, "  \"glass\": false,\n") != nil {
 		return "", false
 	}
 	if !theme_api.neovim_write(&builder, theme_neovim(s, s.theme.name)) {return "", false}

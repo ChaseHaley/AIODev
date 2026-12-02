@@ -28,6 +28,14 @@ THEME_KEY :: "theme.name"
 THEME_NAME_KEY :: "theme.display_name"
 @(private)
 THEME_RENAME_KEY :: "theme.rename"
+@(private)
+THEME_GLASS_KEY :: "theme.glass"
+@(private)
+THEME_GLASS_BRIGHTNESS_KEY :: "theme.glass_brightness"
+@(private)
+THEME_GLASS_SOFTNESS_KEY :: "theme.glass_softness"
+@(private)
+THEME_GLASS_FROST_KEY :: "theme.glass_frost"
 
 @(private)
 settings_profile_row_key :: proc(id: string) -> string {
@@ -554,7 +562,9 @@ editor_outcome :: proc(app: ^App, w: ^Window, outcome: views.Editor_Outcome) {
 		return
 	}
 	// A color's reset returns it to its base theme instead of writing the shown default.
-	if outcome == .Reset && row.action != .Theme_Color {ui.field_set(&p.value, row.default_value)}
+	if outcome == .Reset && row.action != .Theme_Color && row.action != .Theme_Glass {
+		ui.field_set(&p.value, row.default_value)
+	}
 	value := ui.field_string(&p.value)
 	// A combination of choices is edited as option bits; the file stores their names.
 	if row.multiple && outcome != .Reset {value = settings.set_text(row.choices, views.editor_choice_set(p))}
@@ -572,6 +582,8 @@ editor_outcome :: proc(app: ^App, w: ^Window, outcome: views.Editor_Outcome) {
 		editor_setting_save(app, w, row, value)
 	case .Theme_Color:
 		editor_theme_color(app, w, row, outcome == .Reset)
+	case .Theme_Glass:
+		editor_theme_glass(app, w, row, outcome == .Reset)
 	case .Theme_Name:
 		if _, applied := editor_theme_change(app, w, Theme_Name{ui.field_string(&p.value)}); applied {
 			editor_theme_reveal(w, THEME_NAME_KEY, "Theme name saved.")
@@ -1086,7 +1098,72 @@ settings_add_theme_rows :: proc(p: ^views.Editor, s: ^settings.Settings) -> bool
 		}
 		if views.editor_add(p, delete_row, THEME_MANAGE_GROUP) != nil {return false}
 	}
+	if !settings_add_glass_rows(p, s) {return false}
 	return settings_add_color_rows(p, s)
+}
+
+// The active theme's glass: the switch and, while it is on, its three levels. A reset returns a
+// field to the base theme by sending no value, as a color's reset does.
+@(private, require_results)
+settings_add_glass_rows :: proc(p: ^views.Editor, s: ^settings.Settings) -> bool {
+	glass, base := s.active_theme.glass, settings.theme_base(s).glass
+	rows := [?]views.Editor_Row {
+		{
+			key = THEME_GLASS_KEY,
+			title = "Glass",
+			description = "Frost this theme over the desktop wallpaper.",
+			keywords = "transparency frosted wallpaper backdrop",
+			value = glass.on ? "true" : "false",
+			default_value = base.on ? "true" : "false",
+			kind = .Toggle,
+			action = .Theme_Glass,
+		},
+		{
+			key = THEME_GLASS_BRIGHTNESS_KEY,
+			title = "Backdrop brightness",
+			description = "How bright the wallpaper shows through. Empty returns to the base theme.",
+			keywords = "glass desktop wallpaper",
+			value = fmt.tprintf("%d", glass.brightness),
+			default_value = fmt.tprintf("%d", base.brightness),
+			kind = .Integer,
+			minimum = 0,
+			maximum = 100,
+			step = 1,
+			action = .Theme_Glass,
+		},
+		{
+			key = THEME_GLASS_SOFTNESS_KEY,
+			title = "Backdrop softness",
+			description = "How soft the wallpaper under the glass looks. Empty returns to the base theme.",
+			keywords = "glass blur wallpaper",
+			value = fmt.tprintf("%d", glass.softness),
+			default_value = fmt.tprintf("%d", base.softness),
+			kind = .Integer,
+			minimum = 0,
+			maximum = 100,
+			step = 1,
+			action = .Theme_Glass,
+		},
+		{
+			key = THEME_GLASS_FROST_KEY,
+			title = "Frost",
+			description = "How heavily the panes frost the wallpaper. Empty returns to the base theme.",
+			keywords = "glass blur panes",
+			value = fmt.tprintf("%d", glass.frost),
+			default_value = fmt.tprintf("%d", base.frost),
+			kind = .Integer,
+			minimum = 10,
+			maximum = 100,
+			step = 1,
+			action = .Theme_Glass,
+		},
+	}
+	if views.editor_add(p, rows[0], THEME_MANAGE_GROUP) != nil {return false}
+	if !glass.on {return true}
+	for row in rows[1:] {
+		if views.editor_add(p, row, THEME_MANAGE_GROUP) != nil {return false}
+	}
+	return true
 }
 
 // Applies a theme change made on the page; a change that does not apply is reported there.
@@ -1125,6 +1202,36 @@ editor_theme_color :: proc(app: ^App, w: ^Window, row: ^views.Editor_Row, reset:
 	if result.id != "" {message = fmt.tprintf("Saved as new theme %s.", result.id)}
 	if alpha_dropped {message = fmt.tprintf("%s This color is opaque, so its alpha is ignored.", message)}
 	if reset {message = "Color returned to the base theme."}
+	views.editor_message(&w.editor, message, false)
+}
+
+// Sets or resets one glass field of the active theme; the published page keeps the edited row
+// selected.
+@(private)
+editor_theme_glass :: proc(app: ^App, w: ^Window, row: ^views.Editor_Row, reset: bool) {
+	field: theme.Glass_Field
+	switch row.key {
+	case THEME_GLASS_KEY:
+		field = .On
+	case THEME_GLASS_BRIGHTNESS_KEY:
+		field = .Brightness
+	case THEME_GLASS_SOFTNESS_KEY:
+		field = .Softness
+	case THEME_GLASS_FROST_KEY:
+		field = .Frost
+	case:
+		return
+	}
+	value := reset ? "" : strings.clone(ui.field_string(&w.editor.value), context.temp_allocator)
+	result, applied := editor_theme_change(app, w, Theme_Glass{field, value})
+	if result.status == .Unchanged {
+		views.editor_message(&w.editor, "Theme files keep their glass; changing it saves a custom theme.",
+			false)
+	}
+	if !applied {return}
+	message := "Saved and applied."
+	if result.id != "" {message = fmt.tprintf("Saved as new theme %s.", result.id)}
+	if reset {message = fmt.tprintf("%s returned to the base theme.", row.title)}
 	views.editor_message(&w.editor, message, false)
 }
 
@@ -1335,6 +1442,10 @@ when AIO_CONTROL {
 		state_value(r, "settings.open", views.editor_loaded(p))
 		state_text(r, "settings.revision", settings_page_revision_word(p))
 		state_value(r, "settings.theme_delete_armed", p.delete_armed)
+		state_value(r, "settings.theme.glass", app.settings.active_theme.glass.on)
+		state_value(r, "settings.theme.glass_brightness", app.settings.active_theme.glass.brightness)
+		state_value(r, "settings.theme.glass_softness", app.settings.active_theme.glass.softness)
+		state_value(r, "settings.theme.glass_frost", app.settings.active_theme.glass.frost)
 		settings_theme_strip_state(r, p, page)
 		state_text(r, "settings.filter", string(p.filter.bytes[:]))
 		if p.section >= 0 && p.section < len(p.sections) {

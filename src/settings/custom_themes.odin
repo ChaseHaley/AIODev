@@ -4,6 +4,7 @@ import "cosmos:colour"
 import theme_api "cosmos:theme"
 import "base:runtime"
 import "core:fmt"
+import "core:strconv"
 import "core:strings"
 
 CUSTOM_THEME_PREFIX :: "theme.custom."
@@ -31,6 +32,83 @@ Custom_Theme_Field :: enum {
 	// file's neovim object.
 	Neovim,
 	Color,
+	Glass,
+}
+
+// The settings key suffix that names one glass field, such as glass_frost.
+@(private)
+glass_field_suffix :: proc(field: theme_api.Glass_Field) -> string {
+	switch field {
+	case .On:
+		return "glass"
+	case .Brightness:
+		return "glass_brightness"
+	case .Softness:
+		return "glass_softness"
+	case .Frost:
+		return "glass_frost"
+	}
+	return ""
+}
+
+@(private)
+Glass_Problem :: enum {
+	None,
+	Format,
+	Range,
+}
+
+// Checks one glass value the way a custom theme takes it: "true" or "false" for .On and a percent
+// for a level. `on` belongs to .On and `level` to the others.
+@(private)
+glass_parse :: proc(
+	field: theme_api.Glass_Field,
+	value: string,
+) -> (
+	level: int,
+	on: bool,
+	problem: Glass_Problem,
+) {
+	switch field {
+	case .On:
+		switch value {
+		case "true":
+			return 0, true, .None
+		case "false":
+			return 0, false, .None
+		}
+		return 0, false, .Format
+	case .Brightness, .Softness, .Frost:
+		parsed, ok := strconv.parse_int(value, 10)
+		if !ok {return 0, false, .Format}
+		minimum, maximum := glass_limits(field)
+		if parsed < minimum || parsed > maximum {return 0, false, .Range}
+		return parsed, false, .None
+	}
+	return 0, false, .Format
+}
+
+// The percent span a glass level's value takes.
+@(private)
+glass_limits :: proc(field: theme_api.Glass_Field) -> (minimum, maximum: int) {
+	if field == .Frost {return 10, 100}
+	return 0, 100
+}
+
+// The settings value of one glass field a layer sets. Temporary.
+@(private)
+glass_field_text :: proc(field: theme_api.Glass_Field, glass: theme_api.Glass) -> string {
+	switch field {
+	case .On:
+		return glass.on ? "true" : "false"
+	case .Brightness:
+		return fmt.tprintf("%d", glass.brightness)
+	case .Softness:
+		return fmt.tprintf("%d", glass.softness)
+	case .Frost:
+		return fmt.tprintf("%d", glass.frost)
+	}
+	return ""
 }
 
 // What a theme.custom.ID.FIELD key names. The file and Settings check keys with this one grammar
@@ -39,6 +117,7 @@ Custom_Theme_Key :: struct {
 	id, field: string,
 	kind:      Custom_Theme_Field,
 	token:     theme_api.Token,
+	glass:     theme_api.Glass_Field,
 }
 
 Custom_Theme_Key_Problem :: enum {
@@ -60,6 +139,14 @@ custom_theme_key :: proc(key: string) -> (parsed: Custom_Theme_Key, problem: Cus
 		parsed.kind = .Name
 	case "neovim":
 		parsed.kind = .Neovim
+	case "glass":
+		parsed.kind, parsed.glass = .Glass, .On
+	case "glass_brightness":
+		parsed.kind, parsed.glass = .Glass, .Brightness
+	case "glass_softness":
+		parsed.kind, parsed.glass = .Glass, .Softness
+	case "glass_frost":
+		parsed.kind, parsed.glass = .Glass, .Frost
 	case:
 		token, found := theme_api.token_find(field)
 		if !found {return {}, .Unknown_Color}
@@ -108,6 +195,20 @@ custom_theme_value :: proc(
 			return "", "Expected a color such as #rrggbb or #rrggbbaa."
 		}
 		return "", "Expected a color such as #rrggbb."
+	case .Glass:
+		field := parsed.glass
+		level, on, value_problem := glass_parse(field, value)
+		switch value_problem {
+		case .None:
+		case .Format:
+			if field == .On {return "", "Expected true or false."}
+			return "", "Expected a decimal integer."
+		case .Range:
+			minimum, maximum := glass_limits(field)
+			return "", fmt.tprintf("Expected a value from %d to %d.", minimum, maximum)
+		}
+		if field == .On {return on ? "true" : "false", ""}
+		return fmt.tprintf("%d", level), ""
 	}
 	return "", ""
 }
@@ -175,6 +276,8 @@ parse_custom_theme_key :: proc(
 		duplicate = theme.neovim.colorscheme != ""
 	case .Color:
 		duplicate = parsed.token in theme.overrides
+	case .Glass:
+		duplicate = parsed.glass in theme.glass_set
 	}
 	if duplicate {
 		if err := duplicate_key_diagnostic(diagnostics, key, line); err != nil {return err}
@@ -232,6 +335,47 @@ parse_custom_theme_key :: proc(
 		theme.linked -= {token}
 		if v.linked {theme.linked += {token}; theme.target[token] = v.target}
 		theme.overrides += {token}
+	case .Glass:
+		field := parsed.glass
+		level, on, value_problem := glass_parse(field, value)
+		switch value_problem {
+		case .None:
+		case .Format:
+			if field == .On {
+				return diagnostic_append(
+					diagnostics,
+					line,
+					key,
+					fmt.tprintf("invalid boolean %q, expected true or false", value),
+				)
+			}
+			return diagnostic_append(
+				diagnostics,
+				line,
+				key,
+				fmt.tprintf("invalid integer %q, expected a decimal integer", value),
+			)
+		case .Range:
+			minimum, maximum := glass_limits(field)
+			return diagnostic_append(
+				diagnostics,
+				line,
+				key,
+				fmt.tprintf("%s is out of range %d..%d", value, minimum, maximum),
+				.Out_Of_Range,
+			)
+		}
+		switch field {
+		case .On:
+			theme.glass.on = on
+		case .Brightness:
+			theme.glass.brightness = level
+		case .Softness:
+			theme.glass.softness = level
+		case .Frost:
+			theme.glass.frost = level
+		}
+		theme.glass_set += {field}
 	}
 	return nil
 }

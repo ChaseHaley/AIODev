@@ -41,6 +41,18 @@ edit_color :: proc(source, token, value: string, directory := "") -> (string, st
 }
 
 @(private)
+edit_glass :: proc(
+	source: string,
+	field: theme_api.Glass_Field,
+	value: string,
+	directory := "",
+) -> (string, string, string, settings.Theme_Edit_Error) {
+	s := theme_model(source, directory)
+	defer settings.destroy(&s)
+	return settings.theme_glass_edit(&s, source, field, value)
+}
+
+@(private)
 edit_duplicate :: proc(source: string, directory := "") -> (string, string, settings.Theme_Edit_Error) {
 	s := theme_model(source, directory)
 	defer settings.destroy(&s)
@@ -364,4 +376,262 @@ the_blink_interval_has_a_default_and_a_range :: proc(t: ^testing.T) {
 	testing.expect_value(t, parse_error, nil)
 	testing.expect_value(t, len(d), 0)
 	testing.expect_value(t, s.cursor.blink_interval, 250)
+}
+
+@(test)
+custom_theme_glass_keys_parse_and_inherit_their_base :: proc(t: ^testing.T) {
+	base, base_d, base_error := parse_themes("theme.name = studio-glass\n", THEMES)
+	defer settings.destroy(&base)
+	defer settings.diagnostics_destroy(&base_d)
+	testing.expect_value(t, base_error, nil)
+	testing.expect_value(t, len(base_d), 0)
+	glass := base.active_theme.glass
+	testing.expect(t, glass.on)
+
+	inherited, inherited_d, inherited_error := parse_themes(
+		"theme.name = mine\ntheme.custom.mine.base = studio-glass\n",
+		THEMES,
+	)
+	defer settings.destroy(&inherited)
+	defer settings.diagnostics_destroy(&inherited_d)
+	testing.expect_value(t, inherited_error, nil)
+	testing.expect_value(t, len(inherited_d), 0)
+	testing.expect_value(t, inherited.active_theme.glass, glass)
+	layer := theme_api.find(inherited.themes[:], "mine")
+	if !testing.expect(t, layer != nil) {return}
+	unset: bit_set[theme_api.Glass_Field]
+	testing.expect_value(t, layer.glass_set, unset)
+
+	s, d, err := parse_themes("theme.name = mine\n" +
+		"theme.custom.mine.base = studio-glass\n" +
+		"theme.custom.mine.glass = true\n" +
+		"theme.custom.mine.glass_brightness = 70\n" +
+		"theme.custom.mine.glass_softness = 25\n" +
+		"theme.custom.mine.glass_frost = 90\n", THEMES)
+	defer settings.destroy(&s)
+	defer settings.diagnostics_destroy(&d)
+	testing.expect_value(t, err, nil)
+	testing.expect_value(t, len(d), 0)
+	layer = theme_api.find(s.themes[:], "mine")
+	if !testing.expect(t, layer != nil) {return}
+	fields := bit_set[theme_api.Glass_Field]{.On, .Brightness, .Softness, .Frost}
+	testing.expect_value(t, layer.glass_set, fields)
+	testing.expect(t, layer.glass.on)
+	testing.expect_value(t, layer.glass.brightness, 70)
+	testing.expect_value(t, layer.glass.softness, 25)
+	testing.expect_value(t, layer.glass.frost, 90)
+	testing.expect_value(t, s.active_theme.glass,
+		theme_api.Glass{on = true, brightness = 70, softness = 25, frost = 90})
+
+	off, off_d, off_error := parse_themes(
+		"theme.name = mine\ntheme.custom.mine.base = studio-glass\ntheme.custom.mine.glass = false\n",
+		THEMES,
+	)
+	defer settings.destroy(&off)
+	defer settings.diagnostics_destroy(&off_d)
+	testing.expect_value(t, off_error, nil)
+	testing.expect_value(t, len(off_d), 0)
+	testing.expect(t, !off.active_theme.glass.on)
+}
+
+@(test)
+custom_theme_glass_keys_report_bad_values :: proc(t: ^testing.T) {
+	cases := []struct {
+		text, key, message: string,
+		kind:               settings.Diagnostic_Kind,
+	} {
+		{
+			"theme.custom.mine.glass = yes",
+			"theme.custom.mine.glass",
+			`invalid boolean "yes", expected true or false`,
+			.Invalid_Value,
+		},
+		{
+			"theme.custom.mine.glass = TRUE",
+			"theme.custom.mine.glass",
+			`invalid boolean "TRUE", expected true or false`,
+			.Invalid_Value,
+		},
+		{
+			"theme.custom.mine.glass_brightness = nope",
+			"theme.custom.mine.glass_brightness",
+			`invalid integer "nope", expected a decimal integer`,
+			.Invalid_Value,
+		},
+		{
+			"theme.custom.mine.glass_brightness = 101",
+			"theme.custom.mine.glass_brightness",
+			"101 is out of range 0..100",
+			.Out_Of_Range,
+		},
+		{
+			"theme.custom.mine.glass_brightness = -1",
+			"theme.custom.mine.glass_brightness",
+			"-1 is out of range 0..100",
+			.Out_Of_Range,
+		},
+		{
+			"theme.custom.mine.glass_softness = 101",
+			"theme.custom.mine.glass_softness",
+			"101 is out of range 0..100",
+			.Out_Of_Range,
+		},
+		{
+			"theme.custom.mine.glass_frost = 9",
+			"theme.custom.mine.glass_frost",
+			"9 is out of range 10..100",
+			.Out_Of_Range,
+		},
+		{
+			"theme.custom.mine.glass_frost = 101",
+			"theme.custom.mine.glass_frost",
+			"101 is out of range 10..100",
+			.Out_Of_Range,
+		},
+	}
+	for c in cases {
+		text := fmt.tprintf("theme.name = mine\ntheme.custom.mine.base = studio-glass\n%s", c.text)
+		s, d, err := parse_themes(text, THEMES)
+		testing.expect_value(t, err, nil)
+		if testing.expect_value(t, len(d), 1) {
+			testing.expect_value(t, d[0].key, c.key)
+			testing.expect_value(t, d[0].kind, c.kind)
+			testing.expect_value(t, d[0].message, c.message)
+		}
+		layer := theme_api.find(s.themes[:], "mine")
+		if testing.expect(t, layer != nil) {
+			unset: bit_set[theme_api.Glass_Field]
+			testing.expect_value(t, layer.glass_set, unset)
+		}
+		testing.expect(t, s.active_theme.glass.on, "a bad value leaves the base's glass")
+		settings.destroy(&s)
+		settings.diagnostics_destroy(&d)
+	}
+}
+
+@(test)
+theme_glass_edit_saves_a_custom_theme_and_clears_fields :: proc(t: ^testing.T) {
+	source := "# keep\r\ntheme.name = tide-dark\r\nfont.size = 14\r\n"
+	updated, created, issue, err := edit_glass(source, .On, "true", THEMES)
+	defer delete(updated)
+	defer delete(created)
+	testing.expect_value(t, err, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, issue, "")
+	testing.expect_value(t, created, "tide-dark-custom")
+	testing.expect(t, strings.has_prefix(updated, "# keep\r\n"))
+	testing.expect(t, strings.contains(updated, "theme.custom.tide-dark-custom.base = tide-dark\r\n"))
+	testing.expect(t, strings.contains(updated, "theme.custom.tide-dark-custom.glass = true\r\n"))
+	s, d, parse_error := parse_themes(updated, THEMES)
+	defer settings.destroy(&s)
+	defer settings.diagnostics_destroy(&d)
+	testing.expect_value(t, parse_error, nil)
+	testing.expect_value(t, len(d), 0)
+	testing.expect_value(t, s.theme.name, "tide-dark-custom")
+	testing.expect_value(t, s.font.size, 14)
+	testing.expect(t, s.active_theme.glass.on)
+
+	leveled, leveled_created, leveled_issue, leveled_error := edit_glass(updated, .Frost, "90")
+	defer delete(leveled)
+	defer delete(leveled_created)
+	testing.expect_value(t, leveled_error, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, leveled_issue, "")
+	testing.expect_value(t, leveled_created, "")
+	testing.expect(t, strings.contains(leveled, "theme.custom.tide-dark-custom.glass_frost = 90\r\n"))
+	l, ld, le := parse_themes(leveled, THEMES)
+	defer settings.destroy(&l)
+	defer settings.diagnostics_destroy(&ld)
+	testing.expect_value(t, le, nil)
+	testing.expect_value(t, len(ld), 0)
+	testing.expect_value(t, l.active_theme.glass.frost, 90)
+
+	cleared, none, clear_issue, clear_error := edit_glass(leveled, .Frost, "")
+	defer delete(cleared)
+	defer delete(none)
+	testing.expect_value(t, clear_error, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, clear_issue, "")
+	testing.expect_value(t, none, "")
+	testing.expect(t, !strings.contains(cleared, "glass_frost"))
+	testing.expect(t, strings.contains(cleared, "theme.custom.tide-dark-custom.base = tide-dark"))
+	c, cd, ce := parse_themes(cleared, THEMES)
+	defer settings.destroy(&c)
+	defer settings.diagnostics_destroy(&cd)
+	testing.expect_value(t, ce, nil)
+	testing.expect_value(t, len(cd), 0)
+	testing.expect_value(t, c.active_theme.glass.frost, theme_api.GLASS_FROST_DEFAULT)
+
+	unchanged, none_created, _, unchanged_error := edit_glass(source, .On, "")
+	defer delete(unchanged)
+	defer delete(none_created)
+	testing.expect_value(t, unchanged_error, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, unchanged, source)
+
+	for refusal in ([?]struct {
+		field: theme_api.Glass_Field,
+		value: string,
+	} {
+		{.On, "yes"},
+		{.Brightness, "101"},
+		{.Brightness, "-1"},
+		{.Softness, "nope"},
+		{.Frost, "9"},
+	}) {
+		refused, refused_created, refused_issue, refused_error := edit_glass(
+			source,
+			refusal.field,
+			refusal.value,
+			THEMES,
+		)
+		testing.expect_value(t, refused_error, settings.Theme_Edit_Error.Invalid)
+		testing.expect(t, refused_issue != "")
+		testing.expect_value(t, refused, "")
+		testing.expect_value(t, refused_created, "")
+		delete(refused)
+		delete(refused_created)
+	}
+}
+
+@(test)
+copies_renames_and_deletions_carry_glass_keys :: proc(t: ^testing.T) {
+	source := "theme.name = mine\ntheme.custom.mine.base = studio-glass\n" +
+		"theme.custom.mine.glass = true\ntheme.custom.mine.glass_brightness = 20\n" +
+		"theme.custom.mine.glass_softness = 40\ntheme.custom.mine.glass_frost = 60\n"
+	copy, created, copy_error := edit_duplicate(source, THEMES)
+	defer delete(copy)
+	defer delete(created)
+	testing.expect_value(t, copy_error, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, created, "mine-copy")
+	testing.expect(t, strings.contains(copy, "theme.custom.mine-copy.glass = true\n"))
+	testing.expect(t, strings.contains(copy, "theme.custom.mine-copy.glass_brightness = 20\n"))
+	testing.expect(t, strings.contains(copy, "theme.custom.mine-copy.glass_softness = 40\n"))
+	testing.expect(t, strings.contains(copy, "theme.custom.mine-copy.glass_frost = 60\n"))
+	c, cd, ce := parse_themes(copy, THEMES)
+	defer settings.destroy(&c)
+	defer settings.diagnostics_destroy(&cd)
+	testing.expect_value(t, ce, nil)
+	testing.expect_value(t, len(cd), 0)
+	testing.expect_value(t, c.theme.name, "mine-copy")
+	testing.expect_value(t, c.active_theme.glass,
+		theme_api.Glass{on = true, brightness = 20, softness = 40, frost = 60})
+
+	renamed, rename_issue, rename_error := edit_rename(source, "night", THEMES)
+	defer delete(renamed)
+	testing.expect_value(t, rename_error, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, rename_issue, "")
+	testing.expect(t, strings.contains(renamed, "theme.custom.night.glass = true\n"))
+	testing.expect(t, strings.contains(renamed, "theme.custom.night.glass_frost = 60\n"))
+	testing.expect(t, !strings.contains(renamed, "theme.custom.mine.glass"))
+	r, rd, re := parse_themes(renamed, THEMES)
+	defer settings.destroy(&r)
+	defer settings.diagnostics_destroy(&rd)
+	testing.expect_value(t, re, nil)
+	testing.expect_value(t, len(rd), 0)
+	testing.expect_value(t, r.active_theme.glass,
+		theme_api.Glass{on = true, brightness = 20, softness = 40, frost = 60})
+
+	deleted, selected, delete_error := edit_delete(source, THEMES)
+	defer delete(deleted)
+	defer delete(selected)
+	testing.expect_value(t, delete_error, settings.Theme_Edit_Error.None)
+	testing.expect_value(t, selected, "studio-glass")
+	testing.expect(t, !strings.contains(deleted, "theme.custom.mine."))
 }

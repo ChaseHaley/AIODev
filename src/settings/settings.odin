@@ -119,61 +119,9 @@ Input_Settings :: struct {
 	leader: string,
 }
 Interface_Settings :: struct {
-	font_family:                       string,
+	font_family:                      string,
 	font_size, hover_lift, hover_gloss: f64,
-	confirm:                           Confirm_Prompts,
-	style:                             Interface_Style,
-	glass_accent:                      Glass_Accent,
-	backdrop_brightness:               int,
-	backdrop_softness:                 int,
-	glass_frost:                       int,
-}
-// The interface's look. Opaque draws solid panels as it always has; Desktop frosts the panels over
-// the desktop wallpaper, whichever color theme is active.
-Interface_Style :: enum int {
-	Opaque,
-	Desktop,
-}
-INTERFACE_STYLE_NAME :: [Interface_Style]string {
-	.Opaque  = "opaque",
-	.Desktop = "desktop",
-}
-// What Settings shows for each style.
-INTERFACE_STYLE_LABEL :: [Interface_Style]string {
-	.Opaque  = "Opaque",
-	.Desktop = "Desktop",
-}
-#assert(len(Interface_Style) == 2)
-INTERFACE_STYLE_NAMES :: []string {
-	INTERFACE_STYLE_NAME[Interface_Style(0)],
-	INTERFACE_STYLE_NAME[Interface_Style(1)],
-}
-INTERFACE_STYLE_LABELS :: []string {
-	INTERFACE_STYLE_LABEL[Interface_Style(0)],
-	INTERFACE_STYLE_LABEL[Interface_Style(1)],
-}
-// How glass selections take their color.
-Glass_Accent :: enum int {
-	Vibrancy,
-	Aurora,
-}
-GLASS_ACCENT_NAME :: [Glass_Accent]string {
-	.Vibrancy = "vibrancy",
-	.Aurora   = "aurora",
-}
-// What Settings shows for each accent.
-GLASS_ACCENT_LABEL :: [Glass_Accent]string {
-	.Vibrancy = "Vibrancy",
-	.Aurora   = "Aurora",
-}
-#assert(len(Glass_Accent) == 2)
-GLASS_ACCENT_NAMES :: []string {
-	GLASS_ACCENT_NAME[Glass_Accent(0)],
-	GLASS_ACCENT_NAME[Glass_Accent(1)],
-}
-GLASS_ACCENT_LABELS :: []string {
-	GLASS_ACCENT_LABEL[Glass_Accent(0)],
-	GLASS_ACCENT_LABEL[Glass_Accent(1)],
+	confirm:                          Confirm_Prompts,
 }
 // What Confirm Before asks about.
 Confirm_Prompt :: enum u8 {
@@ -868,7 +816,7 @@ Settings :: struct {
 	// setting_line. Sized by a constant because SCHEMA's own length depends on this struct.
 	lines:           [SCHEMA_CAPACITY]int,
 }
-SCHEMA_CAPACITY :: 160
+SCHEMA_CAPACITY :: 128
 #assert(len(SCHEMA) <= SCHEMA_CAPACITY)
 // Font zoom keys keep the shell font size within this span, apart from the file's `valid` range
 // and the slider's comfortable one.
@@ -2056,55 +2004,6 @@ SCHEMA :: [?]Schema_Entry {
 			"strength; zero disables it.",
 	},
 	{
-		key = "interface.style",
-		title = "Style",
-		kind = .Enum,
-		offset = offset_of(Settings, interface) + offset_of(Interface_Settings, style),
-		default_value = "opaque",
-		names = INTERFACE_STYLE_NAMES,
-		labels = INTERFACE_STYLE_LABELS,
-		description = "Opaque: solid panels without transparency or backdrop. Desktop: frosted glass over " +
-			"your desktop wallpaper.",
-	},
-	{
-		key = "interface.glass_accent",
-		title = "Accent style",
-		kind = .Enum,
-		offset = offset_of(Settings, interface) + offset_of(Interface_Settings, glass_accent),
-		default_value = "vibrancy",
-		names = GLASS_ACCENT_NAMES,
-		labels = GLASS_ACCENT_LABELS,
-		description = "Vibrancy: selections of frosted glass tinted by what is behind them. Aurora: a " +
-			"pink-to-blue gradient.",
-	},
-	{
-		key = "interface.backdrop_brightness",
-		title = "Backdrop brightness",
-		kind = .Int,
-		offset = offset_of(Settings, interface) + offset_of(Interface_Settings, backdrop_brightness),
-		default_value = "55",
-		valid = {0, 100},
-		description = "How much of the wallpaper shows through the window's veil, in percent; 0 hides it.",
-	},
-	{
-		key = "interface.backdrop_softness",
-		title = "Backdrop softness",
-		kind = .Int,
-		offset = offset_of(Settings, interface) + offset_of(Interface_Settings, backdrop_softness),
-		default_value = "100",
-		valid = {0, 100},
-		description = "How blurred the wallpaper is, in percent of the full blur.",
-	},
-	{
-		key = "interface.glass_frost",
-		title = "Glass frost",
-		kind = .Int,
-		offset = offset_of(Settings, interface) + offset_of(Interface_Settings, glass_frost),
-		default_value = "35",
-		valid = {10, 100},
-		description = "How opaque glass surfaces are, in percent; 100 is solid.",
-	},
-	{
 		key = "interface.confirm",
 		title = "Confirm before",
 		kind = .Set,
@@ -3031,7 +2930,9 @@ default_text :: proc(
 		"# saved_command.build.folder = \"C:\\Projects\\App\"\n\n",
 		"# Custom themes: theme.custom.ID.base names another theme such as studio-dark, and\n",
 		"# theme.custom.ID.COLOR = #rrggbb overrides one color; a color's key such as accent makes it follow\n",
-		"# that color instead. Changing a color in Settings saves one. A custom theme uses the Neovim\n",
+		"# that color instead. Changing a color in Settings saves one. theme.custom.ID.glass = true or\n",
+		"# false frosts the app over the desktop wallpaper; theme.custom.ID.glass_brightness,\n",
+		"# .glass_softness and .glass_frost set its levels in percent. A custom theme uses the Neovim\n",
 		"# colorscheme its base names; theme.custom.ID.neovim = NAME names another, and aiodev the one\n",
 		"# generated from its colors.\n\n",
 		"# Motion curves: motion.curve.NAME = x1, y1, x2, y2 is a cubic Bezier whose y may leave 0..1\n",

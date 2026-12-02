@@ -57,13 +57,11 @@ window_content_area :: proc(app: ^App, w: ^Window) -> layout.Rect {
 // The content area w has when its pane fill is `fill`, which need not be the fill it has now.
 window_content_area_in :: proc(app: ^App, w: ^Window, fill: layout.Pane_Fill) -> layout.Rect {
 	if fill == .Screen {return {0, 0, f32(w.width), f32(w.height)}}
-	gap := f32(app.settings.pane.gap)
-	if app.theme.glass.on {gap = max(gap, views.ISLAND_GAP)}
 	r := views.pane_area(
 		f32(w.width),
 		f32(w.height),
 		window_title_height_in(w, fill),
-		gap,
+		f32(app.settings.pane.gap),
 		w.scale,
 	)
 	if !w.tabs_horizontal && rail_docked_in(w, fill) && w.phase != .Preparing {
@@ -116,7 +114,6 @@ window_chrome_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	}
 	caption_pressed: Maybe(platform.Caption_Button)
 	if ui.armed_down(w.caption_armed) {caption_pressed = ui.armed_target(w.caption_armed)}
-	if app.theme.glass.on {title_bar_pills_draw(app, w)}
 	if result := ui.caption_draw(
 		&w.list,
 		&w.ui_text,
@@ -140,111 +137,13 @@ window_chrome_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 }
 
 window_gap :: proc(app: ^App, w: ^Window) -> f32 {
-	gap := f32(app.settings.pane.gap)
-	// Glass islands keep room between them even when the panes themselves have no gap.
-	if app.theme.glass.on {gap = max(gap, views.ISLAND_GAP)}
-	return views.pane_gap(gap, w.scale)
+	return views.pane_gap(f32(app.settings.pane.gap), w.scale)
 }
 
 // Fullscreen has no surrounding card to reveal at rounded corners.
 window_pane_radius :: proc(app: ^App, w: ^Window) -> f32 {
 	if w.pane_fill == .Screen {return 0}
-	corner := f32(app.settings.pane.corner_radius)
-	if app.theme.glass.on {corner = max(corner, views.ISLAND_RADIUS)}
-	return corner * w.scale
-}
-
-// The corner radius every glass island outside a pane takes: the pane setting, at least the island's own.
-@(private)
-window_island_radius :: proc(app: ^App, w: ^Window) -> f32 {
-	return max(f32(app.settings.pane.corner_radius), views.ISLAND_RADIUS) * w.scale
-}
-
-// `color` at the glass frost alpha, so the backdrop shows through an island's fill.
-@(private)
-window_glass_fill :: proc(app: ^App, color: render.Color) -> render.Color {
-	frosted := color
-	frosted.a = app.theme.glass.frost
-	return frosted
-}
-
-// Draws `r` as a frosted island: its fill at the frost alpha with a hairline border.
-@(private)
-window_island_draw :: proc(
-	app: ^App,
-	w: ^Window,
-	r: render.Rect,
-	color: render.Color,
-	radius: f32,
-) {
-	ui.draw_rect(&w.list, {rect = r, color = window_glass_fill(app, color), radius = radius})
-	ui.draw_rect(&w.list, {rect = r, color = app.theme.border, radius = radius, stroke = max(1, w.scale)})
-}
-
-// The breathing room a title-bar group's pill keeps around its controls, in DIPs.
-@(private = "file")
-TITLE_PILL_PAD :: f32(4)
-
-// The bounding rectangle of `a` and `b`, keeping the one that is not empty.
-@(private = "file")
-rect_union :: proc(a, b: render.Rect) -> render.Rect {
-	if a.width <= 0 || a.height <= 0 {return b}
-	if b.width <= 0 || b.height <= 0 {return a}
-	left, top := min(a.x, b.x), min(a.y, b.y)
-	right := max(a.x + a.width, b.x + b.width)
-	bottom := max(a.y + a.height, b.y + b.height)
-	return {left, top, right - left, bottom - top}
-}
-
-// A pill island behind one title-bar group, `left_pad`/`right_pad` DIPs around `bounds` and the full
-// title bar's height, as Clipmos's topbar capsules span theirs.
-@(private = "file")
-title_pill_draw :: proc(
-	app: ^App,
-	w: ^Window,
-	bounds: render.Rect,
-	left_pad, right_pad: f32,
-) {
-	if bounds.width <= 0 || bounds.height <= 0 {return}
-	x := max(0, bounds.x - left_pad * w.scale)
-	right := min(f32(w.width), bounds.x + bounds.width + right_pad * w.scale)
-	r := render.Rect{x, 0, max(0, right - x), ui.TITLE_BAR_HEIGHT * w.scale}
-	if r.width <= 0 {return}
-	window_island_draw(app, w, r, app.theme.surface, ui.pill_radius(r))
-}
-
-// The title bar's glass pills, behind the groups they hold: the left chrome, the horizontal tab strip
-// when it shows, and the native caption buttons at the right edge. A group with no controls draws none.
-@(private)
-title_bar_pills_draw :: proc(app: ^App, w: ^Window) {
-	// A linked window shows only its title text beside the caption buttons, which keep their pill.
-	if !window_linked(w) {
-		// The layout toggles and the title actions sit left of the workspace chip, so they share its pill;
-		// the inbox pill has its own width and joins the same group.
-		left := tab_orientation_button_rect(w)
-		left = rect_union(left, status_panel_toggle_rect(app, w))
-		for action in Title_Action {
-			if action != .None {left = rect_union(left, title_action_rect(app, w, action))}
-		}
-		left = rect_union(left, status_pill_rect(app, w))
-		left = rect_union(left, workspace_button_rect(app, w))
-		bar: views.Tab_Bar
-		if w.tabs_horizontal {bar = window_tab_bar(app, w)}
-		tabs_shown := bar.count > 0
-		// The strip's pill starts where the chip ends, so the two islands keep a single pixel of room.
-		title_pill_draw(app, w, left, TITLE_PILL_PAD, tabs_shown ? 0 : TITLE_PILL_PAD)
-		if tabs_shown {
-			right := bar.end + 2 * bar.button_width
-			title_pill_draw(app, w, {bar.x, bar.y, max(0, right - bar.x), bar.height}, 0, TITLE_PILL_PAD)
-		}
-	}
-	caption := render.Rect{
-		f32(w.width) - ui.CAPTION_WIDTH * w.scale,
-		0,
-		ui.CAPTION_WIDTH * w.scale,
-		ui.TITLE_BAR_HEIGHT * w.scale,
-	}
-	title_pill_draw(app, w, caption, TITLE_PILL_PAD, 0)
+	return f32(app.settings.pane.corner_radius) * w.scale
 }
 
 window_card_draw :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
@@ -268,7 +167,7 @@ window_card_outline :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	if w.pane_fill == .Screen {return}
 	r := pane.rect
 	clip := render.Rect{0, 0, f32(w.width), f32(w.height)}
-	if !app.theme.glass.on && app.settings.pane.gap == 0 && !pane.floating {
+	if app.settings.pane.gap == 0 && !pane.floating {
 		clip = {r.x, r.y, r.width, r.height}
 		edge := math.ceil(max(1, w.scale))
 		for bar in dock_edge_bars(w) {card_clip_shared(&clip, r, bar, edge)}
@@ -279,8 +178,6 @@ window_card_outline :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	border, stroke := app.theme.pane_border, max(1, w.scale)
 	if window_focus_outlined(app, w, pane) {
 		border, stroke = app.theme.pane_focus, max(1, f32(app.settings.pane.focus_border) * w.scale)
-	} else if app.theme.glass.on {
-		border = app.theme.border
 	}
 	if render.push_rect(
 		   &w.list,
@@ -339,7 +236,7 @@ window_card_dim :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, backgroun
 
 @(private)
 window_shared_borders :: proc(app: ^App, w: ^Window) {
-	if app.theme.glass.on || app.settings.pane.gap != 0 {return}
+	if app.settings.pane.gap != 0 {return}
 	bars, docks := pane_bars(w), dock_edge_bars(w)
 	if len(bars) == 0 && len(docks) == 0 {return}
 	if render.push_layer(&w.list, {0, 0, f32(w.width), f32(w.height)}) != .None {return}

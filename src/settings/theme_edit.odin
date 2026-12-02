@@ -68,8 +68,53 @@ theme_color_edit :: proc(
 	return
 }
 
-// Saves the active theme under a new ID and selects it: a custom theme with all its colors, or an
-// empty custom theme based on a theme file.
+// Sets one glass field of the active theme. Theme files are never changed: the first edit saves a
+// custom theme based on the file's theme, selects it and returns its new ID in `created`. An empty
+// value returns a custom theme's field to its base. `updated` and `created` are owned; `issue` is
+// temporary.
+@(require_results)
+theme_glass_edit :: proc(
+	s: ^Settings,
+	source: string,
+	field: theme.Glass_Field,
+	value: string,
+	allocator := context.allocator,
+) -> (
+	updated, created, issue: string,
+	error: Theme_Edit_Error,
+) {
+	revision, clone_error := strings.clone(source, allocator)
+	if clone_error != nil {return "", "", "", .Allocation}
+	defer delete(revision, allocator)
+	id := s.theme.name
+	if !theme_custom(s) {
+		if value == "" {
+			updated, clone_error = strings.clone(source, allocator)
+			if clone_error != nil {return "", "", "", .Allocation}
+			return
+		}
+		base := theme_active_id(s)
+		id = theme_id_free(s, fmt.tprintf("%s-custom", base))
+		if issue, error = theme_custom_lines(s, &revision, id, base, allocator); error != .None {return}
+		key := custom_theme_field_key(id, glass_field_suffix(field))
+		if issue, error = theme_edit_line(&revision, key, value, allocator); error != .None {return}
+		if issue, error = theme_edit_line(&revision, "theme.name", id, allocator); error != .None {return}
+		created, clone_error = strings.clone(id, allocator)
+		if clone_error != nil {return "", "", "", .Allocation}
+	} else {
+		key := custom_theme_field_key(id, glass_field_suffix(field))
+		if value == "" {
+			if error = theme_remove_lines(&revision, key, false, allocator); error != .None {return}
+		} else if issue, error = theme_edit_line(&revision, key, value, allocator); error != .None {
+			return
+		}
+	}
+	updated, revision = revision, ""
+	return
+}
+
+// Saves the active theme under a new ID and selects it: a custom theme with all its colors and
+// glass, or an empty custom theme based on a theme file.
 @(require_results)
 theme_duplicate :: proc(
 	s: ^Settings,
@@ -107,6 +152,14 @@ theme_duplicate :: proc(
 				&revision,
 				custom_theme_field_key(id, "neovim"),
 				custom.neovim.colorscheme,
+				allocator,
+			); error != .None {return}
+		}
+		for field in custom.glass_set {
+			if _, error = theme_edit_line(
+				&revision,
+				custom_theme_field_key(id, glass_field_suffix(field)),
+				glass_field_text(field, custom.glass),
 				allocator,
 			); error != .None {return}
 		}

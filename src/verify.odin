@@ -71,7 +71,7 @@ when AIO_CONTROL {
 		{key = "find.matches"},
 		{key = "session.viewport"},
 		{key = "session.selection"},
-		{key = "glass.style"},
+		{key = "glass.on"},
 		{key = "glass.backdrop"},
 	}
 
@@ -531,8 +531,7 @@ when AIO_CONTROL {
 		state_value(r, "frames.presented", app.verify.frames)
 		state_text(r, "theme.name", settings.value_text(&app.settings, settings.schema_find("theme.name")^))
 		glass := app.theme.glass
-		state_text(r, "glass.style", glass.on ? "desktop" : "opaque")
-		state_word(r, "glass.accent", glass.accent)
+		state_value(r, "glass.on", glass.on)
 		state_value(r, "glass.frost", glass_percent(glass.frost))
 		state_value(r, "glass.brightness", glass_percent(glass.brightness))
 		state_value(r, "glass.softness", glass_percent(glass.softness))

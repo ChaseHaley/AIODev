@@ -407,6 +407,15 @@ rail_text_baseline :: proc(w: ^Window, row: render.Rect) -> f32 {
 	return row.y + (row.height - w.ui_text.line_height) / 2 + w.ui_text.ascent
 }
 
+// Fills `tile` with the docked rail's band colour to hide where a row drew while it moves, so rows stacking
+// into a chip cover one another. Glass's band already paints that colour beneath; a second wash would only
+// darken it.
+@(private)
+rail_tile_patch_draw :: proc(app: ^App, w: ^Window, tile: render.Rect) {
+	if !rail_docked(w) || app.theme.glass.on {return}
+	ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})
+}
+
 @(private)
 rail_row_draw :: proc(
 	app: ^App,
@@ -425,20 +434,7 @@ rail_row_draw :: proc(
 	}
 	if moving {
 		if render.push_layer(&w.list, layout.list) != .None {return .Ok}
-		if rail_docked(w) {
-			if app.theme.glass.on {
-				ui.draw_rect(
-					&w.list,
-					{
-						rect = tile,
-						color = window_glass_fill(app, app.theme.surface),
-						radius = window_island_radius(app, w),
-					},
-				)
-			} else {
-				ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})
-			}
-		}
+		rail_tile_patch_draw(app, w, tile)
 	}
 	t, built := tab_tile(app, w, index)
 	if built != .Ok {return built}
@@ -581,14 +577,12 @@ rail_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if draw_overlay {
 		frame := ui.Panel {
 			rect     = area,
-			radius   = app.theme.glass.on ? window_island_radius(app, w) : 0,
+			radius   = 0,
 			scale    = w.scale,
 			shadow_x = 2,
 			softness = 14,
 		}
 		if ui.panel_draw(&w.list, frame, app.theme) != .None {return .Ok}
-	} else if app.theme.glass.on {
-		window_island_draw(app, w, region.shown, app.theme.surface, window_island_radius(app, w))
 	} else {
 		ui.draw_rect(&w.list, {rect = region.shown, color = app.theme.tab_bar})
 	}
@@ -646,22 +640,7 @@ rail_body_draw :: proc(app: ^App, w: ^Window, laid: views.Rail_Layout) -> render
 			}
 			if sliding {
 				if render.push_layer(&w.list, clip) != .None {continue}
-				// Opaque, so the rows stacking into the chip cover one another.
-				tile := rail_tab_rect(w, layout, index)
-				if rail_docked(w) {
-					if app.theme.glass.on {
-						ui.draw_rect(
-							&w.list,
-							{
-								rect = tile,
-								color = window_glass_fill(app, app.theme.surface),
-								radius = window_island_radius(app, w),
-							},
-						)
-					} else {
-						ui.draw_rect(&w.list, {rect = tile, color = app.theme.tab_bar})
-					}
-				}
+				rail_tile_patch_draw(app, w, rail_tab_rect(w, layout, index))
 			}
 			if result := rail_row_draw(app, w, layout, index, moving && !sliding); result != .Ok {return result}
 			if sliding {_ = render.push_layer(&w.list, layout.list)}

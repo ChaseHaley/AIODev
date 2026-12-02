@@ -55,6 +55,9 @@ BOARD_INSPECTOR_MIN :: f32(292)
 BOARD_PAD :: ui.SPACE_3
 @(private)
 BOARD_FIELD_LABEL :: f32(76)
+// The labels of the card's glass controls name their backdrop in full.
+@(private)
+BOARD_GLASS_LABEL :: f32(118)
 @(private)
 BOARD_RESET_WIDTH :: f32(76)
 @(private)
@@ -105,6 +108,10 @@ Board_Target :: enum u8 {
 	Reset,
 	Link,
 	Unlink,
+	// A glass switch or slider control inside its card row.
+	Toggle,
+	Slider,
+	Card_Reset,
 }
 
 // A part of the board under a point, with the page line it acts on.
@@ -145,6 +152,8 @@ Color_Board :: struct {
 Board_Place :: struct {
 	item: int,
 	rect: render.Rect,
+	// A glass control inside its card row: its switch or slider and its reset button.
+	reset, toggle, slider: render.Rect,
 }
 
 @(private)
@@ -409,7 +418,10 @@ board_flow :: proc(p: ^Editor, b: ^Board_Layout, t: Board_Tiling, width, s: f32)
 		lines := max(1, (tiles + per_line - 1) / per_line)
 		group_width := board_run_width(t, columns)
 		if x > 0 && x + group_width > width {x, y, band = 0, y + band, 0}
-		b.headings[b.heading_count] = {index, {x * s, y * s, group_width * s, BOARD_GROUP_HEADING * s}}
+		b.headings[b.heading_count] = {
+			item = index,
+			rect = {x * s, y * s, group_width * s, BOARD_GROUP_HEADING * s},
+		}
 		b.heading_count += 1
 		placed := 0
 		for next := index + 1; next < len(p.items) && p.items[next].row >= 0; next += 1 {
@@ -421,7 +433,7 @@ board_flow :: proc(p: ^Editor, b: ^Board_Layout, t: Board_Tiling, width, s: f32)
 				t.tile * s,
 				(BOARD_SWATCH + ui.SPACE_1 + BOARD_LABEL) * s,
 			}
-			b.tiles[b.tile_count] = {next, tile}
+			b.tiles[b.tile_count] = {item = next, rect = tile}
 			b.tile_count += 1
 			placed += 1
 		}
@@ -453,13 +465,39 @@ board_inspector_layout :: proc(p: ^Editor, width, s: f32) -> (b: Board_Inspector
 		if !board_card_item(p, index) {continue}
 		if p.rows[item.row].kind == .Action {actions += 1; continue}
 		if b.field_count >= BOARD_CARD_LIMIT {continue}
+		row := &p.rows[item.row]
+		glass := row.kind == .Toggle || row.kind == .Integer
+		label := glass ? BOARD_GLASS_LABEL : BOARD_FIELD_LABEL
 		field := render.Rect {
-			(pad + BOARD_FIELD_LABEL) * s,
+			(pad + label) * s,
 			y * s,
-			(width - 2 * pad - BOARD_FIELD_LABEL) * s,
+			(width - 2 * pad - label) * s,
 			ui.HEIGHT_STANDARD * s,
 		}
-		b.fields[b.field_count] = {index, field}
+		place := Board_Place{item = index, rect = field}
+		// A glass row carries its own switch or slider and its reset button, as a page row does.
+		if glass {
+			place.reset = reset_slot(field, s)
+			right := place.reset.x - ui.SPACE_2 * s
+			cy := field.y + field.height / 2
+			if row.kind == .Toggle {
+				place.toggle = {
+					right - ui.SWITCH_WIDTH * s,
+					cy - ui.SWITCH_HEIGHT / 2 * s,
+					ui.SWITCH_WIDTH * s,
+					ui.SWITCH_HEIGHT * s,
+				}
+			} else {
+				value_room := 40 * s
+				place.slider = {
+					field.x,
+					cy - ui.SLIDER_THUMB / 2 * s,
+					right - value_room - field.x,
+					ui.SLIDER_THUMB * s,
+				}
+			}
+		}
+		b.fields[b.field_count] = place
 		b.field_count += 1
 		y += ui.HEIGHT_STANDARD + ui.SPACE_2
 	}
@@ -469,7 +507,10 @@ board_inspector_layout :: proc(p: ^Editor, width, s: f32) -> (b: Board_Inspector
 		for item, index in p.items {
 			if b.button_count >= count || !board_card_item(p, index) || p.rows[item.row].kind != .Action {continue}
 			left := pad + f32(b.button_count) * (button + ui.SPACE_2)
-			b.buttons[b.button_count] = {index, {left * s, y * s, button * s, ui.HEIGHT_TOOLBAR * s}}
+			b.buttons[b.button_count] = {
+				item = index,
+				rect = {left * s, y * s, button * s, ui.HEIGHT_TOOLBAR * s},
+			}
 			b.button_count += 1
 		}
 		y += ui.HEIGHT_TOOLBAR
@@ -518,12 +559,15 @@ board_inspector_layout :: proc(p: ^Editor, width, s: f32) -> (b: Board_Inspector
 			b.same_count += 1
 			if b.chip_count >= BOARD_CHIP_LIMIT {continue}
 			column, line := b.chip_count % 2, b.chip_count / 2
-			b.chips[b.chip_count] = {index, {
-				(pad + f32(column) * (chip + ui.SPACE_2)) * s,
-				(y + ui.SPACE_1 + f32(line) * (BOARD_CHIP_HEIGHT + ui.SPACE_1)) * s,
-				chip * s,
-				BOARD_CHIP_HEIGHT * s,
-			}}
+			b.chips[b.chip_count] = {
+				item = index,
+				rect = {
+					(pad + f32(column) * (chip + ui.SPACE_2)) * s,
+					(y + ui.SPACE_1 + f32(line) * (BOARD_CHIP_HEIGHT + ui.SPACE_1)) * s,
+					chip * s,
+					BOARD_CHIP_HEIGHT * s,
+				},
+			}
 			b.chip_count += 1
 		}
 		y += ui.SPACE_1 + f32((b.chip_count + 1) / 2) * (BOARD_CHIP_HEIGHT + ui.SPACE_1)
@@ -544,7 +588,12 @@ board_inspector_move :: proc(b: ^Board_Inspector, dx, dy: f32) {
 		r^ = board_move_rect(r^, dx, dy)
 	}
 	for y in ([?]^f32{&b.title_y, &b.detail_y, &b.note_y, &b.token_y, &b.same_y}) {y^ += dy}
-	for &place in b.fields[:b.field_count] {place.rect = board_move_rect(place.rect, dx, dy)}
+	for &place in b.fields[:b.field_count] {
+		place.rect = board_move_rect(place.rect, dx, dy)
+		place.reset = board_move_rect(place.reset, dx, dy)
+		place.toggle = board_move_rect(place.toggle, dx, dy)
+		place.slider = board_move_rect(place.slider, dx, dy)
+	}
 	for &place in b.buttons[:b.button_count] {place.rect = board_move_rect(place.rect, dx, dy)}
 	for &place in b.chips[:b.chip_count] {place.rect = board_move_rect(place.rect, dx, dy)}
 }
@@ -564,6 +613,15 @@ color_board_hit :: proc(p: ^Editor, b: ^Board_Layout, x, y, s: f32) -> Board_Hit
 	inspector := &b.inspector
 	if render.rect_contains(inspector.rect, x, y) {
 		for place in inspector.fields[:inspector.field_count] {
+			if place.reset.width > 0 && render.rect_contains(place.reset, x, y) {
+				return {.Card_Reset, place.item}
+			}
+			if place.toggle.width > 0 && render.rect_contains(place.toggle, x, y) {
+				return {.Toggle, place.item}
+			}
+			if place.slider.width > 0 && render.rect_contains(place.slider, x, y) {
+				return {.Slider, place.item}
+			}
 			if render.rect_contains(place.rect, x, y) {return {.Field, place.item}}
 		}
 		for place in inspector.buttons[:inspector.button_count] {
@@ -644,6 +702,20 @@ board_field_press :: proc(
 	editor_mode_set(p, Editor_Editing{drag = .Value})
 }
 
+// Starts a drag on a card row's slider from its saved value, so the first press never jumps by the
+// distance from where the thumb was.
+@(private)
+board_card_slide :: proc(p: ^Editor, places: []Board_Place, item: int, x: f32) {
+	row := &p.rows[p.items[item].row]
+	ui.field_set(&p.value, row.value)
+	for place in places {
+		if place.item != item {continue}
+		editor_mode_set(p, Editor_Editing{drag = .Slider})
+		slide(p, row, place.slider, x)
+		return
+	}
+}
+
 // A press inside the list while the board is shown. Outside it the picker is no popup to dismiss, so
 // the press carries on to the search, outline or tabs.
 @(private)
@@ -676,9 +748,22 @@ color_board_press :: proc(
 		board_choose(p, hit.item, .Tile)
 	case .Field:
 		board_choose(p, hit.item, .Tile)
+		// A switch has no field of its own; only its track flips it.
+		if p.rows[p.items[hit.item].row].kind == .Toggle {return .Changed, true}
 		for place in b.inspector.fields[:b.inspector.field_count] {
 			if place.item == hit.item {board_field_press(p, text, place.rect, x, s, extend, clicks)}
 		}
+	case .Toggle:
+		board_choose(p, hit.item, .Tile)
+		ui.field_set(&p.value, p.rows[p.items[hit.item].row].value)
+		return flip_toggle(p), true
+	case .Slider:
+		board_choose(p, hit.item, .Tile)
+		board_card_slide(p, b.inspector.fields[:b.inspector.field_count], hit.item, x)
+		return .Changed, true
+	case .Card_Reset:
+		board_choose(p, hit.item, .Tile)
+		return board_modified(&p.rows[p.items[hit.item].row]) ? .Reset : .None, true
 	case .Button:
 		board_choose(p, hit.item, .Tile)
 		return .Save, true
@@ -715,7 +800,13 @@ color_board_hover :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 		b := color_board_layout(p, l)
 		hit = color_board_hit(p, &b, x, y, l.scale)
 	}
-	return board_hover_set(p, hit)
+	changed := board_hover_set(p, hit)
+	reset := hit.target == .Card_Reset ? hit.item : -1
+	if p.hover_reset != reset {
+		p.hover_reset = reset
+		changed = true
+	}
+	return changed
 }
 
 @(private)
@@ -740,11 +831,17 @@ color_board_pointer :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> (platfor
 	switch hit.target {
 	case .None:
 		return .Arrow, true
-	case .Field, .Hex:
+	case .Field:
+		#partial switch p.rows[p.items[hit.item].row].kind {
+		case .Toggle, .Integer:
+			return .Hand, true
+		}
 		return .Text, true
-	case .Reset:
+	case .Hex:
+		return .Text, true
+	case .Reset, .Card_Reset:
 		return board_modified(&p.rows[p.items[hit.item].row]) ? .Hand : .Arrow, true
-	case .Tile, .Chip, .Button, .Wheel, .Ramp, .No_Color, .Link, .Unlink:
+	case .Tile, .Chip, .Button, .Wheel, .Ramp, .No_Color, .Link, .Unlink, .Toggle, .Slider:
 	}
 	return .Hand, true
 }
@@ -753,7 +850,14 @@ color_board_pointer :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> (platfor
 color_board_over_text :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 	b := color_board_layout(p, l)
 	hit := color_board_hit(p, &b, x, y, l.scale)
-	return hit.target == .Field || hit.target == .Hex
+	if hit.target == .Field {
+		#partial switch p.rows[p.items[hit.item].row].kind {
+		case .Toggle, .Integer:
+			return false
+		}
+		return true
+	}
+	return hit.target == .Hex
 }
 
 // The parts editor_row_parts reports for a board line: a tile's rect with the inspector's hex field
@@ -769,7 +873,15 @@ color_board_row_parts :: proc(p: ^Editor, l: Editor_Layout, index: int) -> (part
 		return parts, true
 	}
 	for place in b.inspector.fields[:b.inspector.field_count] {
-		if place.item == index {return {row = place.rect, field = place.rect}, true}
+		if place.item == index {
+			return {
+				row = place.rect,
+				field = place.rect,
+				reset = place.reset,
+				toggle = place.toggle,
+				slider = place.slider,
+			}, true
+		}
 	}
 	for place in b.inspector.buttons[:b.inspector.button_count] {
 		if place.item == index {return {row = place.rect, field = place.rect}, true}
@@ -1523,23 +1635,62 @@ board_card_draw :: proc(
 		selected := place.item == p.selected
 		focused := selected && editor_editing(p)
 		label_baseline := place.rect.y + (place.rect.height - small.line_height) / 2 + small.ascent
-		label_room := (BOARD_FIELD_LABEL - ui.SPACE_1) * s
+		label_width := row.kind == .Toggle || row.kind == .Integer ? BOARD_GLASS_LABEL : BOARD_FIELD_LABEL
+		label_room := (label_width - ui.SPACE_1) * s
 		if r := ui.draw_text(&small, list, row.title, x, label_baseline, theme.muted, label_room); r != .Ok {
 			return r
 		}
-		ui.box_draw(list, place.rect, theme, focused, s)
-		if selected {
-			box := ui.field_box_standard(&p.value, text, place.rect, s)
-			baseline := ui.field_box_baseline(box)
-			box.rect = board_clip(box.rect, clip)
-			if r := ui.field_box_draw(box, list, theme, baseline, focused, "Empty"); r != .Ok {return r}
+		value := selected ? ui.field_string(&p.value) : row.value
+		if row.kind == .Toggle {
+			on := value == "true"
+			ui.switch_draw(list, place.toggle, on, focused, theme, s)
+			label := on ? "On" : "Off"
+			on_width := ui.text_width(&small, label)
+			label_x := place.toggle.x - ui.SPACE_2 * s - on_width
+			if label_x >= place.rect.x {
+				if r := ui.draw_text(&small, list, label, label_x, label_baseline, theme.muted, on_width);
+					r != .Ok {
+					return r
+				}
+			}
+		} else if row.kind == .Integer {
+			number, ok := strconv.parse_f64(value)
+			if !ok {number, _ = strconv.parse_f64(row.value)}
+			fraction := slider_fraction(row.minimum, row.maximum, number)
+			slider_draw(list, place.slider, fraction, theme, s)
+			if focused {ui.focus_ring_draw(list, place.slider, theme, s)}
+			shown := value != "" ? value : "–"
+			shown_width := ui.text_width(&small, shown)
+			shown_right := place.reset.x - ui.SPACE_2 * s
+			if r := ui.draw_text(&small, list, shown, shown_right - shown_width, label_baseline, theme.text,
+				shown_width); r != .Ok {
+				return r
+			}
 		} else {
-			body := ui.text_styled(text, .Body)
-			baseline := place.rect.y + (place.rect.height - body.line_height) / 2 + body.ascent
-			shown := row.value != "" ? row.value : "Empty"
-			ink := row.value != "" ? theme.text : theme.muted
-			if r := ui.draw_text(&body, list, shown, place.rect.x + ui.CONTROL_INSET * s, baseline, ink,
-				place.rect.width - 2 * ui.CONTROL_INSET * s); r != .Ok {return r}
+			ui.box_draw(list, place.rect, theme, focused, s)
+			if selected {
+				box := ui.field_box_standard(&p.value, text, place.rect, s)
+				baseline := ui.field_box_baseline(box)
+				box.rect = board_clip(box.rect, clip)
+				if r := ui.field_box_draw(box, list, theme, baseline, focused, "Empty"); r != .Ok {return r}
+			} else {
+				body := ui.text_styled(text, .Body)
+				baseline := place.rect.y + (place.rect.height - body.line_height) / 2 + body.ascent
+				shown := row.value != "" ? row.value : "Empty"
+				ink := row.value != "" ? theme.text : theme.muted
+				if r := ui.draw_text(&body, list, shown, place.rect.x + ui.CONTROL_INSET * s, baseline, ink,
+					place.rect.width - 2 * ui.CONTROL_INSET * s); r != .Ok {
+					return r
+				}
+			}
+		}
+		// A glass row resets itself to the base theme, as a color's Reset does.
+		if place.reset.width > 0 {
+			hovered := p.hover_reset == place.item
+			if reset_button_draw(list, theme, place.reset, board_modified(row), hovered, selected, pointer,
+				   s) != .None {
+				return .Ok
+			}
 		}
 	}
 	for place in b.buttons[:b.button_count] {
