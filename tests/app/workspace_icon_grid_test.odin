@@ -70,9 +70,10 @@ workspace_icon_grid_keys_keep_grid_and_custom_editing_accessible :: proc(t: ^tes
 	key(&state, &w, {key = .Arrow_Down, pressed = true}, n, t)
 	app.workspace_picker_text(&state, &w, "👩🏽‍💻")
 	key(&state, &w, {key = .Arrow_Left, pressed = true}, n, t)
-	testing.expect(t, w.workspace_picker.query.cursor < len(w.workspace_picker.query.bytes))
+	// The caret steps over the whole emoji, one grapheme cluster, so the field's caret is now at its start.
+	testing.expect_value(t, w.workspace_picker.query.cursor, 0)
 	key(&state, &w, {key = .Tab, pressed = true}, n+1, t)
-	key(&state, &w, {key = .Arrow_Left, pressed = true}, n, t)
+	key(&state, &w, {key = .Arrow_Right, pressed = true}, n, t)
 	key(&state, &w, {key = .Tab, pressed = true}, n+1, t)
 	key(&state, &w, {key = .Tab, modifiers = {.Shift}, pressed = true}, n, t)
 	key(&state, &w, {key = .Arrow_Down, pressed = true}, n+1, t)
