@@ -238,6 +238,10 @@ Markdown_View :: struct {
 	// measured again only when they move.
 	layouts:    u64,
 	scroll:     int,
+	// How far the drawing still trails `scroll`, in pixels, while a page that animates its scroll glides
+	// there; zero for a page that jumps. Scrolling and revealing work from `scroll`, drawing and the
+	// pointer from markdown_scroll_shown.
+	glide:      f32,
 	// The selection runs from anchor to head, byte offsets into the document; they are equal when
 	// nothing is selected. Only the selection procs below write them.
 	anchor:     int,
@@ -892,6 +896,11 @@ markdown_scroll_by :: proc(v: ^Markdown_View, delta, visible: int) -> bool {
 	return v.scroll != before
 }
 
+// Where the page is drawn scrolled to: `scroll` plus what of a glide is left, in whole pixels.
+markdown_scroll_shown :: proc(v: ^Markdown_View) -> f32 {
+	return math.round(f32(v.scroll) + v.glide)
+}
+
 // One line of reading text, the unit keys and the wheel scroll by.
 markdown_line :: proc(v: ^Markdown_View) -> int {
 	return max(1, int(v.faces[.Body].line_height))
@@ -910,7 +919,7 @@ line_at :: proc(v: ^Markdown_View, y: f32) -> int {
 
 @(private = "file")
 local_point :: proc(v: ^Markdown_View, g: Markdown_Geometry, x, y: f32) -> (lx, ly: f32) {
-	return x - g.left, y - g.top + f32(v.scroll)
+	return x - g.left, y - g.top + markdown_scroll_shown(v)
 }
 
 // The line nearest a point: within the band holding it, the one the point is closest to.
@@ -1417,7 +1426,7 @@ markdown_draw :: proc(
 	block_selection: []markdown.Match = nil,
 ) -> render.Build_Status {
 	if render.push_layer(list, g.area, 0) != .None {return .Ok}
-	origin_y := g.top - f32(v.scroll)
+	origin_y := g.top - markdown_scroll_shown(v)
 	visible_top := g.area.y - origin_y
 	visible_bottom := visible_top + g.area.height
 	// One copy of the element colours per draw, so the per-run lookups take a pointer to it.

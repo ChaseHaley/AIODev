@@ -505,7 +505,7 @@ neovim_pane_draw :: proc(
 	hook.window_drawn = neovim_scrollbar_hook_draw
 	frame, result = term_view.neovim_build(&pane.view, &pane.client, app.fonts, &app.cache, &w.list,
 		box.origin, w.metrics, style, w.frame, hook)
-	moving := term_view.neovim_cursor_animating(&pane.view) || term_view.neovim_scroll_animating(&pane.view) ||
+	moving := term_view.neovim_cursor_animating(&pane.view) || neovim_pane_scrolling(pane) ||
 		term_view.neovim_moves_animating(&pane.view)
 	if moving && !w.frame.resuming {w.frame_moved = true}
 	return
@@ -892,7 +892,8 @@ neovim_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) -> bool 
 	return true
 }
 
-// Advances the smooth scroll of every Neovim pane w shows; true while text still travels.
+// Advances the smooth scroll of every Neovim pane w shows, windows and rich-Markdown pages; true while
+// text still travels.
 neovim_scroll_motion :: proc(app: ^App, w: ^Window, frame: render.Frame_Time) -> bool {
 	duration := time.Duration(app.settings.neovim.scroll_duration) * time.Millisecond
 	enabled := app.animations && app.settings.neovim.smooth_scroll && window_drawable(w)
@@ -900,19 +901,24 @@ neovim_scroll_motion :: proc(app: ^App, w: ^Window, frame: render.Frame_Time) ->
 	for pane in w.panes {
 		if pane.content.kind != .Neovim {continue}
 		if np := neovim_find(app, pane.content.id); np != nil {
-			moved ||= term_view.neovim_scroll_animate(&np.view, frame, duration, enabled)
+			if term_view.neovim_scroll_animate(&np.view, frame, duration, enabled) {moved = true}
+			if neovim_md_glide_animate(np, frame, duration, enabled) {moved = true}
 		}
 	}
 	return moved
+}
+
+// A window's text or a rich-Markdown page of `pane` is still gliding to its scroll.
+@(private)
+neovim_pane_scrolling :: proc(pane: ^Neovim_Pane) -> bool {
+	return term_view.neovim_scroll_animating(&pane.view) || neovim_md_gliding(pane)
 }
 
 neovim_scrolls_animating :: proc(app: ^App, w: ^Window) -> bool {
 	if !window_drawable(w) {return false}
 	for pane in w.panes {
 		if pane.content.kind != .Neovim {continue}
-		if np := neovim_find(app, pane.content.id); np != nil && term_view.neovim_scroll_animating(&np.view) {
-			return true
-		}
+		if np := neovim_find(app, pane.content.id); np != nil && neovim_pane_scrolling(np) {return true}
 	}
 	return false
 }
@@ -1013,7 +1019,7 @@ when AIO_CONTROL {
 		state_value(r, state_key("%s.cursor_row", prefix), s.cursor_screen_row)
 		state_value(r, state_key("%s.cursor_column", prefix), s.cursor_screen_column)
 		state_word(r, state_key("%s.cursor_shape", prefix), s.mode.shape)
-		state_value(r, state_key("%s.scrolling", prefix), term_view.neovim_scroll_animating(&p.view))
+		state_value(r, state_key("%s.scrolling", prefix), neovim_pane_scrolling(p))
 		state_value(r, state_key("%s.sliding", prefix), term_view.neovim_moves_animating(&p.view))
 		state_value(r, state_key("%s.generation", prefix), s.generation)
 		rich_windows := 0

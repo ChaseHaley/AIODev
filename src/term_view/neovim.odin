@@ -249,16 +249,22 @@ neovim_scroll_animate :: proc(
 			scroll.position, scroll.velocity = 0, 0
 			continue
 		}
-		// x(t) = (x0 + (v0 + ω·x0)·t)·e^(−ωt), stepped by dt; ω = 4 / length settles near `length`.
-		omega := 4 / length
-		decay := math.exp(-omega * dt)
-		push := (scroll.velocity + omega * scroll.position) * dt
-		scroll.position = (scroll.position + push) * decay
-		scroll.velocity = (scroll.velocity - omega * push) * decay
+		neovim_spring_step(&scroll.position, &scroll.velocity, dt, length)
 		if abs(scroll.position) < 0.01 {scroll.position, scroll.velocity = 0, 0}
 	}
 	if !moved {v.animated = {}}
 	return moved
+}
+
+// Steps the critically damped spring smooth scrolling rides by `dt` seconds: `position` is the distance
+// still to travel, which settles near zero in about `length` seconds.
+neovim_spring_step :: proc(position, velocity: ^f32, dt, length: f32) {
+	// x(t) = (x0 + (v0 + ω·x0)·t)·e^(−ωt), stepped by dt; ω = 4 / length settles near `length`.
+	omega := 4 / length
+	decay := math.exp(-omega * dt)
+	push := (velocity^ + omega * position^) * dt
+	position^ = (position^ + push) * decay
+	velocity^ = (velocity^ - omega * push) * decay
 }
 
 neovim_scroll_animating :: proc(v: ^Neovim_View) -> bool {
