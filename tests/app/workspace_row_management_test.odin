@@ -68,9 +68,10 @@ workspace134_primary_actions_only_creation :: proc(t: ^testing.T) {
 
 @(test)
 workspace133_window_action_rechecks_requester_target_and_owner :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) {return}
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) {return}
 	s, w := &f.state, &f.w
 	ui.notices_init(&s.notices)
 	defer ui.notices_destroy(&s.notices)
@@ -101,9 +102,10 @@ workspace133_window_action_rechecks_requester_target_and_owner :: proc(t: ^testi
 
 @(test)
 workspace133_failed_open_preserves_filtered_row_and_runtime :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) {return}
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) {return}
 	s, w := &f.state, &f.w
 	ui.notices_init(&s.notices)
 	defer ui.notices_destroy(&s.notices)
@@ -131,9 +133,10 @@ workspace133_failed_open_preserves_filtered_row_and_runtime :: proc(t: ^testing.
 
 @(test)
 workspace134_menu_targets_row_and_confirms_only_its_deletion :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	s, w := &f.state, &f.w
 	button := app.workspace_picker_menu_button_rect(w, 1)
 	app.handle_event(s, input.Mouse_Button_Event{window = w.id, button = .Left, pressed = true,
@@ -175,9 +178,10 @@ workspace134_menu_targets_row_and_confirms_only_its_deletion :: proc(t: ^testing
 
 @(test)
 workspace134_inline_rename_edits_target_cancel_invalid_and_failure :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	s, w := &f.state, &f.w
 	app.workspace_row_menu_open(s, w, f.target.id)
 	app.workspace_row_menu_choose(s, w)
@@ -231,9 +235,10 @@ workspace134_inline_rename_edits_target_cancel_invalid_and_failure :: proc(t: ^t
 
 @(test)
 workspace134_icon_target_preserves_filter_unicode_owner_and_cancel :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	s, w := &f.state, &f.w
 	app.workspace_picker_text(s, w, "Workspace 2")
 	app.workspace_row_menu_open(s, w, f.target.id)
@@ -272,9 +277,10 @@ workspace134_icon_target_preserves_filter_unicode_owner_and_cancel :: proc(t: ^t
 
 @(test)
 workspace134_stale_and_disabled_targets_never_fall_back_to_current :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	s, w := &f.state, &f.w
 	app.workspace_row_menu_open(s, w, f.target.id)
 	f.owner.phase = .Preparing
@@ -311,9 +317,10 @@ workspace134_stale_and_disabled_targets_never_fall_back_to_current :: proc(t: ^t
 
 @(test)
 workspace134_short_dpi_layout_animation_and_hit_targets :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	s, w := &f.state, &f.w
 	for _ in 0..<18 { workspace := app.workspace_create_empty(s); testing.expect(t, workspace != nil) }
 	for scale in ([?]f32{1, 1.5, 1.75, 2}) {
@@ -361,9 +368,10 @@ workspace134_short_dpi_layout_animation_and_hit_targets :: proc(t: ^testing.T) {
 
 @(test)
 workspace_ellipsis_hover_tracks_only_its_button :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	s, w := &f.state, &f.w
 	row := app.workspace_picker_row_rect(w, 1)
 	button := app.workspace_picker_menu_button_rect(w, 1)
@@ -384,9 +392,10 @@ workspace_ellipsis_hover_tracks_only_its_button :: proc(t: ^testing.T) {
 
 @(test)
 workspace134_header_name_never_paints_into_indicator :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	fonts, font_error := font.system_create()
 	if !testing.expect_value(t, font_error, font.Error.None) { return }
 	defer font.system_destroy(fonts)
@@ -443,9 +452,10 @@ workspace134_header_name_never_paints_into_indicator :: proc(t: ^testing.T) {
 
 @(test)
 workspace134_offscreen_menu_inline_field_and_drawn_indicator :: proc(t: ^testing.T) {
-	f: Workspace134_Fixture
-	defer workspace134_destroy(&f)
-	if !workspace134_init(t, &f) { return }
+	f := new(Workspace134_Fixture)
+	defer free(f)
+	defer workspace134_destroy(f)
+	if !workspace134_init(t, f) { return }
 	fonts, font_error := font.system_create()
 	if !testing.expect_value(t, font_error, font.Error.None) { return }
 	defer font.system_destroy(fonts)
