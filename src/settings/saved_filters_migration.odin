@@ -105,36 +105,44 @@ migrate_saved_filters_text :: proc(
 	if _, refused := problem.?; refused {return "", false, nil}
 	write_library := len(filters) > 0 && (value != library || !has_library)
 
-	builder := strings.builder_make(allocator) or_return
-	defer strings.builder_destroy(&builder)
-	rescanner := line_scanner_init(text)
-	if rescanner.bom {write_parts(&builder, UTF8_BOM) or_return}
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {return "", false, init_error}
+	defer line_rewrite_destroy(&rewrite)
 	written := false
-	held: string
 	for {
-		line, ok := line_next(&rescanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		if line.split && line.key == RETIRED_DIFF_FILTER_KEY {
 			if write_library && !has_library && !written {
-				if held != "" {
-					description := schema_find(SAVED_FILTERS_KEY).description
-					write_parts(&builder, "# ", description, line.eol) or_return
-				}
-				write_parts(&builder, SAVED_FILTERS_KEY, " = \"", value, "\"", line.eol) or_return
+				line_rewrite_replacement_comment(
+					&rewrite,
+					schema_find(SAVED_FILTERS_KEY).description,
+					line.eol,
+				) or_return
+				line_rewrite_write(
+					&rewrite,
+					SAVED_FILTERS_KEY,
+					" = \"",
+					value,
+					"\"",
+					line.eol,
+				) or_return
 				written = true
 			}
-			held = ""
+			line_rewrite_drop(&rewrite, false) or_return
 			continue
 		}
-		if held != "" {write_parts(&builder, held) or_return}
-		held = ""
 		if line.split && line.key == SAVED_FILTERS_KEY && write_library {
-			write_parts(&builder, SAVED_FILTERS_KEY, " = \"", value, "\"", line.eol) or_return
+			line_rewrite_flush(&rewrite) or_return
+			line_rewrite_write(&rewrite, SAVED_FILTERS_KEY, " = \"", value, "\"", line.eol) or_return
 			continue
 		}
-		if strings.has_prefix(line.text, "#") {held = line.raw} else {write_parts(&builder, line.raw) or_return}
+		if strings.has_prefix(line.text, "#") {
+			line_rewrite_hold(&rewrite, line) or_return
+		} else {
+			line_rewrite_keep(&rewrite, line) or_return
+		}
 	}
-	if held != "" {write_parts(&builder, held) or_return}
-	updated = strings.clone(strings.to_string(builder), allocator) or_return
+	updated = line_rewrite_finish(&rewrite, allocator) or_return
 	return updated, true, nil
 }

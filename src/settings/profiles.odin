@@ -438,23 +438,19 @@ migrate_text :: proc(
 	need := legacy != {} || has_profile && (!has_default_profile || !has_order)
 	if !need {return "", false, nil}
 
-	builder, build_error := strings.builder_make(allocator)
-	if build_error != nil {return "", false, build_error}
-	defer strings.builder_destroy(&builder)
-	if scanner.bom {
-		if err = write_parts(&builder, UTF8_BOM); err != nil {return}
-	}
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {return "", false, init_error}
+	defer line_rewrite_destroy(&rewrite)
 	insert_after := last_shell_line
 	if insert_after == 0 {insert_after = first_profile_line - 1}
 	inserted := false
-	rescanner := line_scanner_init(text)
 	for {
-		line, ok := line_next(&rescanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		if !inserted && line.number == insert_after + 1 {
 			if err = write_selection_keys(
-				&builder,
-				rescanner.eol,
+				&rewrite.builder,
+				rewrite.scanner.eol,
 				has_default_profile,
 				has_order,
 			); err != nil {return}
@@ -462,30 +458,39 @@ migrate_text :: proc(
 		}
 		if line.split {
 			if field, matches := legacy_shell_field(line.key); matches {
-				if field in has_default || field in default_written {continue}
+				if field in has_default || field in default_written {
+					line_rewrite_drop(&rewrite, false) or_return
+					continue
+				}
 				default_written += {field}
 				name := profile_field_names[legacy_shell_profile_fields[field]]
-				if err = write_parts(&builder, PROFILE_PREFIX, PROFILE_DEFAULT_ID, ".", name, " = ");
-				   err != nil {return}
-				if err = write_migrated_value(&builder, line.value); err != nil {return}
-				if err = write_parts(&builder, line.eol); err != nil {return}
+				line_rewrite_write(
+					&rewrite,
+					PROFILE_PREFIX,
+					PROFILE_DEFAULT_ID,
+					".",
+					name,
+					" = ",
+				) or_return
+				if err = write_migrated_value(&rewrite.builder, line.value); err != nil {return}
+				if err = write_parts(&rewrite.builder, line.eol); err != nil {return}
 				continue
 			}
 		}
-		if err = write_parts(&builder, line.raw); err != nil {return}
+		line_rewrite_keep(&rewrite, line) or_return
 	}
 	if !inserted {
 		if len(text) > 0 && text[len(text) - 1] != '\n' {
-			if err = write_parts(&builder, rescanner.eol); err != nil {return}
+			if err = write_parts(&rewrite.builder, rewrite.scanner.eol); err != nil {return}
 		}
 		if err = write_selection_keys(
-			&builder,
-			rescanner.eol,
+			&rewrite.builder,
+			rewrite.scanner.eol,
 			has_default_profile,
 			has_order,
 		); err != nil {return}
 	}
-	updated, err = strings.clone(strings.to_string(builder), allocator)
+	updated, err = line_rewrite_finish(&rewrite, allocator)
 	migrated = err == nil
 	return
 }

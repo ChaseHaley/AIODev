@@ -63,41 +63,40 @@ migrate_status_notify_text :: proc(
 	}
 	if !(legacy[0] || legacy[1] || legacy[2] || legacy[3] || legacy[4]) {return "", false, nil}
 
-	builder := strings.builder_make(allocator) or_return
-	defer strings.builder_destroy(&builder)
-	rescanner := line_scanner_init(text)
-	if rescanner.bom {write_parts(&builder, UTF8_BOM) or_return}
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {return "", false, init_error}
+	defer line_rewrite_destroy(&rewrite)
 	written: [5]bool
-	// A comment directly above a removed key described that key, so it goes with it.
-	held: string
 	for {
-		line, ok := line_next(&rescanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		state := -1
 		if line.split {
 			if s, _, _, matches := status_legacy_key(line.key, line.value); matches {state = s}
 		}
 		if state < 0 {
-			if held != "" {write_parts(&builder, held) or_return}
-			held = ""
-			if strings.has_prefix(line.text, "#") {held = line.raw} else {write_parts(&builder, line.raw) or_return}
+			if strings.has_prefix(line.text, "#") {
+				line_rewrite_hold(&rewrite, line) or_return
+			} else {
+				line_rewrite_keep(&rewrite, line) or_return
+			}
 			continue
 		}
 		if written[state] {
-			held = ""
+			line_rewrite_drop(&rewrite, false) or_return
 			continue
 		}
 		written[state] = true
 		states := STATUS_STATES
 		key := strings.concatenate({"status.notify_", states[state]}, context.temp_allocator)
-		if held != "" {
-			write_parts(&builder, "# ", schema_find(key).description, line.eol) or_return
-		}
-		held = ""
+		line_rewrite_replacement_comment(
+			&rewrite,
+			schema_find(key).description,
+			line.eol,
+		) or_return
 		value := set_text(STATUS_CHANNEL_NAMES, master[state] ? channels[state] : 0)
-		write_parts(&builder, key, " = ", value, line.eol) or_return
+		line_rewrite_write(&rewrite, key, " = ", value, line.eol) or_return
 	}
-	if held != "" {write_parts(&builder, held) or_return}
-	updated = strings.clone(strings.to_string(builder), allocator) or_return
+	updated = line_rewrite_finish(&rewrite, allocator) or_return
 	return updated, true, nil
 }

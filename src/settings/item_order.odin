@@ -258,32 +258,6 @@ remove_key_text :: proc(
 	return remove_lines_text(text, key, false, allocator)
 }
 
-// Removes the lines whose key is `key`, or starts with it when `prefix`.
-@(private, require_results)
-remove_lines_text :: proc(
-	text, key: string,
-	prefix: bool,
-	allocator: runtime.Allocator,
-) -> (
-	string,
-	runtime.Allocator_Error,
-) {
-	builder, build_error := strings.builder_make(allocator)
-	if build_error != nil {return "", build_error}
-	defer strings.builder_destroy(&builder)
-	scanner := line_scanner_init(text)
-	if scanner.bom {
-		if err := write_parts(&builder, UTF8_BOM); err != nil {return "", err}
-	}
-	for {
-		line, ok := line_next(&scanner)
-		if !ok {break}
-		if line.split && (prefix ? strings.has_prefix(line.key, key) : line.key == key) {continue}
-		if err := write_parts(&builder, line.raw); err != nil {return "", err}
-	}
-	return strings.clone(strings.to_string(builder), allocator)
-}
-
 // Whether `text` sets any PREFIX.ID.* key.
 @(private)
 item_text_has :: proc(text, prefix, id: string) -> bool {

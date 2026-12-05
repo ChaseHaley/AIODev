@@ -65,9 +65,6 @@ line_next :: proc(scanner: ^Line_Scanner) -> (line: Line, ok: bool) {
 	return line, true
 }
 
-// id_valid's grammar as a regular expression, for the exported theme schema.
-ID_PATTERN :: "^[a-z0-9][a-z0-9_-]*$"
-
 // The ID grammar profiles and themes share: lowercase ASCII letters, digits, - and _, not starting
 // with - or _, and at most `max_length` bytes. Each domain declares its own limit.
 id_valid :: proc(id: string, max_length: int) -> bool {
@@ -107,4 +104,134 @@ write_parts :: proc(b: ^strings.Builder, parts: ..string) -> runtime.Allocator_E
 		if strings.write_string(b, part) != len(part) {return .Out_Of_Memory}
 	}
 	return nil
+}
+
+// Rebuilds a settings text line by line. `held` is the comment directly above the line being
+// decided, kept back so a migration can drop it with its line or write it with a replacement.
+Line_Rewrite :: struct {
+	builder: strings.Builder,
+	scanner: Line_Scanner,
+	held:    string,
+}
+
+// Starts a rewrite of `text`, writing its BOM first.
+@(require_results)
+line_rewrite_init :: proc(
+	text: string,
+	allocator: runtime.Allocator,
+) -> (
+	rewrite: Line_Rewrite,
+	err: runtime.Allocator_Error,
+) {
+	builder, build_error := strings.builder_make(allocator)
+	if build_error != nil {return {}, build_error}
+	rewrite.builder = builder
+	rewrite.scanner = line_scanner_init(text)
+	if rewrite.scanner.bom {
+		if err = write_parts(&rewrite.builder, UTF8_BOM); err != nil {
+			strings.builder_destroy(&rewrite.builder)
+			return {}, err
+		}
+	}
+	return
+}
+
+line_rewrite_destroy :: proc(rewrite: ^Line_Rewrite) {
+	strings.builder_destroy(&rewrite.builder)
+}
+
+@(require_results)
+line_rewrite_next :: proc(rewrite: ^Line_Rewrite) -> (Line, bool) {
+	return line_next(&rewrite.scanner)
+}
+
+// Writes the comment held above the line being decided.
+@(require_results)
+line_rewrite_flush :: proc(rewrite: ^Line_Rewrite) -> runtime.Allocator_Error {
+	if rewrite.held == "" {return nil}
+	held := rewrite.held
+	rewrite.held = ""
+	return write_parts(&rewrite.builder, held)
+}
+
+// Writes a kept line after the comment held above it.
+@(require_results)
+line_rewrite_keep :: proc(rewrite: ^Line_Rewrite, line: Line) -> runtime.Allocator_Error {
+	if err := line_rewrite_flush(rewrite); err != nil {return err}
+	return write_parts(&rewrite.builder, line.raw)
+}
+
+// Holds `line`, a comment, until the next line decides whether it stays.
+@(require_results)
+line_rewrite_hold :: proc(rewrite: ^Line_Rewrite, line: Line) -> runtime.Allocator_Error {
+	if err := line_rewrite_flush(rewrite); err != nil {return err}
+	rewrite.held = line.raw
+	return nil
+}
+
+// Drops the line being decided, with the comment held above it too unless `keep_comment`.
+@(require_results)
+line_rewrite_drop :: proc(
+	rewrite: ^Line_Rewrite,
+	keep_comment: bool,
+) -> runtime.Allocator_Error {
+	if keep_comment {return line_rewrite_flush(rewrite)}
+	rewrite.held = ""
+	return nil
+}
+
+// Writes `comment` in place of the comment held above the line a replacement stands in for.
+@(require_results)
+line_rewrite_replacement_comment :: proc(
+	rewrite: ^Line_Rewrite,
+	comment, eol: string,
+) -> runtime.Allocator_Error {
+	if rewrite.held == "" {return nil}
+	rewrite.held = ""
+	return write_parts(&rewrite.builder, "# ", comment, eol)
+}
+
+// Writes a replacement line for the one being decided.
+@(require_results)
+line_rewrite_write :: proc(rewrite: ^Line_Rewrite, parts: ..string) -> runtime.Allocator_Error {
+	rewrite.held = ""
+	return write_parts(&rewrite.builder, ..parts)
+}
+
+// Writes a last held comment and returns the rebuilt text.
+@(require_results)
+line_rewrite_finish :: proc(
+	rewrite: ^Line_Rewrite,
+	allocator: runtime.Allocator,
+) -> (
+	string,
+	runtime.Allocator_Error,
+) {
+	if err := line_rewrite_flush(rewrite); err != nil {return "", err}
+	return strings.clone(strings.to_string(rewrite.builder), allocator)
+}
+
+// Removes the lines whose key is `key`, or starts with it when `prefix`, keeping every other byte.
+@(require_results)
+remove_lines_text :: proc(
+	text, key: string,
+	prefix: bool,
+	allocator: runtime.Allocator,
+) -> (
+	updated: string,
+	err: runtime.Allocator_Error,
+) {
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {return "", init_error}
+	defer line_rewrite_destroy(&rewrite)
+	for {
+		line, ok := line_rewrite_next(&rewrite)
+		if !ok {break}
+		if line.split && (prefix ? strings.has_prefix(line.key, key) : line.key == key) {
+			line_rewrite_drop(&rewrite, false) or_return
+			continue
+		}
+		line_rewrite_keep(&rewrite, line) or_return
+	}
+	return line_rewrite_finish(&rewrite, allocator)
 }
