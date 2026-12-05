@@ -256,12 +256,19 @@ lua_problem_add :: proc(app: ^App, root, file: string, line: int, message: strin
 	text := lua_problem_text(root, file, line, message)
 	log.errorf("init.lua: %s", text)
 	name := file == "" ? LUA_INIT_FILE : lua_file_name(root, file)
-	// The identity leaves the line out, so moving a problem's line does not make it new.
-	identity := fmt.tprintf("%s: %s", name, strings.trim_prefix(text, fmt.tprintf("%s:%d: ", name, line)))
-	if err := settings.diagnostic_append(&app.lua.problems, line, name, text, .Invalid_Value, identity);
-	   err != nil {
-		notify(app, .Error, text)
+	// The advice reads without where it is: the diagnostic carries its own file and line.
+	advice := text
+	if line > 0 {
+		advice = strings.trim_prefix(text, fmt.tprintf("%s:%d: ", name, line))
+	} else {
+		advice = strings.trim_prefix(text, fmt.tprintf("%s: ", name))
 	}
+	// The identity leaves the line out, so moving a problem's line does not make it new.
+	identity := fmt.tprintf("%s: %s", name, advice)
+	err := settings.diagnostic_append(
+		&app.lua.problems, line, "", advice, .Invalid_Value, identity, name,
+	)
+	if err != nil {notify(app, .Error, text)}
 }
 
 // The first half of a load, before the settings shortcuts apply: runs init.lua in a new state and,
@@ -368,8 +375,9 @@ lua_host_keys :: proc(app: ^App, diagnostics: ^[dynamic]settings.Diagnostic) {
 		lua_keys_apply(app, host.current.decls, diagnostics)
 	}
 	for d in host.problems {
-		if err := settings.diagnostic_append(diagnostics, d.line, d.key, d.message, d.kind, d.identity);
-		   err != nil {
+		if err := settings.diagnostic_append(
+			diagnostics, d.line, d.key, d.message, d.kind, d.identity, d.file,
+		); err != nil {
 			log.errorf("recording an init.lua problem failed: %v", err)
 		}
 	}
@@ -631,15 +639,21 @@ lua_check :: proc(app: ^App, file: string) -> Outcome {
 		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, err.file, err.line, err.message))
 		problems += 1
 	}
-	// The load's own declaration checks run against a scratch keymap, so nothing here is installed.
+	// The load's own declaration checks run against a scratch keymap and only the built-in commands,
+	// so nothing here is installed and the running init.lua's actions and keys cannot answer.
 	keymap: commands.Keymap
 	commands.keymap_init(&keymap, context.temp_allocator)
 	defer commands.keymap_destroy(&keymap)
+	registry := commands.create(context.temp_allocator)
+	defer commands.destroy(&registry)
+	if err := register_actions(&registry); err != .None {
+		return outcome_failure(.Failed, fmt.tprintf("registering commands failed: %v", err))
+	}
 	diagnostics := make([dynamic]settings.Diagnostic, context.temp_allocator)
 	defer settings.diagnostics_destroy(&diagnostics)
-	lua_keys_declare(&app.registry, &keymap, decls, &diagnostics)
+	lua_keys_declare(&registry, &keymap, decls, &diagnostics)
 	for d in diagnostics {
-		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, d.key, d.line, d.message))
+		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, d.file, d.line, d.message))
 		problems += 1
 	}
 	text := strings.to_string(b)

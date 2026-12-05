@@ -68,28 +68,28 @@ settings_notices_preserve_expiry_and_reappear_only_for_changed_or_reintroduced_p
 @(test)
 settings_diagnostic_comparison_ignores_order_and_locations_but_preserves_new_meanings :: proc(t: ^testing.T) {
 	a := [?]settings.Diagnostic{
-		{1, "a", "invalid", .Invalid_Value, "invalid"}, {2, "b", "unknown", .Unknown_Key, "unknown"},
+		{1, "a", "invalid", .Invalid_Value, "invalid", ""}, {2, "b", "unknown", .Unknown_Key, "unknown", ""},
 	}
 	b := [?]settings.Diagnostic{
-		{8, "b", "unknown", .Unknown_Key, "unknown"}, {9, "a", "invalid", .Invalid_Value, "invalid"},
+		{8, "b", "unknown", .Unknown_Key, "unknown", ""}, {9, "a", "invalid", .Invalid_Value, "invalid", ""},
 	}
-	testing.expect(t, app.settings_diagnostics_equal(a[:], b[:]))
+	testing.expect(t, settings.diagnostics_equal(a[:], b[:]))
 	b[0].message = "different"
 	b[0].identity = "different"
-	testing.expect(t, !app.settings_diagnostics_equal(a[:], b[:]))
+	testing.expect(t, !settings.diagnostics_equal(a[:], b[:]))
 	b[0] = a[0]
 	b[1] = a[0]
-	testing.expect(t, !app.settings_diagnostics_equal(a[:], b[:]))
+	testing.expect(t, !settings.diagnostics_equal(a[:], b[:]))
 	b = a
 	b[0].kind = .Out_Of_Range
-	testing.expect(t, !app.settings_diagnostics_equal(a[:], b[:]))
+	testing.expect(t, !settings.diagnostics_equal(a[:], b[:]))
 	leader_a := [?]settings.Diagnostic{{1, "input.leader",
 		"input.leader (Ctrl+B) vs New Tab; input.leader wins [settings.ini:1; defaults]",
-		.Shortcut_Warning, "input.leader (Ctrl+B) vs New Tab; input.leader wins"}}
+		.Shortcut_Warning, "input.leader (Ctrl+B) vs New Tab; input.leader wins", ""}}
 	leader_b := [?]settings.Diagnostic{{2, "input.leader",
 		"input.leader (Ctrl+T) vs New Tab; input.leader wins [settings.ini:2; defaults]",
-		.Shortcut_Warning, "input.leader (Ctrl+T) vs New Tab; input.leader wins"}}
-	testing.expect(t, !app.settings_diagnostics_equal(leader_a[:], leader_b[:]))
+		.Shortcut_Warning, "input.leader (Ctrl+T) vs New Tab; input.leader wins", ""}}
+	testing.expect(t, !settings.diagnostics_equal(leader_a[:], leader_b[:]))
 }
 
 @(test)
@@ -136,19 +136,19 @@ settings_load_keeps_source_order_conflict_and_text_field_chords_separate :: proc
 settings_bracket_leader_preserves_actions_and_winners_after_notice_expiry :: proc(t: ^testing.T) {
 	a := [?]settings.Diagnostic{{10, "input.leader",
 		"input.leader (Ctrl+[) vs New Tab (tab.new); input.leader wins [settings.ini:10; settings.ini:9]",
-		.Shortcut_Warning, "input.leader (Ctrl+[) vs New Tab (tab.new); input.leader wins"}}
+		.Shortcut_Warning, "input.leader (Ctrl+[) vs New Tab (tab.new); input.leader wins", ""}}
 	b := [?]settings.Diagnostic{{11, "input.leader",
 		"input.leader (Ctrl+[) vs Close Tab (tab.close); input.leader wins [settings.ini:11; defaults]",
-		.Shortcut_Warning, "input.leader (Ctrl+[) vs Close Tab (tab.close); input.leader wins"}}
+		.Shortcut_Warning, "input.leader (Ctrl+[) vs Close Tab (tab.close); input.leader wins", ""}}
 	c := [?]settings.Diagnostic{{10, "input.leader",
 		"input.leader (Ctrl+[) vs New Tab (tab.new); tab.new wins [settings.ini:10; settings.ini:11]",
-		.Shortcut_Warning, "input.leader (Ctrl+[) vs New Tab (tab.new); tab.new wins"}}
+		.Shortcut_Warning, "input.leader (Ctrl+[) vs New Tab (tab.new); tab.new wins", ""}}
 	d := [?]settings.Diagnostic{{12, "input.leader",
 		"input.leader (Ctrl+[) vs New Tab (tab.new); input.leader wins [settings.ini:12; settings.ini:11]",
-		.Shortcut_Warning, "input.leader (Ctrl+[) vs New Tab (tab.new); input.leader wins"}}
-	testing.expect(t, !app.settings_diagnostics_equal(a[:], b[:]), "changed action must remain visible")
-	testing.expect(t, !app.settings_diagnostics_equal(a[:], c[:]), "changed winner must remain visible")
-	testing.expect(t, app.settings_diagnostics_equal(a[:], d[:]), "source-line moves stay quiet")
+		.Shortcut_Warning, "input.leader (Ctrl+[) vs New Tab (tab.new); input.leader wins", ""}}
+	testing.expect(t, !settings.diagnostics_equal(a[:], b[:]), "changed action must remain visible")
+	testing.expect(t, !settings.diagnostics_equal(a[:], c[:]), "changed winner must remain visible")
+	testing.expect(t, settings.diagnostics_equal(a[:], d[:]), "source-line moves stay quiet")
 	state: app.App
 	ui.notices_init(&state.notices)
 	defer ui.notices_destroy(&state.notices)

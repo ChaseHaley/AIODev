@@ -194,7 +194,7 @@ lua_host_actions_events_timers_budget_and_reload_without_processes :: proc(t: ^t
 	testing.expect(t, commands.find(&state.registry, "later") == nil, "a failed load registers nothing")
 	reported := false
 	for d in state.settings_diagnostics {
-		if strings.contains(d.message, "init.lua:2:") {reported = true}
+		if d.file == "init.lua" && d.line == 2 {reported = true}
 	}
 	testing.expect(t, reported, "the load error is a settings diagnostic naming init.lua:2")
 	testing.expect(t, strings.contains(lua_host_run(&state, "greet", `{"who":"kept"}`), `"hello":"kept"`))
@@ -304,9 +304,9 @@ lua_host_keys_run_functions_commands_and_modes_without_processes :: proc(t: ^tes
 	// The init.lua binding loses to the shortcut settings.ini sets, and the warning names its line.
 	conflict := false
 	for d in state.settings_diagnostics {
-		if d.kind != .Shortcut_Warning || !strings.contains(d.message, "init.lua:9") {continue}
+		if d.kind != .Shortcut_Warning || d.file != "init.lua" || d.line != 9 {continue}
 		conflict = true
-		testing.expect_value(t, d.key, "init.lua")
+		testing.expect_value(t, d.file, "init.lua")
 		testing.expect_value(t, d.line, 9)
 	}
 	testing.expectf(t, conflict, "diagnostics: %v", state.settings_diagnostics[:])

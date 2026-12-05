@@ -1,6 +1,7 @@
 package main
 
 import "aio:settings"
+import "core:fmt"
 import "core:log"
 import "core:os"
 import "cosmos:ui"
@@ -18,27 +19,7 @@ settings_notice_state_destroy :: proc(s: ^Settings_Notice_State) {
 	settings.diagnostics_destroy(&s.settings_diagnostics)
 }
 
-// Saving unrelated settings can move source lines without changing a diagnostic's identity.
-
-settings_diagnostics_equal :: proc(a, b: []settings.Diagnostic) -> bool {
-	if len(a) != len(b) {return false}
-	for d in a {
-		matches_a, matches_b := 0, 0
-		for other in a {
-			if d.key == other.key &&
-			   d.kind == other.kind &&
-			   d.identity == other.identity {matches_a += 1}
-		}
-		for other in b {
-			if d.key == other.key &&
-			   d.kind == other.kind &&
-			   d.identity == other.identity {matches_b += 1}
-		}
-		if matches_a != matches_b {return false}
-	}
-	return true
-}
-
+// Keeps a revision's problems for the next change test, taking the caller's array over.
 show_settings_diagnostics :: proc(
 	app: ^App,
 	diagnostics: ^[dynamic]settings.Diagnostic,
@@ -46,20 +27,24 @@ show_settings_diagnostics :: proc(
 ) {
 	changed :=
 		read_error != app.settings_read_error ||
-		!settings_diagnostics_equal(app.settings_diagnostics[:], diagnostics[:])
+		!settings.diagnostics_equal(app.settings_diagnostics[:], diagnostics[:])
 	warnings_only := true
 	for d in diagnostics {
-		if d.kind == .Shortcut_Warning {
+		if d.kind != .Shortcut_Warning {warnings_only = false}
+		if d.file != "" {
+			location := d.line > 0 ? fmt.tprintf("%s:%d", d.file, d.line) : d.file
+			if d.kind == .Shortcut_Warning {
+				log.warnf("%s: %s", location, d.message)
+			} else {
+				log.errorf("%s: %s", location, d.message)
+			}
+		} else if d.kind == .Shortcut_Warning {
 			log.warnf("Settings %s:%d, %s: %s", app.settings_path, d.line, d.key, d.message)
 		} else {
-			warnings_only = false
 			log.errorf("Settings %s:%d, %s: %s", app.settings_path, d.line, d.key, d.message)
 		}
 	}
-	settings.diagnostics_destroy(&app.settings_diagnostics)
-	allocator := diagnostics.allocator
-	app.settings_diagnostics = diagnostics^
-	diagnostics^ = make([dynamic]settings.Diagnostic, allocator)
+	settings.diagnostics_take(&app.settings_diagnostics, diagnostics)
 	app.settings_read_error = read_error
 	if !changed {return}
 	if read_error == nil && len(app.settings_diagnostics) == 0 {

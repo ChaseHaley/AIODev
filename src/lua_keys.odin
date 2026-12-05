@@ -13,8 +13,9 @@ lua_keys_apply :: proc(app: ^App, decls: scripting.Declarations, diagnostics: ^[
 	lua_keys_declare(&app.registry, &app.keymap, decls, diagnostics)
 }
 
-// Validates each declaration and installs the ones that pass into keymap. settings.check_lua passes a
-// scratch keymap, so it reports exactly what a load would.
+// Validates each declaration and installs the ones that pass into keymap. `registry` is the commands a
+// key may name: the live one for a load, or the built-in commands beside this file's declarations for
+// settings.check_lua, which passes a scratch keymap so nothing is installed.
 @(private)
 lua_keys_declare :: proc(
 	registry: ^commands.Registry,
@@ -90,7 +91,7 @@ lua_keys_declare :: proc(
 		// The identity leaves out the line, so moving the binding in init.lua keeps it the same warning.
 		identity := fmt.tprintf("key \"%s\": %s (%s) wins over %s (%s)", key, winner,
 			keymap_wins ? file : conflict.winner_source, loser, keymap_wins ? conflict.loser_source : file)
-		_ = settings.diagnostic_append(diagnostics, line, file, message, .Shortcut_Warning, identity)
+		_ = settings.diagnostic_append(diagnostics, line, "", message, .Shortcut_Warning, identity, file)
 	}
 }
 
@@ -177,5 +178,5 @@ lua_keys_problem :: proc(
 	message: string,
 ) {
 	// Running out of memory for a diagnostic loses only that report; the keymap is already applied.
-	_ = settings.diagnostic_append(diagnostics, line, lua_keys_file(file), message)
+	_ = settings.diagnostic_append(diagnostics, line, "", message, .Invalid_Value, "", lua_keys_file(file))
 }

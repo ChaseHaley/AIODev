@@ -2291,6 +2291,8 @@ Diagnostic :: struct {
 	// What the problem means without where it is, so moved source lines do not make it new. Every
 	// diagnostic has one: given by the producer, or its message.
 	identity:     string,
+	// The file the problem is in, as problems name it; empty means the settings file.
+	file:         string,
 }
 
 @(private)
@@ -2653,9 +2655,41 @@ diagnostics_destroy :: proc(diagnostics: ^[dynamic]Diagnostic) {
 		delete(d.key, diagnostics.allocator)
 		delete(d.message, diagnostics.allocator)
 		delete(d.identity, diagnostics.allocator)
+		delete(d.file, diagnostics.allocator)
 	}
 	delete(diagnostics^)
 	diagnostics^ = {}
+}
+
+// Moves `source` into `out`, leaving `source` empty with its allocator so it can collect again.
+diagnostics_take :: proc(out: ^[dynamic]Diagnostic, source: ^[dynamic]Diagnostic) {
+	diagnostics_destroy(out)
+	allocator := source.allocator
+	out^ = source^
+	source^ = make([dynamic]Diagnostic, allocator)
+}
+
+// Whether two lists report the same problems, whatever order they arrived in. Where a problem sits
+// does not count, so saving the file elsewhere stays quiet.
+@(require_results)
+diagnostics_equal :: proc(a, b: []Diagnostic) -> bool {
+	if len(a) != len(b) {return false}
+	for d in a {
+		matches_a, matches_b := 0, 0
+		for other in a {
+			if diagnostic_meaning_equal(d, other) {matches_a += 1}
+		}
+		for other in b {
+			if diagnostic_meaning_equal(d, other) {matches_b += 1}
+		}
+		if matches_a != matches_b {return false}
+	}
+	return true
+}
+
+@(private, require_results)
+diagnostic_meaning_equal :: proc(a, b: Diagnostic) -> bool {
+	return a.key == b.key && a.kind == b.kind && a.identity == b.identity && a.file == b.file
 }
 
 @(require_results)
@@ -2665,10 +2699,11 @@ diagnostic_append :: proc(
 	key, message: string,
 	kind: Diagnostic_Kind = .Invalid_Value,
 	identity := "",
+	file := "",
 ) -> runtime.Allocator_Error {
 	issue, err := problem(kind, out.allocator, message)
 	if err != nil {return err}
-	return add_diagnostic(out, line, key, issue.(Problem), identity)
+	return add_diagnostic(out, line, key, issue.(Problem), identity, file)
 }
 
 @(private, require_results)
@@ -2678,17 +2713,25 @@ add_diagnostic :: proc(
 	key: string,
 	issue: Problem,
 	identity := "",
+	file := "",
 ) -> runtime.Allocator_Error {
-	copy, err := strings.clone(key, out.allocator)
+	origin, err := strings.clone(file, out.allocator)
 	if err != nil {
 		delete(issue.message, out.allocator)
 		return err
 	}
+	copy, copy_error := strings.clone(key, out.allocator)
+	if copy_error != nil {
+		delete(origin, out.allocator)
+		delete(issue.message, out.allocator)
+		return copy_error
+	}
 	meaning := identity != "" ? identity : issue.message
 	if meaning, err = strings.clone(meaning, out.allocator); err == nil {
-		_, err = append(out, Diagnostic{line, copy, issue.message, issue.kind, meaning})
+		_, err = append(out, Diagnostic{line, copy, issue.message, issue.kind, meaning, origin})
 	}
 	if err != nil {
+		delete(origin, out.allocator)
 		delete(copy, out.allocator)
 		delete(meaning, out.allocator)
 		delete(issue.message, out.allocator)
