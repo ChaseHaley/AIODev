@@ -2607,7 +2607,12 @@ tw_open_set :: proc(
 	return open
 }
 
-// The session id names an agent session for as long as it lives; before it is known the pane does.
+// The identity key of an agent's turns and links: its session id once the agent reports one, else its
+// pane; tw_agent_index and tw_agent_note use it, so every turn of one agent counts together.
+// tw_session_matches is deliberately looser: it falls back to the pane when only one side knows the
+// session id, as a turn saved before the id was known does. tw_open_for_session checks the pane first
+// because an open turn exists from its pane before the session id arrives. Sharing one rule would
+// change which turns count as one agent, so the three stay apart.
 @(private = "file")
 tw_session_key :: proc(session: turns.Session) -> string {
 	return session.session if session.session != "" else session.pane_key
@@ -3185,6 +3190,36 @@ tw_segment_newer :: proc(a, b: int, user: rawptr) -> bool {
 	return x.id > y.id
 }
 
+// The saved turns of a repository, its open ones and their agents, with the time they were read at:
+// what every result carries. `store` is nil for a repository with nothing saved yet.
+@(private = "file")
+Tw_History :: struct {
+	store:         ^Tw_Store,
+	now:           i64,
+	lives:         []Tw_Live,
+	main_worktree: string,
+	agents:        []Turn_Agent,
+}
+
+@(private = "file")
+tw_history :: proc(
+	state: ^Tw_State,
+	repository: turns.Repository,
+	store: ^Tw_Store,
+	arena: mem.Allocator,
+) -> (
+	history: Tw_History,
+	err: turns.Error,
+) {
+	if store != nil {tw_store_load(state, store)}
+	history.store = store
+	history.now = tw_now_ms()
+	history.main_worktree = turns.git_clone(tw_main_worktree(repository), arena) or_return
+	history.lives = tw_lives(state, repository.key, history.now)
+	history.agents = tw_agents(store, history.lives, history.now, history.main_worktree, arena) or_return
+	return
+}
+
 @(private = "file")
 tw_query :: proc(state: ^Tw_State, job: Job_Query) {
 	result := Result_Query {
@@ -3215,12 +3250,11 @@ tw_query_fill :: proc(
 	tw_drain_open(state, repository.key)
 	store := tw_store_existing(state, repository.key)
 	if store == nil {return .None}
-	tw_store_load(state, store)
-	now := tw_now_ms()
-	lives := tw_lives(state, repository.key, now)
-	result.main_worktree = turns.git_clone(tw_main_worktree(repository), arena) or_return
-	agents := tw_agents(store, lives, now, result.main_worktree, arena) or_return
+	history := tw_history(state, repository, store, arena) or_return
+	result.main_worktree = history.main_worktree
+	agents := history.agents
 	result.agents = agents
+	lives := history.lives
 
 	order := make([dynamic]int, 0, len(store.segments), temp)
 	for segment, i in store.segments {
@@ -4178,14 +4212,22 @@ tw_plain_fill :: proc(
 	}
 	result.worktree = turns.git_clone(shown, arena) or_return
 	result.followed = turns.git_clone(followed, arena) or_return
-	store := tw_store_existing(state, repository.key)
-	if store != nil {tw_store_load(state, store)}
-	now := tw_now_ms()
-	result.main_worktree = turns.git_clone(tw_main_worktree(repository), arena) or_return
-	lives := tw_lives(state, repository.key, now)
-	result.agents = tw_agents(store, lives, now, result.main_worktree, arena) or_return
+	history := tw_history(state, repository, tw_store_existing(state, repository.key), arena) or_return
+	result.main_worktree = history.main_worktree
+	result.agents = history.agents
 	urgent := [2]string{shown, followed}
-	tw_worktree_infos(state, repository, list, items[:], urgent, store, lives, now, result, arena) or_return
+	tw_worktree_infos(
+		state,
+		repository,
+		list,
+		items[:],
+		urgent,
+		history.store,
+		history.lives,
+		history.now,
+		result,
+		arena,
+	) or_return
 	patch, omitted, patch_error := turns.diff_plain(shown, job.mode, arena, state.cancel)
 	if patch_error != .None {return patch_error}
 	result.patch = patch
