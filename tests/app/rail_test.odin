@@ -228,7 +228,7 @@ rail_close_and_multiselect_keep_the_selected_group_and_remaining_tab :: proc(t: 
 	testing.expect(t, one.marked && two.marked && !three.marked)
 	testing.expect_value(t, workspace.selected, 1)
 
-	layout_state, ok := app.rail_current_layout(&w)
+	layout_state, ok := app.rail_layout_query(&w)
 	if !testing.expect(t, ok) {return}
 	close := views.rail_close_rect(layout_state, 1, w.scale)
 	app.handle_event(&state, input.Mouse_Button_Event{window = w.id, button = .Left, pressed = true,
@@ -269,7 +269,7 @@ rail_footer_and_empty_space_are_new_tab_drop_targets :: proc(t: ^testing.T) {
 		rail      = app.Rail_Docked{},
 	}
 	append(&state.windows, &w)
-	layout_state, ok := app.rail_current_layout(&w)
+	layout_state, ok := app.rail_layout_query(&w)
 	if !testing.expect(t, ok) {return}
 	footer := views.rail_footer_tile(layout_state)
 	_, new_tab, target := app.rail_pane_target(&w, footer.x + 8, footer.y + 8)

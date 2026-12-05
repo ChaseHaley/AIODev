@@ -223,14 +223,6 @@ rail_row_count :: proc(w: ^Window) -> int {
 	return rail_tab_count(w) == 0 ? 0 : tab_layout(w, RAIL_TABS).slots
 }
 
-// The rail's layout with its scroll clamped to the rows, stored so later readers start from it.
-@(require_results)
-rail_current_layout :: proc(w: ^Window) -> (layout: views.Rail_Layout, ok: bool) {
-	layout, ok = rail_layout_query(w)
-	if ok {w.rail_scroll = layout.scroll}
-	return
-}
-
 // The rail's layout with its scroll clamped to the rows, leaving the window unchanged. While a group folds,
 // the rows' end and the footer below them ease with the rows (WORK-454), held from the fold's first frame.
 @(require_results)
@@ -256,7 +248,7 @@ rail_layout_rest :: proc(w: ^Window) -> (layout: views.Rail_Layout, ok: bool) {
 // so while one goes on the rail stays where the pointer and the drag's own edge scrolling put it.
 rail_reveal_active :: proc(w: ^Window) {
 	if w.tabs_horizontal || tab_drag_active(w) {return}
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok {return}
 	index := w.workspace.selected
 	places := tab_layout(w, RAIL_TABS).places
@@ -307,7 +299,7 @@ rail_overlay_dismiss :: proc(app: ^App, w: ^Window) {
 }
 
 rail_row_rect_for_tab :: proc(w: ^Window, tab: int) -> render.Rect {
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok || tab < 0 || tab >= rail_tab_count(w) {return {}}
 	return rail_tab_rect(w, layout, tab)
 }
@@ -339,7 +331,7 @@ rail_tab_row :: proc(w: ^Window, index: int) -> f32 {
 
 rail_tab_interaction_hit :: proc(w: ^Window, x, y: f32, button: input.Mouse_Button) -> Tab_Interaction_Hit {
 	if !rail_visible(w) || !render.rect_contains(rail_area(w), x, y) {return {}}
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok {return {inside = true}}
 	if views.rail_footer_hit(layout, x, y) {
 		if button == .Left && views.rail_profile_hit(layout, x, y) {
@@ -376,13 +368,13 @@ rail_pane_target :: proc(w: ^Window, x, y: f32) -> (tab: int, new_tab, ok: bool)
 
 @(require_results)
 rail_new_tab_rect :: proc(w: ^Window) -> render.Rect {
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok {return {}}
 	return views.rail_new_tab_tile(layout)
 }
 
 rail_profile_rect :: proc(w: ^Window) -> render.Rect {
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok {return {}}
 	return views.rail_profile_rect(layout)
 }
@@ -542,7 +534,7 @@ rail_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	overlay, draw_overlay := w.rail.(Rail_Overlay)
 	draw_overlay &&= rail_overlay(w) || overlay.slide.value > 0
 	if !rail_docked(w) && !draw_overlay {return .Ok}
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok {return .Ok}
 	area := layout.area
 	if draw_overlay {

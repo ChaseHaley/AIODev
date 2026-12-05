@@ -266,7 +266,7 @@ gesture_terminal_packets :: proc(t: ^testing.T, report: bool) {
 		app.handle_event(s, input.Mouse_Move_Event{window = w.id, x = i32(px + 10), y = i32(py), buttons = {.Left}})
 		gesture_button(s, w, .Left, false, px + 10, py)
 	} else {
-		layout, _ := app.rail_current_layout(w)
+		layout, _ := app.rail_layout_query(w)
 		close := views.rail_close_rect(layout, 0, w.scale)
 		gesture_button(s, w, .Left, true, close.x+4, close.y+4)
 		app.handle_event(s, input.Mouse_Move_Event{window = w.id, x = 100, y = 200, buttons = {.Left}})

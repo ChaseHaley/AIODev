@@ -37,7 +37,7 @@ tab_reorder_motion_follows_pointer_and_displaces_rows_in_both_orientations :: pr
 		attached := horizontal ? (moved.x - first.x) / first.width : (moved.y - first.y) / first.height
 		testing.expect_value(t, attached, f32(1.25))
 		if !horizontal {
-			l, ok := app.rail_current_layout(&w)
+			l, ok := app.rail_layout_query(&w)
 			testing.expect(t, ok)
 			testing.expect_value(t, app.tab_hit_scan(&w, l, moved.x + moved.width / 2, moved.y + 2), 1)
 			close := views.rail_close_rect(l, 1, w.scale)

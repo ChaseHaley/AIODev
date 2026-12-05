@@ -41,7 +41,7 @@ rail_scroll_glide :: proc(app: ^App, w: ^Window, target: f32) {
 
 // The wheel glides the rail three rows a notch, on from where an unfinished glide was going.
 rail_wheel :: proc(app: ^App, w: ^Window, delta: f32) {
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok {return}
 	from := ui.motion_active(w.rail_glide) ? w.rail_glide.target : w.rail_scroll
 	step := f32(math.sign(delta)) * 3 * layout.row_height

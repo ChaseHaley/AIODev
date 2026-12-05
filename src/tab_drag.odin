@@ -132,8 +132,7 @@ tab_drag_slot :: proc(w: ^Window, layout: Tab_Layout, edge, unit, scale: f32) ->
 
 // One axis a tab drag reorders along: the strip's pixels or the rail's rows, a tab being `unit` of them.
 // `scale` takes the strip's DIPs to pixels for its chips; `edge` and `offset` are how far the pointer is
-// along the axis and how far into the grabbed tab; `chip` is a whole group's chip before its first tab;
-// `scroll` is how far the axis moved since `layout` was taken.
+// along the axis and how far into the grabbed tab; `chip` is a whole group's chip before its first tab.
 @(private = "file")
 Tab_Reorder_Axis :: struct {
 	layout: Tab_Layout,
@@ -142,7 +141,6 @@ Tab_Reorder_Axis :: struct {
 	edge:   f32,
 	offset: f32,
 	chip:   f32,
-	scroll: f32,
 }
 
 // Puts the dragged tabs where the pointer, along `axis`, passes the tabs at rest.
@@ -155,7 +153,7 @@ tab_drag_reorder :: proc(app: ^App, w: ^Window, d: ^Tab_Carry, axis: Tab_Reorder
 	room := tab_drag_room(w, d, items, axis.unit)
 	start := clamp(axis.edge - axis.offset - f32(d.rank) * axis.unit - axis.chip, 0, room)
 	if !tab_drag_aim(app, w, d, items, start, axis.unit) {return}
-	tab_drag_follow_pointer(w, (start + axis.chip) / axis.unit + axis.scroll)
+	tab_drag_follow_pointer(w, (start + axis.chip) / axis.unit)
 }
 
 @(private)
@@ -193,7 +191,7 @@ tab_drag_follow_pointer :: proc(w: ^Window, first: f32) {
 @(private)
 tab_drag_move_rail :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	a, d := tab_drag_state(w)
-	layout, ok := rail_current_layout(w)
+	layout, ok := rail_layout_query(w)
 	if !ok || !rail_visible(w) || layout.list.height <= 0 || layout.row_height <= 0 {
 		tab_drag_retarget(app, w, a, nil)
 		w.dirty = true
@@ -215,7 +213,6 @@ tab_drag_move_rail :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 		edge   = (y - first_row.y) / layout.row_height,
 		offset = d.offset.y,
 		chip   = chip,
-		scroll = (w.rail_scroll - layout.scroll) / layout.row_height,
 	})
 	return true
 }

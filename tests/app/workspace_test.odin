@@ -127,7 +127,7 @@ workspace_controls_switch_hidden_runtimes_and_activate_owners :: proc(t: ^testin
 	app.run_action(&state, w, .Settings_UI)
 	if !testing.expect(t, app.settings_active(w)) { return }
 	settings_tab := app.selected_tab(original)
-	layout, layout_ok := app.rail_current_layout(w)
+	layout, layout_ok := app.rail_layout_query(w)
 	if !testing.expect(t, layout_ok && app.rail_docked(w)) { return }
 	row0 := app.rail_row_rect_for_tab(w, 0)
 	row1 := app.rail_row_rect_for_tab(w, 1)

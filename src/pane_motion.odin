@@ -1031,7 +1031,7 @@ pane_motion_targets :: proc(app: ^App, w: ^Window) -> []ui.Layout_Place {
 		bar := render.Rect{0, 0, f32(w.width), window_title_height(w)}
 		append(&places, ui.Layout_Place{PANE_MOTION_TITLE, bar, PANE_MOTION_TITLE})
 	}
-	if rail, ok := rail_current_layout(w); ok && rail_docked(w) {
+	if rail, ok := rail_layout_query(w); ok && rail_docked(w) {
 		append(&places, ui.Layout_Place{PANE_MOTION_RAIL, rail.area, PANE_MOTION_RAIL})
 	}
 	if panel := status_panel_rect(app, w); panel.width > 0 && panel.height > 0 {

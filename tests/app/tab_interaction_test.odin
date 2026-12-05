@@ -16,7 +16,7 @@ interaction_rect :: proc(s: ^app.App, w: ^app.Window, index: int, close := false
 		return app.window_tab_rect(s, w, index)
 	}
 	if close {
-		l, ok := app.rail_current_layout(w)
+		l, ok := app.rail_layout_query(w)
 		if !ok {return {}}
 		return views.rail_close_rect(l, index, w.scale)
 	}

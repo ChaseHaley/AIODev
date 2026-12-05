@@ -187,10 +187,10 @@ pane_tab_gap_rect :: proc(app: ^App, w: ^Window, slot: int) -> layout.Rect {
 	place := tab_incoming_place(app, w, slot)
 	if w.tabs_horizontal {
 		bar := window_tab_bar_rest(app, w, incoming = 1)
-		x := bar.x + place.slot * bar.tab_width + place.offset * w.scale
+		x := tab_strip_place_x(bar, place.slot, bar.tab_width, place.offset, w.scale)
 		return layout.Rect(views.tab_tile_rect(bar, x, bar.tab_width, 0, w.scale))
 	}
-	rail, built := rail_current_layout(w)
+	rail, built := rail_layout_query(w)
 	if !built {return {}}
 	first := views.rail_row_rect(rail, 0)
 	inset := 2 * w.scale
@@ -463,7 +463,7 @@ pane_tab_zone :: proc(app: ^App, w: ^Window, x, y: f32) -> (on_tab, slot: int, o
 	} else {
 		area := rail_area(w)
 		if !rail_visible(w) || x < area.x || x >= area.x + area.width || y < area.y {return -1, -1, false}
-		rail, built := rail_current_layout(w)
+		rail, built := rail_layout_query(w)
 		if !built || rail.row_height <= 0 {return -1, -1, false}
 		position, unit = y - views.rail_row_rect(rail, 0).y, rail.row_height
 		tabs = tab_layout(w, RAIL_TABS)

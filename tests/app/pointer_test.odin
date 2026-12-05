@@ -89,7 +89,7 @@ pointer_tabs_use_hand_except_on_the_selected_tab_body :: proc(t: ^testing.T) {
 			body, other = app.window_tab_rect(s, w, 0), app.window_tab_rect(s, w, 1)
 			close = app.window_tab_close_rect(s, w, 0)
 		} else {
-			l, ok := app.rail_current_layout(w)
+			l, ok := app.rail_layout_query(w)
 			if !testing.expect(t, ok) {continue}
 			body, other = app.rail_row_rect_for_tab(w, 0), app.rail_row_rect_for_tab(w, 1)
 			close = views.rail_close_rect(l, 0, w.scale)

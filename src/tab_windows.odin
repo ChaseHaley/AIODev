@@ -39,7 +39,7 @@ tab_drop_slot :: proc(app: ^App, w: ^Window, incoming: int, x, y: f32) -> int {
 	}
 	area := rail_area(w)
 	if !rail_visible(w) || x < area.x || x >= area.x + area.width || y < area.y {return count}
-	rail, built := rail_current_layout(w)
+	rail, built := rail_layout_query(w)
 	if !built || rail.row_height <= 0 {return count}
 	edge := (y - views.rail_row_rect(rail, 0).y) / rail.row_height - f32(incoming) / 2
 	return tab_drag_slot(w, tab_layout(w, RAIL_TABS), edge, 1, 0)
@@ -284,7 +284,7 @@ tab_incoming_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 		x := bar.x + incoming.ghost.value * bar.tab_width + offset
 		r = views.tab_tile_rect(bar, x, f32(incoming.count) * bar.tab_width, 0, w.scale)
 		clip = {0, 0, f32(w.width), bar.height}
-	} else if rail, built := rail_current_layout(w); built && rail_visible(w) {
+	} else if rail, built := rail_layout_query(w); built && rail_visible(w) {
 		first := views.rail_row_rect(rail, 0)
 		r = {
 			first.x,
