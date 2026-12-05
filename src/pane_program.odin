@@ -198,21 +198,15 @@ program_reporters :: proc(entry: ^Session_Entry) -> []string {
 }
 
 // How the program was started, as someone would type it: the executable's stem, or the script a
-// launcher runs, then the remaining arguments. Control characters are dropped so the text is safe
-// to write to a terminal. Empty when the arguments are unreadable.
+// launcher runs, then the remaining arguments, quoted so a Windows command line splits them back.
+// Control characters are dropped so the text is safe to write to a terminal. Empty when the arguments
+// are unreadable.
 program_command :: proc(arguments: []string, stem: string, allocator := context.allocator) -> string {
 	name, rest := program_invocation(arguments, stem)
 	if name == "" {return ""}
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, name)
-	for argument in rest {
-		strings.write_byte(&b, ' ')
-		quoted := argument == "" || strings.index_any(argument, " \t") >= 0
-		if quoted {strings.write_byte(&b, '"')}
-		strings.write_string(&b, argument)
-		if quoted {strings.write_byte(&b, '"')}
-	}
-	return printable_command(strings.to_string(b), allocator)
+	line, join_error := argv.join_program(name, rest, context.temp_allocator)
+	if join_error != nil {return ""}
+	return printable_command(line, allocator)
 }
 
 // The program's name as someone would type it, and the arguments that follow it, in temporary

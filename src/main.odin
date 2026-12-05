@@ -1,5 +1,6 @@
 package main
 
+import "aio:argv"
 import "aio:instance"
 import "aio:localpath"
 import "cosmos:platform"
@@ -143,16 +144,15 @@ app_relaunch :: proc(options: instance.Options) {
 		log.errorf("restarting AIODev failed: %v %v", executable_error, directory_error)
 		return
 	}
-	line := strings.builder_make(context.temp_allocator)
-	argument_write(&line, executable)
-	if options.name != "" {
-		fmt.sbprintf(&line, " %s %s", instance.FLAG_INSTANCE, options.name)
+	args := make([dynamic]string, 0, 5, context.temp_allocator)
+	append(&args, executable)
+	if options.name != "" {append(&args, instance.FLAG_INSTANCE, options.name)}
+	if options.data_dir != "" {append(&args, instance.FLAG_DATA_DIR, options.data_dir)}
+	command_line, join_error := argv.join(args[:], context.temp_allocator)
+	if join_error != nil {
+		log.error("restarting AIODev failed: not enough memory for its command line")
+		return
 	}
-	if options.data_dir != "" {
-		fmt.sbprintf(&line, " %s ", instance.FLAG_DATA_DIR)
-		argument_write(&line, options.data_dir)
-	}
-	command_line := strings.to_string(line)
 	log.infof("restarting AIODev: %s", command_line)
 	if !platform.open_program(command_line, directory) {log.error("restarting AIODev failed")}
 }

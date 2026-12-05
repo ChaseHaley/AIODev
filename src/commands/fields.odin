@@ -165,9 +165,9 @@ fields_program_line :: proc(program: json.Value, allocator: runtime.Allocator) -
 		single := make(json.Array, 1, allocator)
 		defer delete(single[:], allocator)
 		single[0] = program
-		line, issue, err = argv.program_line(json.Value(single), allocator)
-	} else if _, is_array := program.(json.Array); is_array {
-		line, issue, err = argv.program_line(program, allocator)
+		line, issue, err = argv.program_line(single, allocator)
+	} else if elements, is_array := program.(json.Array); is_array {
+		line, issue, err = argv.program_line(elements, allocator)
 	} else {
 		return "", {"command", "use a string or an array of strings"}
 	}
@@ -177,7 +177,7 @@ fields_program_line :: proc(program: json.Value, allocator: runtime.Allocator) -
 		return line, {}
 	case .Empty, .Empty_Program:
 		return "", {"command", "name a program"}
-	case .Not_String, .Not_Array:
+	case .Not_String:
 		return "", {"command", "use a string or an array of strings"}
 	case .Nul:
 		return "", {"command", "an argument holds a NUL character"}
@@ -244,16 +244,16 @@ fields_invocation :: proc(
 		if option != "" {append(&args, option)}
 		append(&args, text)
 	}
-	line: Maybe(string)
 	if have_program {
 		if .Program not_in command.arguments {return {}, {"--", "this command runs no program"}}
 		text, problem := fields_program_line(program_value, allocator)
 		if problem.advice != "" {return {}, problem}
-		line = text
-	}
-	result, failure = parse_invocation_with_program(registry, args[:], line, allocator)
-	if failure.advice != "" {
-		if text, given := line.?; given {delete(text, allocator)}
+		result, failure = parse_invocation_program(registry, args[:], text, allocator)
+		if failure.advice != "" {
+			delete(text, allocator)
+			return {}, failure
+		}
+	} else if result, failure = parse_invocation(registry, args[:], allocator); failure.advice != "" {
 		return {}, failure
 	}
 	// Keep only the strings the invocation actually uses, in one caller-owned allocation.

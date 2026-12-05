@@ -342,12 +342,16 @@ layout_pane :: proc(
 // CommandLineToArgvW splits them back unchanged.
 @(private = "file", require_results)
 layout_command :: proc(value: json.Value, field: string) -> (string, Maybe(Layout_Error)) {
-	line, issue, err := argv.program_line(value)
+	elements, is_array := value.(json.Array)
+	if !is_array {
+		return "", Layout_Error{field, "use an array of strings: the program, then its arguments"}
+	}
+	line, issue, err := argv.program_line(elements)
 	if err != nil {return "", Layout_Error{field, "not enough memory for the program line"}}
 	switch issue.problem {
 	case .None:
 		return line, nil
-	case .Not_Array, .Empty:
+	case .Empty:
 		return "", Layout_Error{field, "use an array of strings: the program, then its arguments"}
 	case .Not_String:
 		at := fmt.aprintf("%s[%d]", field, issue.index)

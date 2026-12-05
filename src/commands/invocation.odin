@@ -118,9 +118,19 @@ Argument_Note :: struct {
 	help:     Argument_Help,
 }
 
+// The limits a description's format verbs take, as help writes them: a row count, a byte limit and
+// a pane count, each read from the parser's constant; a zero field is not part of the wording.
+@(private)
+Help_Limits :: struct {
+	rows:  int,
+	bytes: i64,
+	panes: int,
+}
+
 // How each argument is written: the option naming it, empty for the positional text and program, and
 // what usage shows after that option; then its help, worded to hold for every command that takes it.
-// Help for an argument with a limit is a format string argument_help fills from that parser's constant.
+// Help for an argument with a limit is a format string whose verbs argument_limits fills from that
+// parser's constant.
 @(private, rodata)
 argument_grammar := [Argument]struct {
 	option, usage: string,
@@ -286,6 +296,18 @@ argument_grammar := [Argument]struct {
 		},
 	},
 }
+
+// The limits a format-string description takes, from the parser's constant; an argument absent here
+// has wording that is complete as written.
+@(private, rodata)
+argument_limits := #partial [Argument]Help_Limits {
+	.Lines        = {rows = MAX_LINES},
+	.Scrollback   = {rows = MAX_LINES},
+	.Command_File = {bytes = COMMAND_FILE_LIMIT},
+	.Text_File    = {bytes = TEXT_FILE_LIMIT},
+	.Layout       = {bytes = LAYOUT_FILE_SIZE_MAX, panes = LAYOUT_PANES_MAX},
+}
+
 #assert(layout.SPLIT_SHARE_MIN == 0.05 && layout.SPLIT_SHARE_MAX == 0.95)
 #assert(SPLIT_DEFAULT.ratio == 0.5)
 #assert(MAX_LINES == 10000)
@@ -441,19 +463,11 @@ argument_write :: proc(b: ^strings.Builder, argument: Argument) {
 // Help text whose wording lives in the grammar and whose limits are the parser's constants.
 @(private, require_results)
 argument_description :: proc(argument: Argument) -> string {
+	limits := argument_limits[argument]
 	description := argument_grammar[argument].help.description
-	#partial switch argument {
-	case .Lines:
-		return fmt.tprintf(description, MAX_LINES)
-	case .Scrollback:
-		return fmt.tprintf(description, MAX_LINES)
-	case .Command_File:
-		return fmt.tprintf(description, limit_text(COMMAND_FILE_LIMIT))
-	case .Text_File:
-		return fmt.tprintf(description, limit_text(TEXT_FILE_LIMIT))
-	case .Layout:
-		return fmt.tprintf(description, limit_text(LAYOUT_FILE_SIZE_MAX), LAYOUT_PANES_MAX)
-	}
+	if limits.panes > 0 {return fmt.tprintf(description, limit_text(limits.bytes), limits.panes)}
+	if limits.bytes > 0 {return fmt.tprintf(description, limit_text(limits.bytes))}
+	if limits.rows > 0 {return fmt.tprintf(description, limits.rows)}
 	return description
 }
 
@@ -482,28 +496,10 @@ parse_invocation :: proc(
 	Invocation,
 	Parse_Error,
 ) {
-	return parse_invocation_with_program(registry, args, nil, allocator)
-}
-
-// As parse_invocation, with `program` a validated line the caller already joined; args hold no `--`.
-@(private, require_results)
-parse_invocation_with_program :: proc(
-	registry: ^Registry,
-	args: []string,
-	program: Maybe(string),
-	allocator := context.allocator,
-) -> (
-	Invocation,
-	Parse_Error,
-) {
 	if len(args) == 0 || args[0] == "" {return {}, {"<command>", "name a command; use aio commands"}}
 	command := find(registry, args[0])
 	if command == nil {return {}, {args[0], "unknown command; use aio commands"}}
 	result := invocation(command.id, focus = false)
-	if line, given := program.?; given {
-		result.program = line
-		result.given += {.Program}
-	}
 	seen_pane := false
 	for i := 1; i < len(args); i += 1 {
 		option := args[i]
@@ -657,6 +653,25 @@ parse_invocation_with_program :: proc(
 	return result, {}
 }
 
+// Parses a command's arguments where `program`, a line the caller already validated and joined, is
+// given rather than read from a `--` tail; args hold no `--`.
+@(private, require_results)
+parse_invocation_program :: proc(
+	registry: ^Registry,
+	args: []string,
+	program: string,
+	allocator := context.allocator,
+) -> (
+	Invocation,
+	Parse_Error,
+) {
+	result, failure := parse_invocation(registry, args, allocator)
+	if failure.advice != "" {return {}, failure}
+	result.program = program
+	result.given += {.Program}
+	return result, {}
+}
+
 // The command's grammar on one line, such as `pane.send [--pane <pane>] [--enter] <text>`.
 @(require_results)
 usage :: proc(command: ^Command, allocator := context.allocator) -> string {
@@ -703,7 +718,7 @@ command_file_parse :: proc(text: string, allocator := context.allocator) -> (lin
 	if parse_error != .None || !is_array || parser.curr_token.kind != .EOF {
 		return "", `not a JSON array of strings, such as ["program.exe", "argument"]`
 	}
-	joined, issue, read_error := argv.program_line(value, allocator)
+	joined, issue, read_error := argv.program_line(value.(json.Array), allocator)
 	if read_error != nil {return "", "not enough memory for the program line"}
 	switch issue.problem {
 	case .None:
@@ -716,8 +731,6 @@ command_file_parse :: proc(text: string, allocator := context.allocator) -> (lin
 		return "", "the program, the first element, is empty"
 	case .Nul:
 		return "", fmt.tprintf("element %d holds a NUL character", issue.index + 1)
-	case .Not_Array:
-		return "", `not a JSON array of strings, such as ["program.exe", "argument"]`
 	}
 	return "", ""
 }

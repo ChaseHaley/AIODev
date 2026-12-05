@@ -11,16 +11,25 @@ import "core:strings"
 // only before a quote, which itself gains one.
 @(require_results)
 join :: proc(args: []string, allocator := context.allocator) -> (string, runtime.Allocator_Error) {
+	if len(args) == 0 {return "", nil}
+	return join_program(args[0], args[1:], allocator)
+}
+
+// Joins a program and the arguments after it, which a command line names first; join is this over an
+// argument list, for a caller that already holds the program apart.
+@(require_results)
+join_program :: proc(
+	program: string,
+	args: []string,
+	allocator := context.allocator,
+) -> (string, runtime.Allocator_Error) {
 	b, err := strings.builder_make(allocator)
 	if err != nil {return "", err}
-	for argument, index in args {
-		if index == 0 {
-			quoted := argument == "" || strings.contains_any(argument, " \t")
-			if quoted {strings.write_byte(&b, '"')}
-			strings.write_string(&b, argument)
-			if quoted {strings.write_byte(&b, '"')}
-			continue
-		}
+	quoted := program == "" || strings.contains_any(program, " \t")
+	if quoted {strings.write_byte(&b, '"')}
+	strings.write_string(&b, program)
+	if quoted {strings.write_byte(&b, '"')}
+	for argument in args {
 		strings.write_byte(&b, ' ')
 		if argument != "" && !strings.contains_any(argument, " \t\n\v\"") {
 			strings.write_string(&b, argument)
@@ -70,7 +79,6 @@ split :: proc(text: string, tokens: ^[dynamic]string) {
 // Why a JSON array of strings is not a program line; `index` is the element at fault, from 0.
 Problem :: enum {
 	None,
-	Not_Array,
 	Empty,
 	Not_String,
 	Empty_Program,
@@ -84,14 +92,12 @@ Issue :: struct {
 
 // Reads a JSON array of strings, program first, as one program line, allocated with allocator:
 // every element must be a string without a NUL, the program must not be empty, and the array must
-// hold at least one element.
+// hold at least one element. The caller has read the value as an array already.
 @(require_results)
 program_line :: proc(
-	value: json.Value,
+	elements: json.Array,
 	allocator := context.allocator,
 ) -> (line: string, issue: Issue, err: runtime.Allocator_Error) {
-	elements, is_array := value.(json.Array)
-	if !is_array {return "", {.Not_Array, 0}, nil}
 	if len(elements) == 0 {return "", {.Empty, 0}, nil}
 	first: string
 	for element, i in elements {
