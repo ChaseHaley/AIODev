@@ -66,11 +66,12 @@ worktrees_searching :: proc(view: ^Changes_View) -> bool {
 @(private = "file")
 changes_caption :: proc(scope: Changes_Scope) -> string {
 	word := "uncommitted"
-	#partial switch scope {
+	switch scope {
 	case .Staged:
 		word = "staged"
 	case .Unstaged:
 		word = "unstaged"
+	case .Agent, .Repository, .Uncommitted:
 	}
 	return fmt.tprintf("With %s changes", word)
 }

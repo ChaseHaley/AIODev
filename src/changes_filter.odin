@@ -207,15 +207,6 @@ changes_filter_view :: proc(pane: ^Changes_Pane) {
 	view.filter_on_labels = pane.filter_on_labels
 }
 
-// The filter text changed: files picked past the old filter hide again, and the view shows what the new
-// one lets through.
-changes_filter_changed :: proc(pane: ^Changes_Pane) {
-	changes_filter_parse(pane)
-	for path in pane.revealed {delete(path)}
-	clear(&pane.revealed)
-	changes_model_refilter(pane)
-}
-
 // Shows a file the filter hides, until the filter text changes.
 changes_filter_reveal :: proc(pane: ^Changes_Pane, path: string) {
 	if path in pane.revealed {return}

@@ -53,13 +53,15 @@ changes_worktree_files :: proc(
 	counts: turns.Status_Counts, counted: bool, scope: views.Changes_Scope,
 ) -> int {
 	if !counted {return -1}
-	#partial switch scope {
+	switch scope {
 	case .Staged:
 		return counts.staged
 	case .Unstaged:
 		return counts.unstaged
+	case .Agent, .Repository, .Uncommitted:
+		return counts.changed + counts.untracked
 	}
-	return counts.changed + counts.untracked
+	return 0
 }
 
 // The group a worktree is listed under: with files for the scope; else active this week, when an agent

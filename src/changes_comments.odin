@@ -35,12 +35,8 @@ Changes_Comment :: struct {
 	first, last:                                i32,
 	// The commented diff lines with their signs (" ", "+", "-"), joined by '\n'.
 	quote:                                      string,
-	text:                                       string,
-	// What the note asks. A label note keeps the quick label it was made with, copied so that renaming or
-	// removing the label later leaves the note as it was: its name, its colour (a preset name or #rrggbb)
-	// and the instruction sent with it.
-	kind:                                       views.Changes_Note_Kind,
-	label_name, label_colour, label_instruction: string,
+	// What the note says and asks.
+	using note:                                 Changes_Note,
 	// A note on part of its lines starts at byte `first_offset` of its first line's text and ends at
 	// `last_offset` of its last line's. Whole lines are not partial, and neither is a range that spans its
 	// lines' trimmed text. These index `quote`, the text as it was when the note was made, so a refreshed
@@ -356,13 +352,14 @@ changes_editor_span :: proc(pane: ^Changes_Pane) -> views.Changes_Span {
 }
 
 // Points the view at the comments, the selection and the editor. Every change calls it, so a hit test
-// before the next frame sees what that frame draws.
-@(private = "file")
-changes_comments_sync :: proc(pane: ^Changes_Pane) {
+// before the next frame sees what that frame draws. False when the cards could not be made.
+@(private = "file", require_results)
+changes_comments_sync :: proc(pane: ^Changes_Pane) -> bool {
 	c := &pane.comments
 	view := &pane.model.view
 	clear(&c.comment_views)
-	if reserve(&c.comment_views, len(c.items)) == nil {
+	ok := reserve(&c.comment_views, len(c.items)) == nil
+	if ok {
 		for item in c.items {
 			detached := item.file < 0
 			partial, first_offset, last_offset := item.fit_partial, item.fit_first, item.fit_last
@@ -398,6 +395,7 @@ changes_comments_sync :: proc(pane: ^Changes_Pane) {
 	} else {
 		view.send.count = len(c.items)
 	}
+	return ok
 }
 
 // Remembers where the selection is by path, side and line numbers.
@@ -489,8 +487,9 @@ changes_editor_open :: proc(pane: ^Changes_Pane, index: int) {
 	c.editing = index
 }
 
-// What a new note carries besides its lines. A label's name, colour and instruction are copied from the
-// quick label it was made with.
+// What a note says and asks, whether it is being made or kept. A label note keeps the quick label it was
+// made with, copied so that renaming or removing the label later leaves the note as it was: its name, its
+// colour (a preset name or #rrggbb) and the instruction sent with it.
 Changes_Note :: struct {
 	kind:                                       views.Changes_Note_Kind,
 	text:                                       string,
@@ -512,7 +511,7 @@ changes_comment_add :: proc(pane: ^Changes_Pane, note: Changes_Note) -> bool {
 		side       = side,
 		first      = low,
 		last       = high,
-		kind       = note.kind,
+		note       = {kind = note.kind},
 		file       = s.file,
 		first_line = s.first,
 		last_line  = s.last,
@@ -1006,7 +1005,7 @@ changes_comments_press :: proc(
 	case:
 		return false
 	}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	if c.editing >= 0 && c.editing != editing {changes_editor_reveal(app, w, pane)}
 	w.dirty = true
 	return true
@@ -1031,7 +1030,7 @@ changes_comments_drag :: proc(
 		changes_selection_hold(pane)
 	}
 	if c.selection == before {return false}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	w.dirty = true
 	return true
 }
@@ -1041,7 +1040,7 @@ changes_comments_release :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	dragged := c.dragging
 	c.dragging = false
 	if dragged && c.by_text {changes_text_settle(pane)}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	if ui.text_area_release(&c.area) || dragged {w.dirty = true}
 }
 
@@ -1155,7 +1154,7 @@ changes_comments_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, e: inpu
 		}
 	}
 	key_suppress(w, e)
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	if c.editing >= 0 && c.editing != editing {changes_editor_reveal(app, w, pane)}
 	w.dirty = true
 	return true
@@ -1171,7 +1170,7 @@ changes_comments_text :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: 
 
 // Fills the view's selection, comments, editor and send bar before a frame.
 changes_comments_view :: proc(app: ^App, pane: ^Changes_Pane) {
-	changes_comments_sync(pane)
+	if !changes_comments_sync(pane) {changes_notice_set(&pane.model, .Failed, "Out of memory.")}
 	c := &pane.comments
 	view := &pane.model.view
 	view.quick_labels = app.settings.turns.quick_labels
@@ -1230,7 +1229,7 @@ changes_comments_reanchor :: proc(pane: ^Changes_Pane) {
 			c.held.file, c.held.first_line, c.held.last_line = file, first, last
 		}
 	}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 }
 
 // The text a partial note covers, from the quote it kept: its lines without their signs, from the start
@@ -1350,12 +1349,19 @@ changes_comments_message :: proc(items: []Changes_Comment, allocator := context.
 	return strings.to_string(b)
 }
 
-// The record turns.main_status follows.
+// The record turns.main_index follows: the agent's own, else the most recently updated top-level one.
 @(private = "file", require_results)
 changes_main_record :: proc(statuses: []term.Program_Status) -> (record: term.Program_Status, found: bool) {
-	index := turns.main_index(turn_records(statuses))
-	if index < 0 {return {}, false}
-	return statuses[index], true
+	best := -1
+	latest: i64
+	for status, i in statuses {
+		if !turns.main_candidate(status.id) {continue}
+		updated := turn_unix_ms(status.updated_at)
+		if best >= 0 && !turns.main_beats(status.id, updated, statuses[best].id, latest) {continue}
+		best, latest = i, updated
+	}
+	if best < 0 {return {}, false}
+	return statuses[best], true
 }
 
 @(private = "file")
@@ -1419,7 +1425,8 @@ changes_foreground :: proc(
 	processes := session_processes(app)
 	root := term.process_id(entry.session)
 	index := procinfo.process_program(
-		processes, root, program_reporters(entry), 0, program_at_root(app, processes, root),
+		processes, root, program_reporters(entry), program_polled(entry),
+		program_at_root(app, processes, root),
 	)
 	if index < 0 {return}
 	program := processes[index]

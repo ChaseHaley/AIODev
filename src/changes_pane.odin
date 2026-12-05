@@ -871,27 +871,37 @@ changes_filter_popover :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, open:
 		changes_list_begin(app, pane)
 	} else {
 		_ = ui.field_release(&pane.filter_editor)
-		changes_filter_typing_end(app, w, pane)
+		changes_filter_typing_end(app, pane)
 	}
 	pane.state.filter_open = open
 	w.dirty = true
 }
 
-// The filter text changed in window `w`: the view shows what the new filter lets through, and the file
-// that was at the top stays there while it still shows.
-changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
+// The filter text or the saved filters changed: the view shows what the new filter lets through, the file
+// at the top of the pane's diff stays there while it still shows, and the change is saved.
+changes_filter_edited :: proc(app: ^App, pane: ^Changes_Pane) {
 	view := &pane.model.view
-	shown, found := changes_pane_rect(w, pane.id)
+	w: ^Window
+	shown: layout.Pane_Rect
+	for window in app.windows {
+		rect, found := changes_pane_rect(window, pane.id)
+		if !found {continue}
+		window.dirty = true
+		if w == nil {w, shown = window, rect}
+	}
 	top_path := ""
-	if found {
+	if w != nil {
 		_ = changes_geometry_of(app, w, pane, shown)
 		if top := views.changes_top_file(&pane.state, view); top >= 0 && top < len(view.files) {
 			top_path = strings.clone(views.changes_file_path(view.files[top]), context.temp_allocator)
 		}
 	}
 	changes_filter_ids_resolve(pane)
-	changes_filter_changed(pane)
-	if found {
+	changes_filter_parse(pane)
+	for path in pane.revealed {delete(path)}
+	clear(&pane.revealed)
+	changes_model_refilter(pane)
+	if w != nil {
 		g := changes_geometry_of(app, w, pane, shown)
 		for file, i in view.files {
 			if top_path == "" || views.changes_file_path(file) != top_path {continue}
@@ -901,15 +911,14 @@ changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 		_ = views.changes_scroll_diff(&pane.state, g, 0)
 	}
 	layout_state_touch(app)
-	w.dirty = true
 }
 
 // Empties the filter, tokens included, so every file shows.
-changes_filter_clear :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
+changes_filter_clear :: proc(app: ^App, pane: ^Changes_Pane) {
 	if changes_filter_text(pane) == "" {return}
 	_ = ui.field_set(&pane.filter_editor, "")
 	pane.filter_typing = false
-	changes_filter_edited(app, w, pane)
+	changes_filter_edited(app, pane)
 }
 
 // Keys while the filter popover is open. While the saved filters list is open Up and Down move through it,
@@ -928,7 +937,7 @@ changes_filter_key :: proc(
 	#partial switch logical.key {
 	case .Enter, .Numpad_Enter, .Tab:
 		if modifiers == {} && pane.filter_typing {
-			changes_filter_pick_choose(app, w, pane, pane.filter_pick_row)
+			changes_filter_pick_choose(app, pane, pane.filter_pick_row)
 			return true
 		}
 		if modifiers == {} && logical.key != .Tab {
@@ -938,7 +947,7 @@ changes_filter_key :: proc(
 	case .Escape:
 		if modifiers == {} {
 			if pane.filter_typing {
-				changes_filter_list_cancel(app, w, pane)
+				changes_filter_list_cancel(app, pane)
 			} else {
 				changes_filter_popover(app, w, pane, false)
 			}
@@ -952,7 +961,7 @@ changes_filter_key :: proc(
 			w.dirty = true
 			return true
 		}
-		if modifiers == {} && logical.key == .Arrow_Down && changes_filter_open_list_by_key(app, w, pane) {
+		if modifiers == {} && logical.key == .Arrow_Down && changes_filter_open_list_by_key(app, pane) {
 			return true
 		}
 	case .S:
@@ -961,9 +970,9 @@ changes_filter_key :: proc(
 			return true
 		}
 	}
-	if modifiers == {} && e.text == " " && changes_filter_toggle_selected(app, w, pane) {return true}
+	if modifiers == {} && e.text == " " && changes_filter_toggle_selected(app, pane) {return true}
 	if e.text != "" && modifiers - {.Shift} == {} {
-		changes_filter_type(app, w, pane, e.text)
+		changes_filter_type(app, pane, e.text)
 		return true
 	}
 	if changes_filter_key_edit(app, w, pane, logical) {return true}
@@ -977,7 +986,7 @@ changes_text :: proc(app: ^App, w: ^Window, text: string) -> bool {
 	pane := changes_focused(app, w)
 	if pane == nil {return false}
 	if pane.state.filter_open {
-		changes_filter_type(app, w, pane, text)
+		changes_filter_type(app, pane, text)
 		w.dirty = true
 		return true
 	}
@@ -1179,8 +1188,9 @@ changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	shown: layout.Pane_Rect
 	found := false
 	if pane != nil {shown, found = changes_pane_rect(w, pane.id)}
-	toggle := (e.modifiers & {.Control, .Shift, .Alt, .Super}) == {.Control}
-	if pane != nil && found && key.logical.key == .K && toggle {
+	if pane != nil && found && commands.shortcut_matches(
+		CHANGES_PANEL_KEY, e.key, e.modifiers, e.unshifted,
+	) {
 		changes_panel_set(app, w, pane, !pane.state.panel_open)
 		return
 	}
@@ -1632,11 +1642,11 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		case .Filter_Field:
 			if hit.index >= 0 {changes_filter_point(app, w, pane, g, x, true, extend, e.time_ns)}
 		case .Filter_Clear:
-			changes_filter_clear(app, w, pane)
+			changes_filter_clear(app, pane)
 		case .Filter_Pick:
-			changes_filter_pick_choose(app, w, pane, hit.index)
+			changes_filter_pick_choose(app, pane, hit.index)
 		case .Filter_At:
-			changes_filter_list_toggle(app, w, pane)
+			changes_filter_list_toggle(app, pane)
 		case .Filter_Save:
 			changes_filter_save(app, w, pane)
 		case .Filter_Manage:
@@ -1749,7 +1759,7 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 			state.hover, state.press, state.lit = header, header, header
 		}
 	case .Filter_Bar_Clear:
-		changes_filter_clear(app, w, pane)
+		changes_filter_clear(app, pane)
 	case .Line, .Gutter, .Hunk_Select, .Comment_Card, .Comment_Edit, .Comment_Remove, .Comment_Editor,
 	     .Editor_Untag, .Editor_Bold, .Editor_Code, .Editor_Block, .Editor_Suggest, .Editor_Cancel,
 	     .Editor_Save, .Send, .Copy, .Discard, .Toolbar, .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label,
@@ -1779,7 +1789,7 @@ changes_filter_right_press :: proc(
 	case:
 		return
 	}
-	if changes_filter_toggle_all(app, w, pane) {w.dirty = true}
+	if changes_filter_toggle_all(app, pane) {w.dirty = true}
 }
 
 changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bool {

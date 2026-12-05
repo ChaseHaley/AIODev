@@ -85,17 +85,31 @@ Status_State :: enum u8 {
 // record (no '/' in its id), so a subagent's status never ends the main agent's turn. -1 when none is.
 @(require_results)
 main_index :: proc(records: []Record_Status) -> int {
-	for r, i in records {
-		if r.id == "" {return i}
-	}
 	best := -1
 	latest: i64
 	for r, i in records {
-		if contains_slash(r.id) {continue}
-		if best >= 0 && r.updated <= latest {continue}
+		if !main_candidate(r.id) {continue}
+		if best >= 0 && !main_beats(r.id, r.updated, records[best].id, latest) {continue}
 		best, latest = i, r.updated
 	}
 	return best
+}
+
+// Whether a record with `id` may be the pane's main one: the agent itself, or a top-level record rather
+// than a subagent's.
+@(require_results)
+main_candidate :: proc(id: string) -> bool {
+	return id == "" || !contains_slash(id)
+}
+
+// Whether a record updated at `updated` displaces the best one so far. The agent's own record (an empty
+// id) beats every other; otherwise the most recently updated top-level record wins, the earlier one on a
+// tie.
+@(require_results)
+main_beats :: proc(id: string, updated: i64, best_id: string, best_updated: i64) -> bool {
+	if id == "" {return best_id != ""}
+	if best_id == "" {return false}
+	return updated > best_updated
 }
 
 // The state of the record main_index picks.

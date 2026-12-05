@@ -215,9 +215,9 @@ token_draw :: proc(
 		ui.draw_rect(list, {rect = strike, color = ink})
 	}
 	hover := f32(render.rect_contains(close, pointer.x, pointer.y) ? 1 : 0)
-	err := ui.icon_button_draw(list, theme, close, .Close, hover, 0, s, pointer, ui.ICON_INDICATOR,
-		ui.RADIUS_CONTROL)
-	if err != .None {return .Ok}
+	_ = ui.icon_button_draw(
+		list, theme, close, .Close, hover, 0, s, pointer, ui.ICON_INDICATOR, ui.RADIUS_CONTROL,
+	)
 	return .Ok
 }
 

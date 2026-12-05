@@ -38,17 +38,13 @@ Changes_Agent :: struct {
 	ago_len:                     int,
 }
 
-// The harnesses whose turn hooks the panel checks, in the order changes_hooks_missing takes them.
-@(private = "file")
-HOOK_HARNESSES :: [?]agent.Harness{agent.Harness.Claude, agent.Harness.Codex, agent.Harness.Agy}
-
-// Whether a harness settings directory that exists lacks any of the turn hooks. A directory that does
-// not exist is a harness the user does not run, so it offers nothing.
+// Whether any harness whose settings directory exists lacks one of the turn hooks it installs, from the
+// directory resolved for each harness. A directory that does not exist is a harness the user does not
+// run, so it offers nothing, and a harness with no hooks has none to check.
 @(require_results)
-changes_hooks_missing :: proc(claude_directory, codex_directory, agy_directory: string) -> bool {
-	directories := [?]string{claude_directory, codex_directory, agy_directory}
-	for harness, i in HOOK_HARNESSES {
-		if hooks_file_missing(directories[i], harness) {return true}
+changes_hooks_missing :: proc(directories: [agent.Harness]string) -> bool {
+	for harness in agent.Harness {
+		if hooks_file_missing(directories[harness], harness) {return true}
 	}
 	return false
 }
@@ -57,7 +53,7 @@ changes_hooks_missing :: proc(claude_directory, codex_directory, agy_directory: 
 hooks_file_missing :: proc(directory: string, harness: agent.Harness) -> bool {
 	table := agent.HARNESS_HOOKS
 	hooks := table[harness]
-	if directory == "" || !os.is_dir(directory) {return false}
+	if hooks.file == "" || directory == "" || !os.is_dir(directory) {return false}
 	path, err := filepath.join({directory, hooks.file}, context.temp_allocator)
 	if err != nil {return false}
 	data, read_error := os.read_entire_file(path, context.temp_allocator)
@@ -77,11 +73,12 @@ changes_hooks_sync :: proc(app: ^App, model: ^Changes_Model) {
 		return
 	}
 	if !app.hooks_checked {
-		app.hooks_missing = changes_hooks_missing(
-			agent.harness_hooks_directory(agent.Harness.Claude),
-			agent.harness_hooks_directory(agent.Harness.Codex),
-			agent.harness_hooks_directory(agent.Harness.Agy),
-		)
+		directories: [agent.Harness]string
+		table := agent.HARNESS_HOOKS
+		for harness in agent.Harness {
+			if table[harness].file != "" {directories[harness] = agent.harness_hooks_directory(harness)}
+		}
+		app.hooks_missing = changes_hooks_missing(directories)
 		app.hooks_checked = true
 	}
 	model.view.hooks_offer = app.hooks_missing
@@ -172,7 +169,7 @@ changes_text_set :: proc(slot: ^string, text: string) {
 	slot^ = changes_clone_text(text)
 }
 
-@(private = "file")
+@(private)
 changes_notice_set :: proc(model: ^Changes_Model, notice: views.Changes_Notice, detail := "") {
 	model.view.notice = notice
 	changes_text_set(&model.view.detail, detail)
@@ -297,11 +294,15 @@ changes_sources_refresh :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
 	changes_agent_names_settle(names, files)
 	changed := false
 	for &agent, i in model.agents {
-		if agent.name != names[i] || agent.search == "" {
+		if agent.name != names[i] {
 			changes_text_set(&agent.name, names[i])
-			parts := [?]string{names[i], agent.session.harness, agent.worktree, agent.raw}
-			named := []string{strings.join(parts[:], " ", temp), strings.join(agent.files[:], " ", temp)}
-			changes_text_set(&agent.search, strings.to_lower(strings.join(named, " ", temp), temp))
+			changed = true
+		}
+		parts := [?]string{names[i], agent.session.harness, agent.worktree, agent.raw}
+		named := []string{strings.join(parts[:], " ", temp), strings.join(agent.files[:], " ", temp)}
+		search := strings.to_lower(strings.join(named, " ", temp), temp)
+		if agent.search != search {
+			changes_text_set(&agent.search, search)
 			changed = true
 		}
 		buf: [16]u8
@@ -533,12 +534,10 @@ changes_turn_ages_set :: proc(model: ^Changes_Model, rows: []Turn_Row, now: time
 	}
 }
 
-// The file list's row for a file: its status badge, its name and folder, its marks and its counts. `listed`
-// is the file's entry in file_paths, which ends with the path, so the name and the folder borrow from it.
+// The file list's row for a file: its status badge, its name and folder, its marks and its counts.
 @(private = "file", require_results)
-changes_file_row :: proc(file: turns.Diff_File, listed: string, marked, ambiguous: bool) -> ui.Dropdown_Row {
+changes_file_row :: proc(file: turns.Diff_File, marked, ambiguous: bool) -> ui.Dropdown_Row {
 	path := views.changes_file_path(file)
-	path = listed[len(listed) - len(path):]
 	folder, name := "", path
 	if at := strings.last_index_byte(path, '/'); at >= 0 {
 		folder, name = path[:at], path[at + 1:]
@@ -572,7 +571,7 @@ changes_files_fill :: proc(pane: ^Changes_Pane, diff: Changes_Diff) -> bool {
 		model.file_labels[i] = changes_clone_text(label)
 		old := views.changes_file_old_path(file)
 		model.file_paths[i] = changes_clone_text(old != "" ? fmt.tprintf("%s \u2192 %s", old, path) : path)
-		model.file_rows[i] = changes_file_row(file, model.file_paths[i], i < len(diff.marked) && diff.marked[i],
+		model.file_rows[i] = changes_file_row(file, i < len(diff.marked) && diff.marked[i],
 			i < len(diff.ambiguous) && diff.ambiguous[i])
 	}
 	model.file_serial += 1
@@ -840,7 +839,9 @@ changes_model_unwatch :: proc(app: ^App, pane: ^Changes_Pane) {
 
 @(private = "file", require_results)
 changes_plain_mode :: proc(scope: views.Changes_Scope) -> turns.Plain_Mode {
-	#partial switch scope {
+	switch scope {
+	case .Agent, .Repository, .Uncommitted:
+		return .Uncommitted
 	case .Staged:
 		return .Staged
 	case .Unstaged:

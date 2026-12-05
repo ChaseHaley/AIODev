@@ -795,25 +795,6 @@ filter_picks_draw :: proc(
 	return .Ok
 }
 
-// The field's @ button: the clear ×'s own icon button, lit under the pointer or while the list is open.
-@(private = "file")
-filter_at_draw :: proc(
-	list: ^render.Draw_List,
-	theme: Theme,
-	g: Changes_Geometry,
-	view: ^Changes_View,
-	state: ^Changes_State,
-	pointer: [2]f32,
-) -> render.Build_Status {
-	if g.filter_at.width <= 0 {return .Ok}
-	hover, press := changes_lit(state, {.Filter_At, 0, 0})
-	if view.filter_pick_open {hover = 1}
-	err := ui.icon_button_draw(
-		list, theme, g.filter_at, .At, hover, press, g.scale, pointer, ui.ICON_INDICATOR, ui.RADIUS_CONTROL,
-	)
-	return err == .None ? .Ok : .Ok
-}
-
 // The open filter popover: the field (outlined in the error colour while the filter is invalid) with the
 // saved filters in it as tokens, its @ and clear buttons, below it the hint, the error or why saving was
 // refused, the saved filters list while it is open, and the Save and Manage buttons.
@@ -846,7 +827,15 @@ filter_popover_draw :: proc(
 		)
 		if status != .Ok {return status}
 	}
-	if status := filter_at_draw(list, theme, g, view, state, pointer); status != .Ok {return status}
+	// The field's @ button, lit under the pointer or while the list is open.
+	if g.filter_at.width > 0 {
+		hover, press := changes_lit(state, {.Filter_At, 0, 0})
+		if view.filter_pick_open {hover = 1}
+		_ = ui.icon_button_draw(
+			list, theme, g.filter_at, .At, hover, press, g.scale, pointer, ui.ICON_INDICATOR,
+			ui.RADIUS_CONTROL,
+		)
+	}
 	if g.filter_clear.width > 0 {
 		hover, press := changes_lit(state, {.Filter_Clear, 0, 0})
 		err := ui.icon_button_draw(

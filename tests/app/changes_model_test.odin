@@ -1,5 +1,6 @@
 package app_test
 
+import "aio:agent"
 import "aio:turns"
 import "aio:views"
 import "core:os"
@@ -438,9 +439,9 @@ a_turn_query_result_marks_ambiguous_files :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-filter_to :: proc(pane: ^app.Changes_Pane, text: string) {
+filter_to :: proc(state: ^app.App, pane: ^app.Changes_Pane, text: string) {
 	_ = ui.field_set(&pane.filter_editor, text)
-	app.changes_filter_changed(pane)
+	app.changes_filter_edited(state, pane)
 }
 
 @(test)
@@ -450,7 +451,7 @@ the_diff_filter_hides_files_the_file_list_fades_and_a_pick_reveals :: proc(t: ^t
 	pane := pane_start(&state, .Repository)
 	if !testing.expect(t, pane != nil) {return}
 	view := &pane.model.view
-	filter_to(pane, "!.json")
+	filter_to(&state, pane, "!.json")
 	testing.expect(t, view.filter_active)
 	files := []turns.Diff_File{file_of("a.odin"), file_of("b.json"), file_of("c.odin")}
 	files[1].added, files[1].removed = 200, 5
@@ -487,7 +488,7 @@ the_diff_filter_hides_files_the_file_list_fades_and_a_pick_reveals :: proc(t: ^t
 	testing.expect_value(t, len(view.files), 3)
 
 	// Editing the filter hides it again with the rest.
-	filter_to(pane, "!.odin")
+	filter_to(&state, pane, "!.odin")
 	if !testing.expect_value(t, len(view.files), 1) {return}
 	testing.expect_value(t, view.files[0].new_path, "b.json")
 	testing.expect_value(t, view.marked[0], true)
@@ -508,17 +509,17 @@ an_invalid_diff_filter_shows_every_file_and_says_why :: proc(t: ^testing.T) {
 		diff = {files = files},
 	}
 	app.changes_fill_query(&state, pane, &q, now_time(), true)
-	filter_to(pane, "odin [")
+	filter_to(&state, pane, "odin [")
 	testing.expect(t, view.filter_invalid)
 	testing.expect(t, !view.filter_active)
 	testing.expect_value(t, view.filter_error, "Invalid regular expression: [")
 	testing.expect_value(t, len(view.files), 2)
 	testing.expect_value(t, view.hidden_count, 0)
-	filter_to(pane, "odin")
+	filter_to(&state, pane, "odin")
 	testing.expect(t, !view.filter_invalid)
 	testing.expect_value(t, view.filter_error, "")
 	testing.expect_value(t, len(view.files), 1)
-	filter_to(pane, "")
+	filter_to(&state, pane, "")
 	testing.expect(t, !view.filter_active)
 	testing.expect_value(t, len(view.files), 2)
 }
@@ -537,7 +538,7 @@ fold_all_folds_every_file_the_hidden_ones_too :: proc(t: ^testing.T) {
 	}
 	app.changes_fill_query(&state, pane, &q, now_time(), true)
 	testing.expect(t, view.any_expanded)
-	filter_to(pane, "!json")
+	filter_to(&state, pane, "!json")
 	app.changes_model_fold(&pane.model, 0)
 	testing.expect(t, view.any_expanded, "c.odin is still expanded")
 	app.changes_model_fold_all(&pane.model, true)
@@ -573,10 +574,10 @@ the_diff_filter_hides_a_rename_by_its_old_name :: proc(t: ^testing.T) {
 	}
 	app.changes_fill_query(&state, pane, &q, now_time(), true)
 	testing.expect_value(t, pane.model.file_paths[1], "old_name.odin \u2192 new_name.odin")
-	filter_to(pane, "!old_name")
+	filter_to(&state, pane, "!old_name")
 	if !testing.expect_value(t, len(view.files), 1) {return}
 	testing.expect_value(t, view.files[0].new_path, "a.odin")
-	filter_to(pane, "old_name")
+	filter_to(&state, pane, "old_name")
 	if !testing.expect_value(t, len(view.files), 1) {return}
 	testing.expect_value(t, view.files[0].new_path, "new_name.odin")
 }
@@ -777,6 +778,16 @@ live_news_reads_again_only_the_panes_on_that_repository :: proc(t: ^testing.T) {
 	testing.expect_value(t, second.model.request, second_request)
 }
 
+// The settings directories changes_hooks_missing checks, per harness.
+@(private = "file")
+hook_directories :: proc(claude, codex, agy: string) -> [agent.Harness]string {
+	directories: [agent.Harness]string
+	directories[.Claude] = claude
+	directories[.Codex] = codex
+	directories[.Agy] = agy
+	return directories
+}
+
 @(test)
 turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.T) {
 	directory, err := os.make_directory_temp("", "aio-hooks-*", context.allocator)
@@ -787,23 +798,23 @@ turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.
 	codex := strings.concatenate({directory, "/codex"}, context.temp_allocator)
 	missing := strings.concatenate({directory, "/absent"}, context.temp_allocator)
 
-	testing.expect(t, !app.changes_hooks_missing("", "", ""), "no harness, no offer")
-	testing.expect(t, !app.changes_hooks_missing(missing, missing, missing), "folders that do not exist offer nothing")
+	testing.expect(t, !app.changes_hooks_missing(hook_directories("", "", "")), "no harness, no offer")
+	testing.expect(t, !app.changes_hooks_missing(hook_directories(missing, missing, missing)), "folders that do not exist offer nothing")
 	if !testing.expect_value(t, os.make_directory(claude), nil) {return}
-	testing.expect(t, app.changes_hooks_missing(claude, missing, missing), "a folder without the file lacks the hooks")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, missing, missing)), "a folder without the file lacks the hooks")
 	settings := strings.concatenate({claude, "/settings.json"}, context.temp_allocator)
 	body := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:/aio.exe\" agent-session claude"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(settings, body), nil)
-	testing.expect(t, app.changes_hooks_missing(claude, missing, missing), "session hooks are not turn hooks")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, missing, missing)), "session hooks are not turn hooks")
 	body = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:/aio.exe\" turn-hook claude stop"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(settings, body), nil)
-	testing.expect(t, app.changes_hooks_missing(claude, missing, missing), "one of three events is not installed")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, missing, missing)), "one of three events is not installed")
 	body =
 		`{"hooks":{"UserPromptSubmit":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude prompt"}]}],` +
 		`"Stop":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude stop"}]}],` +
 		`"PreToolUse":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude edit"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(settings, body), nil)
-	testing.expect(t, app.changes_hooks_missing(claude, missing, missing), "missing shell tool hooks still offers install")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, missing, missing)), "missing shell tool hooks still offers install")
 	body =
 		`{"hooks":{"UserPromptSubmit":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude prompt"}]}],` +
 		`"Stop":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude stop"}]}],` +
@@ -811,24 +822,24 @@ turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.
 		`{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude tool-start"}]}],` +
 		`"PostToolUse":[{"hooks":[{"command":"\"C:/aio.exe\" turn-hook claude tool-end"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(settings, body), nil)
-	testing.expect(t, !app.changes_hooks_missing(claude, missing, missing))
+	testing.expect(t, !app.changes_hooks_missing(hook_directories(claude, missing, missing)))
 
 	if !testing.expect_value(t, os.make_directory(codex), nil) {return}
-	testing.expect(t, app.changes_hooks_missing(claude, codex, missing), "the other harness still lacks them")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, codex, missing)), "the other harness still lacks them")
 	hooks := strings.concatenate({codex, "/hooks.json"}, context.temp_allocator)
 	testing.expect_value(t, os.write_entire_file(hooks, body), nil)
-	testing.expect(t, app.changes_hooks_missing(claude, codex, missing), "each harness needs its own commands")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, codex, missing)), "each harness needs its own commands")
 	codex_body := `{"hooks":{"a":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex prompt"}]}],` +
 		`"b":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex stop"}]}],` +
 		`"c":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex edit"}]},` +
 		`{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex tool-start"}]}],` +
 		`"d":[{"hooks":[{"command":"& \"C:/aio.exe\" turn-hook codex tool-end"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(hooks, codex_body), nil)
-	testing.expect(t, !app.changes_hooks_missing(claude, codex, missing))
+	testing.expect(t, !app.changes_hooks_missing(hook_directories(claude, codex, missing)))
 
 	agy := strings.concatenate({directory, "/agy"}, context.temp_allocator)
 	if !testing.expect_value(t, os.make_directory(agy), nil) {return}
-	testing.expect(t, app.changes_hooks_missing(claude, codex, agy), "Antigravity's folder lacks them")
+	testing.expect(t, app.changes_hooks_missing(hook_directories(claude, codex, agy)), "Antigravity's folder lacks them")
 	agy_hooks := strings.concatenate({agy, "/hooks.json"}, context.temp_allocator)
 	agy_body := `{"aiodev":{"PreInvocation":[{"command":"\"C:/aio.exe\" turn-hook agy prompt"}],` +
 		`"Stop":[{"command":"\"C:/aio.exe\" turn-hook agy stop"}],` +
@@ -836,5 +847,5 @@ turn_hooks_are_offered_only_where_a_harness_is_missing_them :: proc(t: ^testing.
 		`{"matcher":"run_command","hooks":[{"command":"\"C:/aio.exe\" turn-hook agy tool-start"}]}],` +
 		`"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"\"C:/aio.exe\" turn-hook agy tool-end"}]}]}}`
 	testing.expect_value(t, os.write_entire_file(agy_hooks, agy_body), nil)
-	testing.expect(t, !app.changes_hooks_missing(claude, codex, agy))
+	testing.expect(t, !app.changes_hooks_missing(hook_directories(claude, codex, agy)))
 }
