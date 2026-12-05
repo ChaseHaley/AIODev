@@ -117,7 +117,7 @@ changes_filter_hides :: proc(pane: ^Changes_Pane, pattern: string) -> int {
 	if ok, _ := changes_filter_set(&f, pattern); !ok {return 0}
 	hidden := 0
 	for file in pane.model.diff.files {
-		if !changes_filter_shows(&f, changes_file_path(file), changes_file_old_path(file)) {hidden += 1}
+		if !changes_filter_shows(&f, views.changes_file_path(file), views.changes_file_old_path(file)) {hidden += 1}
 	}
 	return hidden
 }
