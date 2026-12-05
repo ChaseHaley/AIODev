@@ -298,7 +298,7 @@ pattern_read :: proc(s: ^Session) -> (done: bool, err: runtime.Allocator_Error) 
 		cell := row
 		for x in 0 ..< p.columns {
 			cell.x = u16(x)
-			value, _ := cell_value_at(&cell)
+			value, _ := cell_text_at(&cell)
 			read_cell(p, value, y, x) or_return
 		}
 		continues := row_continues_at(&row)

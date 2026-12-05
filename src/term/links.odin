@@ -291,17 +291,36 @@ cell_value :: proc(
 // The cell at a grid ref, for a caller that already holds its row's ref and sets only the column.
 @(private, require_results)
 cell_value_at :: proc(ref: ^ghostty.Grid_Ref) -> (value: Cell_Value, ok: bool) {
-	cell: ghostty.Cell
-	if ghostty.grid_ref_cell(ref, &cell) != .Success {
-		return {}, false
-	}
 	keys := [?]ghostty.Cell_Data{.Codepoint, .Wide, .Has_Text, .Has_Hyperlink}
 	values := [?]rawptr{&value.codepoint, &value.wide, &value.has_text, &value.has_link}
-	if ghostty.cell_get_multi(cell, len(keys), &keys[0], &values[0], nil) != .Success {
+	if !cell_read(ref, keys[:], values[:]) {
 		return {}, false
 	}
 	value.ok = true
 	return value, true
+}
+
+// The text of the cell at a grid ref, for a reader that asks nothing of its hyperlink, so an unreadable
+// link leaves the text whole.
+@(private, require_results)
+cell_text_at :: proc(ref: ^ghostty.Grid_Ref) -> (value: Cell_Value, ok: bool) {
+	keys := [?]ghostty.Cell_Data{.Codepoint, .Wide, .Has_Text}
+	values := [?]rawptr{&value.codepoint, &value.wide, &value.has_text}
+	if !cell_read(ref, keys[:], values[:]) {
+		return {}, false
+	}
+	value.ok = true
+	return value, true
+}
+
+// Reads `values` for `keys` from the cell at a grid ref, so every reader takes one cell lookup.
+@(private, require_results)
+cell_read :: proc(ref: ^ghostty.Grid_Ref, keys: []ghostty.Cell_Data, values: []rawptr) -> bool {
+	cell: ghostty.Cell
+	if ghostty.grid_ref_cell(ref, &cell) != .Success {
+		return false
+	}
+	return ghostty.cell_get_multi(cell, uint(len(keys)), raw_data(keys), raw_data(values), nil) == .Success
 }
 
 @(private, require_results)
