@@ -181,8 +181,8 @@ place_strip_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (Place_Strip_Point, 
 		if !render.rect_contains(strip, x, y) {continue}
 		if pane, covered := layout.hit_test(w.panes[:], x, y);
 		   covered && (!stack.floating || pane.group != stack.group) {return {}, false}
-		gap_root, gap := place_drag_gap(app, w)
-		if gap_root != stack.root {gap = -1}
+		drag := place_drag_gap(app, w)
+		gap := place_drag_gap_at(drag, stack.root)
 		point := Place_Strip_Point {
 			root  = stack.root,
 			bar   = place_strip_bar(app, w, stack, gap),
@@ -326,16 +326,21 @@ place_strip_lifted :: proc(w: ^Window, state: ^Place_Strip_State) -> bool {
 }
 
 // Where tab `index` of the strip `bar` draws: following its motion, or in its slot without a state.
-@(private = "file")
+@(private)
 place_tab_x :: proc(state: ^Place_Strip_State, bar: views.Tab_Bar, index: int, scale: f32) -> f32 {
 	if state == nil {return bar.x + f32(index) * bar.tab_width}
 	return tab_strip_motion_x(&state.motion, bar, index, scale)
 }
 
-// Where a pane drag from any window would join w's strips: the place its drop opens a gap in and the tab
-// index, or INVALID_NODE and -1 for none. A drag from any window can drop here.
+// The tab gap a pane drag from any window would open in w's strips: the place its drop joins and the tab
+// index there, or INVALID_NODE and -1 for none.
+Place_Drag_Gap :: struct {
+	root:  layout.Node_Id,
+	index: int,
+}
+
 @(private = "file")
-place_drag_gap :: proc(app: ^App, w: ^Window) -> (root: layout.Node_Id, index: int) {
+place_drag_gap :: proc(app: ^App, w: ^Window) -> Place_Drag_Gap {
 	tree := window_tree(w)
 	for source in app.windows {
 		_, carry := pane_drag_state(source)
@@ -343,25 +348,30 @@ place_drag_gap :: proc(app: ^App, w: ^Window) -> (root: layout.Node_Id, index: i
 		drop, placed := carry.destination.(Pane_Drop)
 		if !placed || drop.window != w.id || drop.fit != .Fits || drop.place != .Join || drop.nest {continue}
 		if int(drop.target) >= len(tree.nodes) {continue}
-		return layout.stack_root(tree, drop.target), drop.index
+		return {layout.stack_root(tree, drop.target), drop.index}
 	}
-	return layout.INVALID_NODE, -1
+	return {layout.INVALID_NODE, -1}
+}
+
+// The tab gap `drag` opens in the strip of the place at `root`, -1 for every other strip.
+@(private = "file")
+place_drag_gap_at :: proc(drag: Place_Drag_Gap, root: layout.Node_Id) -> int {
+	return drag.root == root ? drag.index : -1
 }
 
 // Advances every strip as the title bar's strip advances: tabs easing to their slots (D-069), opening the gap
 // a pane drag's Join asks for, while marked tabs dragged along their strip ride on the pointer; the underline
 // sliding to the shown tab; and each tab's and +'s hover and press.
 place_strips_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
-	place_strips_sync(w)
 	animate := app.animations
 	changed := false
 	tree := window_tree(w)
 	pressed := w.place_strips.held && !pane_drag_active(w)
-	gap_root, gap_index := place_drag_gap(app, w)
+	drag := place_drag_gap(app, w)
 	for stack in w.stacks {
 		state := place_strip_state(w, stack.root)
 		if state == nil {continue}
-		gap := stack.root == gap_root ? gap_index : -1
+		gap := place_drag_gap_at(drag, stack.root)
 		lifted := place_strip_lifted(w, state)
 		for i in 0 ..< len(state.keys) {
 			slot := f32(i + (gap >= 0 && i >= gap ? 1 : 0))
@@ -417,11 +427,11 @@ place_strips_draw :: proc(
 	skip := layout.INVALID_NODE,
 ) -> render.Build_Status {
 	tree := window_tree(w)
-	gap_root, gap_index := place_drag_gap(app, w)
+	drag := place_drag_gap(app, w)
 	for stack in w.stacks {
 		if stack.floating != floating || (floating && stack.group != group) {continue}
 		if skip != layout.INVALID_NODE && layout.place_holds(tree, skip, stack.root) {continue}
-		gap := stack.root == gap_root ? gap_index : -1
+		gap := place_drag_gap_at(drag, stack.root)
 		if result := place_strip_draw(app, w, stack, gap); result != .Ok {return result}
 	}
 	return .Ok
@@ -431,10 +441,10 @@ place_strips_draw :: proc(
 // the other tiled panes while they move (pane_motion_raised_place).
 place_strip_draw_raised :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> render.Build_Status {
 	tree := window_tree(w)
-	gap_root, gap_index := place_drag_gap(app, w)
+	drag := place_drag_gap(app, w)
 	for stack in w.stacks {
 		if stack.floating || !layout.place_holds(tree, root, stack.root) {continue}
-		gap := stack.root == gap_root ? gap_index : -1
+		gap := place_drag_gap_at(drag, stack.root)
 		if result := place_strip_draw(app, w, stack, gap); result != .Ok {return result}
 	}
 	return .Ok
@@ -546,7 +556,7 @@ place_tab_tile :: proc(
 		marked      = marked,
 	}
 	behind: layout.Content
-	rear := place_tab_other_pane(tree, tab, front)
+	rear := layout.pane_other(tree, tab, front)
 	if rear != layout.INVALID_NODE {behind, _ = layout.pane_content(tree, rear)}
 	result: render.Build_Status
 	t.badge, t.behind, result = tab_marks(app, w, content, behind, rear != layout.INVALID_NODE)
@@ -560,25 +570,6 @@ place_tab_tile :: proc(
 	return t, .Ok
 }
 
-// The first pane under `id` other than `not`, or INVALID_NODE.
-@(private = "file")
-place_tab_other_pane :: proc(tree: ^layout.Layout, id, not: layout.Node_Id) -> layout.Node_Id {
-	if int(id) >= len(tree.nodes) {return layout.INVALID_NODE}
-	switch node in tree.nodes[id] {
-	case layout.Vacant:
-	case layout.Pane:
-		if id != not {return id}
-	case layout.Place:
-		return place_tab_other_pane(tree, node.child, not)
-	case layout.Split:
-		if found := place_tab_other_pane(tree, node.first, not); found != layout.INVALID_NODE {
-			return found
-		}
-		return place_tab_other_pane(tree, node.second, not)
-	}
-	return layout.INVALID_NODE
-}
-
 // What a point on `point`'s strip does: the tabs a drag holds first, as they draw in front, then the others
 // from the last, each across its slot as it draws now, then +.
 place_strip_hit :: proc(app: ^App, w: ^Window, point: Place_Strip_Point, x, y: f32) -> Place_Strip_Target {
@@ -587,17 +578,13 @@ place_strip_hit :: proc(app: ^App, w: ^Window, point: Place_Strip_Point, x, y: f
 	bar := point.bar
 	tree := window_tree(w)
 	state := place_strip_state(w, point.root)
-	lifted := place_strip_lifted(w, state)
-	for pass in 0 ..< 2 {
-		for i := bar.count - 1; i >= 0; i -= 1 {
-			if (lifted && state.marked[i]) != (pass == 0) {continue}
-			left := place_tab_x(state, bar, i, w.scale)
-			if x < left || x >= left + bar.tab_width {continue}
-			tab := layout.stack_tab_at(tree, point.root, i)
-			key := state != nil ? state.keys[i] : place_tab_key(tree, tab)
-			close := views.tab_close_rect(bar, left, w.scale)
-			return Place_Strip_Tab{key, close.width > 0 && render.rect_contains(close, x, y)}
-		}
+	space := Place_Tab_Space{point = point, state = state, lifted = place_strip_lifted(w, state)}
+	if index := tab_hit_scan(w, space, x, y); index >= 0 {
+		tab := layout.stack_tab_at(tree, point.root, index)
+		key := state != nil ? state.keys[index] : place_tab_key(tree, tab)
+		left := place_tab_x(state, bar, index, w.scale)
+		close := views.tab_close_rect(bar, left, w.scale)
+		return Place_Strip_Tab{key, close.width > 0 && render.rect_contains(close, x, y)}
 	}
 	if point.gap < 0 && render.rect_contains(views.tab_new_rect(bar), x, y) {
 		return Place_Strip_New{}
@@ -863,10 +850,10 @@ place_strip_drag_along :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x: f32
 // The strip of the place at `root` in w.
 @(private = "file")
 place_strip_point_for :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (Place_Strip_Point, bool) {
-	gap_root, gap_index := place_drag_gap(app, w)
+	drag := place_drag_gap(app, w)
 	for stack in w.stacks {
 		if stack.root == root {
-			gap := stack.root == gap_root ? gap_index : -1
+			gap := place_drag_gap_at(drag, stack.root)
 			point := Place_Strip_Point {
 				root  = root,
 				bar   = place_strip_bar(app, w, stack, gap),
@@ -1028,10 +1015,10 @@ when AIO_CONTROL {
 		place_strips_sync(w)
 		tree := window_tree(w)
 		hovered, dropped := "", ""
-		gap_root, gap_index := place_drag_gap(app, w)
+		drag := place_drag_gap(app, w)
 		for stack, k in w.stacks {
 			n := k + 1
-			gap := stack.root == gap_root ? gap_index : -1
+			gap := place_drag_gap_at(drag, stack.root)
 			bar := place_strip_bar(app, w, stack, gap)
 			state := place_strip_state(w, stack.root)
 			strip, plate := place_rect(stack.strip), place_rect(stack.plate)

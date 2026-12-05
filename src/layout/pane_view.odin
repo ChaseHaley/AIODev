@@ -372,20 +372,41 @@ pane_view_next :: proc(
 	return
 }
 
+// The container holding `node`: its zoom, the Place that anchors it, and its group, 0 for the tiling.
+@(private)
+container_zoom :: proc(l: ^Layout, node: Node_Id) -> (zoom: ^Pane_Zoom, place: ^u64, group: u64) {
+	if root := float_root(l, node); root != INVALID_NODE {
+		floating, _ := node_float(l, root)
+		return &floating.zoom, &floating.zoom_place, floating.id
+	}
+	return &l.zoom, &l.zoom_place, 0
+}
+
+// The Place a container's zoom anchors to when it shows the place holding `node`: that place's id, or 0 when
+// the pane lies outside every place.
+@(private)
+zoom_anchor_of :: proc(l: ^Layout, node: Node_Id) -> u64 {
+	return has_place(l, node) ? place_id(l, stack_root(l, node)) : 0
+}
+
+// Keeps a container's anchored Place zoom on the place holding `node`, re-anchoring it to `node`'s closest
+// place once focus leaves the anchored one (D-116).
+@(private)
+zoom_anchor_follow :: proc(l: ^Layout, zoom: ^Pane_Zoom, place: ^u64, node: Node_Id) {
+	if zoom^ != .Place || place^ == 0 {return}
+	anchor := find_place(l, place^)
+	if anchor != INVALID_NODE && node_holds(l, anchor, node) {return}
+	place^ = zoom_anchor_of(l, node)
+}
+
 // Gives the container holding `node` the view `to`, as pane_view_next found it, anchoring `zoom_place` to
 // `node`'s closest Place when entering `.Place`.
 pane_view_set :: proc(l: ^Layout, node: Node_Id, to: Pane_View) {
 	from_fill, _ := pane_view_parts(pane_view_at(l, node))
 	fill, zoom := pane_view_parts(to)
-	anchor := zoom == .Place && has_place(l, node) ? place_id(l, stack_root(l, node)) : 0
-	group: u64
-	if root := float_root(l, node); root == INVALID_NODE {
-		l.zoom = zoom
-		l.zoom_place = anchor
-	} else {
-		floating, _ := node_float(l, root)
-		floating.zoom, floating.zoom_place, group = zoom, anchor, floating.id
-	}
+	anchor := zoom == .Place ? zoom_anchor_of(l, node) : 0
+	zoom_ref, place, group := container_zoom(l, node)
+	zoom_ref^, place^ = zoom, anchor
 	if fill != from_fill {l.fill, l.fill_float = fill, fill == .None ? 0 : group}
 }
 
@@ -396,21 +417,15 @@ pane_view_set :: proc(l: ^Layout, node: Node_Id, to: Pane_View) {
 pane_view_zoom_place :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	if !is_place(l, place_node) {return false}
 	pid := place_id(l, place_node)
-	if root := float_root(l, place_node); root != INVALID_NODE {
-		if place_node == root {return false}
-		floating, _ := node_float(l, root)
-		if !node_holds(l, place_node, l.focus) {
-			if target := tab_pane(l, place_node); target != INVALID_NODE {_ = focus_set(l, target)}
-		}
-		floating.zoom, floating.zoom_place = .Place, pid
-		if l.fill_float == floating.id {l.fill, l.fill_float = .None, 0}
-		return true
+	root := float_root(l, place_node)
+	if (root == INVALID_NODE && place_node == l.root) || (root != INVALID_NODE && place_node == root) {
+		return false
 	}
-	if place_node == l.root {return false}
 	if !node_holds(l, place_node, l.focus) {
 		if target := tab_pane(l, place_node); target != INVALID_NODE {_ = focus_set(l, target)}
 	}
-	l.zoom, l.zoom_place = .Place, pid
-	if l.fill_float == 0 {l.fill = .None}
+	zoom_ref, place_ref, group := container_zoom(l, place_node)
+	zoom_ref^, place_ref^ = .Place, pid
+	if l.fill_float == group {l.fill, l.fill_float = .None, 0}
 	return true
 }

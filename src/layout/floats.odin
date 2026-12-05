@@ -298,20 +298,9 @@ focus_set :: proc(l: ^Layout, node: Node_Id) -> (floats_changed: bool) {
 	l.focus = node
 	// Keep anchored zoom when focus stays inside the anchored place; re-anchor to closest place once focus
 	// leaves it (D-116).
-	if pane_tiled(l, node) {
-		if l.zoom == .Place && l.zoom_place != 0 {
-			anchor := find_place(l, l.zoom_place)
-			if anchor == INVALID_NODE || !node_holds(l, anchor, node) {
-				l.zoom_place = has_place(l, node) ? place_id(l, stack_root(l, node)) : 0
-			}
-		}
-	} else if root := float_root(l, node); root != INVALID_NODE {
-		if floating, ok := node_float(l, root); ok && floating.zoom == .Place && floating.zoom_place != 0 {
-			anchor := find_place(l, floating.zoom_place)
-			if anchor == INVALID_NODE || !node_holds(l, anchor, node) {
-				floating.zoom_place = has_place(l, node) ? place_id(l, stack_root(l, node)) : 0
-			}
-		}
+	if pane_tiled(l, node) || float_root(l, node) != INVALID_NODE {
+		zoom, place, _ := container_zoom(l, node)
+		zoom_anchor_follow(l, zoom, place, node)
 	}
 	return
 }

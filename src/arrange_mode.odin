@@ -65,52 +65,64 @@ Arrange_Key :: struct {
 	action: Action,
 }
 
-@(private = "file", rodata)
-ARRANGE_KEYS := [?]Arrange_Key {
-	{.R, .Rotate_Split},
-	{.Equal, .Balance_Panes},
-	{.Digit_1, .Move_Pane_Tab_1},
-	{.Digit_2, .Move_Pane_Tab_2},
-	{.Digit_3, .Move_Pane_Tab_3},
-	{.Digit_4, .Move_Pane_Tab_4},
-	{.Digit_5, .Move_Pane_Tab_5},
-	{.Digit_6, .Move_Pane_Tab_6},
-	{.Digit_7, .Move_Pane_Tab_7},
-	{.Digit_8, .Move_Pane_Tab_8},
-	{.Digit_9, .Move_Pane_Tab_9},
-	{.T, .Move_Pane_New_Tab},
-	{.N, .Move_Pane_New_Window},
-	{.O, .Linked_Window},
-	{.F, .Float_Pane},
-	{.W, .Move_Pane_Workspace},
+// One line of the mode's card: its hint, the keys and command it names, and the card column it stands in.
+// Direction rows and Esc name no command here: the arrows run ARRANGE_STEP_ACTIONS and Esc leaves the mode.
+@(private = "file")
+Arrange_Row :: struct {
+	keys:   []Arrange_Key,
+	hint:   ui.Key_Hint,
+	column: u8,
 }
 
-// The card's key hints in reading order, matching the keys above. On a wide window they stand in three
-// columns, each ending before its entry in ARRANGE_CARD_ENDS; narrower, they flow evenly into fewer.
 @(private = "file")
 ARRANGE_CARD_COLUMNS :: 3
 
 @(private = "file", rodata)
-ARRANGE_HINTS := [?]ui.Key_Hint {
-	{{"←↑→↓", "HJKL"}, "Move"},
-	{{"Shift+←↑→↓", ""}, "Swap"},
-	{{"Ctrl+←↑→↓", ""}, "Resize"},
-	{{"Ctrl+Shift+←↑→↓", ""}, "Resize more"},
-	{{"Alt+←↑→↓", ""}, "Pick pane"},
-	{{"Alt+Shift+←↑→↓", ""}, "Dock to edge"},
-	{{"R", ""}, "Rotate split"},
-	{{"=", ""}, "Balance"},
-	{{"1-9", ""}, "Move to tab"},
-	{{"T", ""}, "New tab"},
-	{{"N", ""}, "New window"},
-	{{"O", ""}, "Linked window"},
-	{{"F", ""}, "Float or dock"},
-	{{"W", ""}, "Workspace…"},
-	{{"Esc", ""}, "Done"},
+ARRANGE_ROWS := [?]Arrange_Row {
+	{hint = {{"←↑→↓", "HJKL"}, "Move"}, column = 0},
+	{hint = {{"Shift+←↑→↓", ""}, "Swap"}, column = 0},
+	{hint = {{"Ctrl+←↑→↓", ""}, "Resize"}, column = 0},
+	{hint = {{"Ctrl+Shift+←↑→↓", ""}, "Resize more"}, column = 0},
+	{hint = {{"Alt+←↑→↓", ""}, "Pick pane"}, column = 0},
+	{hint = {{"Alt+Shift+←↑→↓", ""}, "Dock to edge"}, column = 0},
+	{keys = []Arrange_Key{{.R, .Rotate_Split}}, hint = {{"R", ""}, "Rotate split"}, column = 1},
+	{keys = []Arrange_Key{{.Equal, .Balance_Panes}}, hint = {{"=", ""}, "Balance"}, column = 1},
+	{
+		keys = []Arrange_Key {
+			{.Digit_1, .Move_Pane_Tab_1},
+			{.Digit_2, .Move_Pane_Tab_2},
+			{.Digit_3, .Move_Pane_Tab_3},
+			{.Digit_4, .Move_Pane_Tab_4},
+			{.Digit_5, .Move_Pane_Tab_5},
+			{.Digit_6, .Move_Pane_Tab_6},
+			{.Digit_7, .Move_Pane_Tab_7},
+			{.Digit_8, .Move_Pane_Tab_8},
+			{.Digit_9, .Move_Pane_Tab_9},
+		},
+		hint   = {{"1-9", ""}, "Move to tab"},
+		column = 1,
+	},
+	{keys = []Arrange_Key{{.T, .Move_Pane_New_Tab}}, hint = {{"T", ""}, "New tab"}, column = 1},
+	{keys = []Arrange_Key{{.N, .Move_Pane_New_Window}}, hint = {{"N", ""}, "New window"}, column = 1},
+	{keys = []Arrange_Key{{.O, .Linked_Window}}, hint = {{"O", ""}, "Linked window"}, column = 2},
+	{keys = []Arrange_Key{{.F, .Float_Pane}}, hint = {{"F", ""}, "Float or dock"}, column = 2},
+	{keys = []Arrange_Key{{.W, .Move_Pane_Workspace}}, hint = {{"W", ""}, "Workspace…"}, column = 2},
+	{hint = {{"Esc", ""}, "Done"}, column = 2},
 }
 
-@(private = "file", rodata)
-ARRANGE_CARD_ENDS := [ARRANGE_CARD_COLUMNS]int{6, 11, len(ARRANGE_HINTS)}
+// The card's rows in columns, each ending before its entry: on a wide window three columns, and narrower
+// they flow evenly into fewer.
+@(private = "file")
+arrange_card_ends :: proc() -> [ARRANGE_CARD_COLUMNS]int {
+	ends: [ARRANGE_CARD_COLUMNS]int
+	for row in ARRANGE_ROWS {ends[int(row.column)] += 1}
+	running := 0
+	for count, c in ends {
+		running += count
+		ends[c] = running
+	}
+	return ends
+}
 
 @(private = "file")
 ARRANGE_TITLE :: "Arrange panes"
@@ -171,10 +183,12 @@ arrange_key :: proc(app: ^App, w: ^Window, e, logical: input.Key_Event) {
 			arrange_leave(w)
 			return
 		}
-		for k in ARRANGE_KEYS {
-			if k.key == logical.key {
-				arrange_run(app, w, k.action)
-				return
+		for row in ARRANGE_ROWS {
+			for k in row.keys {
+				if k.key == logical.key {
+					arrange_run(app, w, k.action)
+					return
+				}
 			}
 		}
 	}
@@ -305,16 +319,18 @@ arrange_card :: proc(app: ^App, w: ^Window) -> Arrange_Card {
 	rows := 0
 	width := f32(0)
 	for columns := ARRANGE_CARD_COLUMNS; columns >= 1; columns -= 1 {
-		card.columns, card.ends, card.widths = columns, ARRANGE_CARD_ENDS, {}
-		if columns < ARRANGE_CARD_COLUMNS {
-			per := (len(ARRANGE_HINTS) + columns - 1) / columns
-			for &end, c in card.ends {end = min(len(ARRANGE_HINTS), (c + 1) * per)}
+		card.columns, card.widths = columns, {}
+		if columns == ARRANGE_CARD_COLUMNS {
+			card.ends = arrange_card_ends()
+		} else {
+			per := (len(ARRANGE_ROWS) + columns - 1) / columns
+			for &end, c in card.ends {end = min(len(ARRANGE_ROWS), (c + 1) * per)}
 		}
 		content, start := f32(0), 0
 		rows = 0
 		for c in 0 ..< columns {
-			for hint in ARRANGE_HINTS[start:card.ends[c]] {
-				card.widths[c] = max(card.widths[c], ui.key_hint_width(&keycap, &keycap, hint, s))
+			for row in ARRANGE_ROWS[start:card.ends[c]] {
+				card.widths[c] = max(card.widths[c], ui.key_hint_width(&keycap, &keycap, row.hint, s))
 			}
 			rows = max(rows, card.ends[c] - start)
 			content += card.widths[c] + (c > 0 ? card.gap : 0)
@@ -350,10 +366,11 @@ arrange_card_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	left := r.x + card.padding
 	start := 0
 	for c in 0 ..< card.columns {
-		for hint, i in ARRANGE_HINTS[start:card.ends[c]] {
+		for row, i in ARRANGE_ROWS[start:card.ends[c]] {
 			band := render.Rect{left, top + f32(i) * card.row, card.widths[c], card.row}
 			line := band.y + (band.height - keycap.line_height) / 2 + keycap.ascent
-			if result := ui.key_hint_draw(&w.list, &keycap, &keycap, app.theme, hint, left, band, line, s);
+			if result := ui.key_hint_draw(&w.list, &keycap, &keycap, app.theme, row.hint, left, band, line,
+				s);
 			   result != .Ok {return result}
 		}
 		left += card.widths[c] + card.gap

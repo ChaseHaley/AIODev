@@ -366,6 +366,23 @@ contents :: proc(l: ^Layout, node: Node_Id, out: ^[dynamic]Content) {
 	}
 }
 
+// The first pane under `id` other than `not`, or INVALID_NODE.
+@(require_results)
+pane_other :: proc(l: ^Layout, id, not: Node_Id) -> Node_Id {
+	if int(id) >= len(l.nodes) {return INVALID_NODE}
+	switch n in l.nodes[id] {
+	case Vacant:
+	case Pane:
+		if id != not {return id}
+	case Split:
+		if found := pane_other(l, n.first, not); found != INVALID_NODE {return found}
+		return pane_other(l, n.second, not)
+	case Place:
+		return pane_other(l, n.child, not)
+	}
+	return INVALID_NODE
+}
+
 // The smallest node whose panes are exactly `group`, in any order, or INVALID_NODE.
 find_group :: proc(l: ^Layout, group: []Content) -> Node_Id {
 	if len(group) == 0 || l.root == INVALID_NODE || int(l.root) >= len(l.nodes) {return INVALID_NODE}

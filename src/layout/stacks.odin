@@ -47,7 +47,7 @@ parent_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 // The parent non-stacked split holding `id` (not crossing out of an enclosing Place), or INVALID_NODE.
 @(require_results)
 parent_split :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
-	if l == nil || int(id) >= len(l.nodes) {return INVALID_NODE}
+	if int(id) >= len(l.nodes) {return INVALID_NODE}
 	parent := parent_of(l, id)
 	if parent == INVALID_NODE {return INVALID_NODE}
 	s, is_split := l.nodes[parent].(Split)
