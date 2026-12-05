@@ -117,19 +117,7 @@ place_rect :: proc(r: layout.Rect) -> render.Rect {
 // A tab's key: the content of its first pane, which stays while focus moves between the tab's panes and while
 // the layout renumbers its nodes.
 place_tab_key :: proc(tree: ^layout.Layout, tab: layout.Node_Id) -> layout.Content {
-	node := tab
-	for int(node) < len(tree.nodes) {
-		#partial switch n in tree.nodes[node] {
-		case layout.Split:
-			node = n.first
-		case layout.Place:
-			node = n.child
-		case:
-			content, _ := layout.pane_content(tree, node)
-			return content
-		}
-	}
-	content, _ := layout.pane_content(tree, node)
+	content, _ := layout.pane_content(tree, layout.first_pane(tree, tab))
 	return content
 }
 
@@ -564,15 +552,10 @@ place_tab_tile :: proc(
 // The first pane under `id` other than `not`, or INVALID_NODE.
 @(private = "file")
 place_tab_other_pane :: proc(tree: ^layout.Layout, id, not: layout.Node_Id) -> layout.Node_Id {
-	switch node in tree.nodes[id] {
-	case layout.Vacant:
-	case layout.Pane:
-		if id != not {return id}
-	case layout.Place:
-		return place_tab_other_pane(tree, node.child, not)
-	case layout.Split:
-		if found := place_tab_other_pane(tree, node.first, not); found != layout.INVALID_NODE {return found}
-		return place_tab_other_pane(tree, node.second, not)
+	for pane := layout.first_pane(tree, id);
+	    pane != layout.INVALID_NODE;
+	    pane = layout.next_pane(tree, id, pane) {
+		if pane != not {return pane}
 	}
 	return layout.INVALID_NODE
 }
