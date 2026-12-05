@@ -430,14 +430,14 @@ comments_send_is_refused_for_a_closed_pane :: proc(t: ^testing.T) {
 	defer app.changes_app_destroy(&state.changes_state)
 	gone := app.changes_pane_create(&state, {pane_key = "pane-that-closed"}, "C:/work/odin", .Repository)
 	if !testing.expect(t, gone != nil) {return}
-	entry, can_send, reason := app.changes_send_target(&state, gone)
+	entry, can_send, reason := app.changes_send_check(&state, gone, false)
 	testing.expect(t, entry == nil)
 	testing.expect(t, !can_send)
 	testing.expect_value(t, reason, "The agent's pane is closed.")
 
 	unbound := app.changes_pane_create(&state, {}, "C:/work/odin", .Repository)
 	if !testing.expect(t, unbound != nil) {return}
-	_, can_send, reason = app.changes_send_target(&state, unbound)
+	_, can_send, reason = app.changes_send_check(&state, unbound, false)
 	testing.expect(t, !can_send)
 	testing.expect_value(t, reason, "The agent's pane is closed.")
 }
@@ -461,7 +461,7 @@ comments_send_is_refused_for_a_pane_at_a_shell_prompt :: proc(t: ^testing.T) {
 	comments_write(&f.state, w, pane, "Looks off.")
 	if !testing.expect_value(t, len(pane.comments.items), 1) {return}
 
-	entry, can_send, reason := app.changes_send_target(&f.state, pane)
+	entry, can_send, reason := app.changes_send_check(&f.state, pane, false)
 	testing.expect(t, entry == &f.state.sessions[0])
 	testing.expect(t, !can_send)
 	testing.expect_value(t, reason, "The agent isn't running in its pane.")
@@ -500,7 +500,7 @@ comments_send_is_refused_at_a_shell_whose_agent_record_stayed_open :: proc(t: ^t
 	comments_write(&f.state, f.state.windows[0], pane, "Looks off.")
 	if !testing.expect_value(t, len(pane.comments.items), 1) {return}
 
-	found, can_send, reason := app.changes_send_target(&f.state, pane)
+	found, can_send, reason := app.changes_send_check(&f.state, pane, false)
 	testing.expect(t, found == entry)
 	testing.expect(t, !can_send)
 	testing.expect_value(t, reason, "The agent isn't running in its pane.")

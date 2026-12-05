@@ -19,7 +19,7 @@ CHANGES_WORKTREE_WEEK :: i64(7 * 24 * 60 * 60 * 1000)
 
 // One worktree of the last git scope result. Its strings are owned.
 Changes_Worktree :: struct {
-	path, branch, head: string,
+	path, branch: string,
 	// Its branch, else "detached at <head>"; its folder when that says more than the branch
 	// (changes_worktree_folder); the lowercase text the search matches: branch, folder, path both ways, commit.
 	name, folder, search: string,
@@ -87,7 +87,6 @@ changes_worktrees_release :: proc(model: ^Changes_Model) {
 	for &worktree in model.worktrees {
 		delete(worktree.path)
 		delete(worktree.branch)
-		delete(worktree.head)
 		delete(worktree.name)
 		delete(worktree.folder)
 		delete(worktree.search)
@@ -113,7 +112,6 @@ changes_worktrees_set :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) 
 		worktree := Changes_Worktree {
 			path    = strings.clone(info.path),
 			branch  = strings.clone(info.branch),
-			head    = strings.clone(info.head),
 			name    = strings.clone(name),
 			folder  = strings.clone(folder),
 			search  = strings.to_lower(strings.join(parts[:], " ", temp)),

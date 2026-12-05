@@ -141,23 +141,6 @@ changes_comments_destroy :: proc(c: ^Changes_Comments) {
 	c.editing = -1
 }
 
-// The worktree the shown diff's paths are relative to.
-@(private = "file", require_results)
-changes_comments_worktree :: proc(pane: ^Changes_Pane) -> string {
-	#partial switch r in pane.model.content {
-	case Result_Query:
-		return r.worktree
-	case Result_Plain:
-		return r.worktree
-	}
-	return ""
-}
-
-@(private = "file", require_results)
-changes_comment_path :: proc(file: turns.Diff_File) -> string {
-	return file.status == .Deleted ? file.old_path : file.new_path
-}
-
 @(private = "file", require_results)
 changes_side_line :: proc(line: turns.Diff_Line, side: Comment_Side) -> i32 {
 	return side == .New ? line.new_line : line.old_line
@@ -335,7 +318,7 @@ changes_anchor_find :: proc(
 ) {
 	if item.worktree != worktree {return -1, 0, 0}
 	for candidate, index in files {
-		if changes_comment_path(candidate) != item.path {continue}
+		if views.changes_file_path(candidate) != item.path {continue}
 		first, last = -1, -1
 		flat := 0
 		for hunk in candidate.hunks {
@@ -429,7 +412,7 @@ changes_selection_hold :: proc(pane: ^Changes_Pane) {
 	file := files[s.file]
 	side, low, high, found := changes_range_of(file, s.first, s.last, s.half)
 	if !found {return}
-	path, worktree := changes_comment_path(file), changes_comments_worktree(pane)
+	path, worktree := views.changes_file_path(file), changes_worktree(pane)
 	if held.path != path {
 		cloned, err := strings.clone(path)
 		if err != nil {return}
@@ -541,8 +524,8 @@ changes_comment_add :: proc(pane: ^Changes_Pane, note: Changes_Note) -> bool {
 	item.lines = changes_span_lines(file, s.first, s.last)
 	changes_item_fit(files, &item)
 	failed := false
-	item.worktree = changes_clone(changes_comments_worktree(pane), &failed)
-	item.path = changes_clone(changes_comment_path(file), &failed)
+	item.worktree = changes_clone(changes_worktree(pane), &failed)
+	item.path = changes_clone(views.changes_file_path(file), &failed)
 	item.quote = changes_clone(changes_quote(file, s.first, s.last, s.half), &failed)
 	item.text = changes_clone(note.text, &failed)
 	item.label_name = changes_clone(note.label_name, &failed)
@@ -828,7 +811,7 @@ changes_new_side :: proc(file: turns.Diff_File, first, last: int) -> string {
 // The word that opens a code block of `file`'s lines: its extension, which names its language.
 @(private = "file", require_results)
 changes_fence_language :: proc(file: turns.Diff_File) -> string {
-	path := changes_comment_path(file)
+	path := views.changes_file_path(file)
 	name := path[strings.last_index_any(path, "/\\") + 1:]
 	dot := strings.last_index_byte(name, '.')
 	return dot > 0 ? name[dot + 1:] : ""
@@ -1198,7 +1181,7 @@ changes_comments_view :: proc(app: ^App, pane: ^Changes_Pane) {
 	if view.send.count == 0 {return}
 	now := host.clock_now(&app.clock)
 	if c.checked == {} || time.tick_diff(c.checked, now) >= CHANGES_SEND_CHECK {
-		_, c.can_send, c.reason = changes_send_target(app, pane)
+		_, c.can_send, c.reason = changes_send_check(app, pane, fresh = false)
 		c.checked = now
 	}
 	entry: ^Session_Entry
@@ -1213,7 +1196,7 @@ changes_comments_view :: proc(app: ^App, pane: ^Changes_Pane) {
 changes_comments_reanchor :: proc(pane: ^Changes_Pane) {
 	c := &pane.comments
 	files := pane.model.view.files
-	worktree := changes_comments_worktree(pane)
+	worktree := changes_worktree(pane)
 	for &item in c.items {
 		item.file, item.first_line, item.last_line = changes_anchor_find(files, worktree, item)
 		changes_item_fit(files, &item)
@@ -1250,23 +1233,6 @@ changes_comments_reanchor :: proc(pane: ^Changes_Pane) {
 	changes_comments_sync(pane)
 }
 
-// How many backticks fence `s` so nothing inside it can close the fence: one more than its longest run, and
-// at least three.
-@(private = "file", require_results)
-changes_fence :: proc(s: string) -> int {
-	run, longest := 0, 0
-	for at in 0 ..< len(s) {
-		run = s[at] == '`' ? run + 1 : 0
-		longest = max(longest, run)
-	}
-	return max(3, longest + 1)
-}
-
-@(private = "file")
-changes_fence_write :: proc(b: ^strings.Builder, count: int) {
-	for _ in 0 ..< count {strings.write_byte(b, '`')}
-}
-
 // The text a partial note covers, from the quote it kept: its lines without their signs, from the start
 // offset in the first to the end offset in the last, as the note card shows it. In temporary memory.
 @(private = "file", require_results)
@@ -1290,20 +1256,20 @@ changes_note_text :: proc(text, span: string) -> string {
 			strings.write_string(&out, block.text)
 			continue
 		}
-		fence := changes_fence(block.text)
+		fence := views.note_fence_count(block.text)
 		if block.kind == .Suggestion {
 			strings.write_string(&out, "Suggested replacement for ")
 			strings.write_string(&out, span)
 			strings.write_string(&out, ":\n")
-			changes_fence_write(&out, fence)
+			views.note_fence_write(&out, fence)
 		} else {
-			changes_fence_write(&out, fence)
+			views.note_fence_write(&out, fence)
 			strings.write_string(&out, block.lang)
 		}
 		strings.write_byte(&out, '\n')
 		strings.write_string(&out, block.text)
 		strings.write_byte(&out, '\n')
-		changes_fence_write(&out, fence)
+		views.note_fence_write(&out, fence)
 	}
 	return strings.trim_space(strings.to_string(out))
 }
@@ -1372,33 +1338,24 @@ changes_comments_message :: proc(items: []Changes_Comment, allocator := context.
 			strings.write_byte(&b, '"')
 		}
 		strings.write_string(&b, ":\n")
-		fence := changes_fence(item.quote)
-		changes_fence_write(&b, fence)
+		fence := views.note_fence_count(item.quote)
+		views.note_fence_write(&b, fence)
 		strings.write_byte(&b, '\n')
 		strings.write_string(&b, item.quote)
 		strings.write_byte(&b, '\n')
-		changes_fence_write(&b, fence)
+		views.note_fence_write(&b, fence)
 		strings.write_byte(&b, '\n')
 		changes_note_body(&b, item)
 	}
 	return strings.to_string(b)
 }
 
-// The record turns.main_status follows: the one with an empty id, else the most recently updated
-// top-level record.
+// The record turns.main_status follows.
 @(private = "file", require_results)
 changes_main_record :: proc(statuses: []term.Program_Status) -> (record: term.Program_Status, found: bool) {
-	for status in statuses {
-		if status.id == "" {return status, true}
-	}
-	latest: i64
-	for status in statuses {
-		if strings.index_byte(status.id, '/') >= 0 {continue}
-		updated := time.to_unix_nanoseconds(status.updated_at)
-		if found && updated <= latest {continue}
-		record, latest, found = status, updated, true
-	}
-	return
+	index := turns.main_index(turn_records(statuses))
+	if index < 0 {return {}, false}
+	return statuses[index], true
 }
 
 @(private = "file")
@@ -1424,10 +1381,9 @@ changes_send_verdict :: proc(
 	reason: string,
 ) {
 	if !found {return false, CHANGES_NOT_RUNNING}
-	names := agent.HARNESS_NAMES
 	// Another agent started in the pane is not the one the comments are about.
 	running := harness != .None ? harness : agent.harness_named(name)
-	if agent_harness != "" && running != .None && !strings.equal_fold(names[running], agent_harness) {
+	if agent_harness != "" && running != .None && agent.harness_named(agent_harness) != running {
 		return false, CHANGES_NOT_RUNNING
 	}
 	open := has_record && !record.ended
@@ -1479,21 +1435,9 @@ changes_foreground :: proc(
 }
 
 // Where Send pastes: the pane's agent, while it still runs in its pane and that pane takes bracketed
-// paste, so the comments never reach a shell prompt as commands. This is the drawn state's check; the
-// Send action reads the process tree afresh.
+// paste, so the comments never reach a shell prompt as commands. `fresh` reads the process tree rather
+// than the drawn state's copy.
 @(require_results)
-changes_send_target :: proc(
-	app: ^App,
-	pane: ^Changes_Pane,
-) -> (
-	entry: ^Session_Entry,
-	can_send: bool,
-	reason: string,
-) {
-	return changes_send_check(app, pane, fresh = false)
-}
-
-@(private = "file", require_results)
 changes_send_check :: proc(
 	app: ^App,
 	pane: ^Changes_Pane,

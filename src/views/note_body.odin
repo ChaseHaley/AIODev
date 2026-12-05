@@ -8,9 +8,9 @@ import "core:unicode/utf8"
 import "cosmos:ui"
 
 // The text of a saved note, read-only: paragraphs with **bold** and `inline code`, fenced code blocks in
-// mono with the diff's syntax colours, and ```suggestion blocks drawn as a small diff of the replaced
-// lines against the new ones. One layout at a width gives the height and the painted rows, so a card is
-// painted at the height it was measured. Code lines wrap where they run out of room, as the paragraphs do.
+// mono with the diff's syntax colours, and suggestion blocks drawn as a small diff of the replaced lines
+// against the new ones. One layout at a width gives the height and the painted rows, so a card is painted
+// at the height it was measured. Code lines wrap where they run out of room, as the paragraphs do.
 
 // How a run of a paragraph's text is set.
 Note_Style :: enum u8 {
@@ -34,9 +34,9 @@ Note_Block :: struct {
 	lang: string,
 }
 
-// Splits a note's text into blocks, one at a time and without allocating. A fence opens with three
-// backticks, a language word and the rest of its line, and closes at the next three backticks; one that
-// never closes is text.
+// Splits a note's text into blocks, one at a time and without allocating. A fence opens with a run of at
+// least three backticks, a language word and the rest of its line, and closes at the next run of at least
+// its length; one that never closes is text.
 Note_Scan :: struct {
 	rest:        string,
 	pending:     Note_Block,
@@ -48,23 +48,64 @@ is_word_byte :: proc(c: u8) -> bool {
 	return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
+// How many backticks the run starting at `i` holds.
+@(private = "file")
+backtick_run :: proc(s: string, i: int) -> int {
+	run := 0
+	for i + run < len(s) && s[i + run] == '`' {run += 1}
+	return run
+}
+
+// How many backticks fence `text` so nothing inside it can close the fence: one more than its longest
+// run, and at least three.
+@(require_results)
+note_fence_count :: proc(text: string) -> int {
+	longest, run := 0, 0
+	for i in 0 ..< len(text) {
+		run = text[i] == '`' ? run + 1 : 0
+		longest = max(longest, run)
+	}
+	return max(3, longest + 1)
+}
+
+note_fence_write :: proc(b: ^strings.Builder, count: int) {
+	for _ in 0 ..< count {strings.write_byte(b, '`')}
+}
+
+// Where a run of at least `count` backticks starts in `s`, -1 when there is none.
+@(private = "file")
+note_fence_close :: proc(s: string, count: int) -> int {
+	i := 0
+	for i < len(s) {
+		if s[i] != '`' {
+			i += 1
+			continue
+		}
+		run := backtick_run(s, i)
+		if run >= count {return i}
+		i += run
+	}
+	return -1
+}
+
 // The first complete fenced block of `s`: where its opening fence starts, the block and where it ends.
 @(private = "file")
 note_fence_find :: proc(s: string) -> (open: int, block: Note_Block, end: int, found: bool) {
 	open = strings.index(s, "```")
 	if open < 0 {return}
-	after := s[open + 3:]
+	fence := backtick_run(s, open)
+	after := s[open + fence:]
 	lang_end := 0
 	for lang_end < len(after) && is_word_byte(after[lang_end]) {lang_end += 1}
 	line_end := strings.index_byte(after[lang_end:], '\n')
 	if line_end < 0 {return}
 	body_from := lang_end + line_end + 1
-	close := strings.index(after[body_from:], "```")
+	close := note_fence_close(after[body_from:], fence)
 	if close < 0 {return}
 	block.lang = after[:lang_end]
 	block.kind = block.lang == "suggestion" ? .Suggestion : .Code
 	block.text = strings.trim_suffix(after[body_from:][:close], "\n")
-	return open, block, open + 3 + body_from + close + 3, true
+	return open, block, open + fence + body_from + close + fence, true
 }
 
 note_block_next :: proc(s: ^Note_Scan) -> (block: Note_Block, ok: bool) {

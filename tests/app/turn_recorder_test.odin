@@ -173,7 +173,6 @@ a_hook_event_for_an_unknown_pane_is_deleted :: proc(t: ^testing.T) {
 		cwd      = "C:/work/repo",
 		prompt   = "fix the tests",
 		kind     = .Prompt,
-		written  = 1,
 	}
 	text, encoded := turns.hook_event_encode(event)
 	defer delete(text)

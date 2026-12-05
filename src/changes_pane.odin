@@ -169,8 +169,10 @@ Changes_App :: struct {
 	next_changes_id:  u32,
 	// Zero while no pane is registered, so nothing polls.
 	changes_deadline: time.Tick,
-	// Whether the turn hooks are installed; read from the settings files once, not per pane.
-	turn_hooks:       Changes_Hooks,
+	// Whether the turn hooks were checked in the settings files, and whether a harness that exists lacks
+	// them; read once, not per pane.
+	hooks_checked:    bool,
+	hooks_missing:    bool,
 }
 
 @(require_results)
@@ -257,7 +259,7 @@ changes_pane_create :: proc(
 	}
 	app.next_changes_id += 1
 	pane.id = app.next_changes_id
-	app.turn_hooks = .Unknown
+	app.hooks_checked = false
 	_ = changes_sources_refresh(app, pane)
 	changes_model_changed(app, pane)
 	if app.changes_deadline == {} {
@@ -334,7 +336,7 @@ changes_open :: proc(app: ^App, w: ^Window, placement := Pane_Placement.Split_Au
 }
 
 // The work tree the shown diff's paths are relative to; "" until a read has answered.
-@(private = "file")
+@(private)
 changes_worktree :: proc(pane: ^Changes_Pane) -> string {
 	#partial switch result in pane.model.content {
 	case Result_Query:
@@ -747,7 +749,7 @@ changes_list_highlight :: proc(pane: ^Changes_Pane) -> (identity: string, highli
 @(private = "file", require_results)
 changes_list_identity :: proc(pane: ^Changes_Pane, choice: int) -> string {
 	model := &pane.model
-	return choice < len(model.diff.files) ? changes_file_path(model.diff.files[choice]) : ""
+	return choice < len(model.diff.files) ? views.changes_file_path(model.diff.files[choice]) : ""
 }
 
 // A new result rebuilt the open list's choices: its search runs again over them, and the highlight stays
@@ -798,7 +800,7 @@ changes_file_pick :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, choice: in
 	model, view := &pane.model, &pane.model.view
 	if choice < 0 || choice >= len(model.diff.files) {return}
 	if choice < len(model.faded) && model.faded[choice] {
-		changes_filter_reveal(pane, changes_file_path(model.diff.files[choice]))
+		changes_filter_reveal(pane, views.changes_file_path(model.diff.files[choice]))
 	}
 	index := -1
 	for at, i in model.file_index {
@@ -884,7 +886,7 @@ changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if found {
 		_ = changes_geometry_of(app, w, pane, shown)
 		if top := views.changes_top_file(&pane.state, view); top >= 0 && top < len(view.files) {
-			top_path = strings.clone(changes_file_path(view.files[top]), context.temp_allocator)
+			top_path = strings.clone(views.changes_file_path(view.files[top]), context.temp_allocator)
 		}
 	}
 	changes_filter_ids_resolve(pane)
@@ -892,7 +894,7 @@ changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if found {
 		g := changes_geometry_of(app, w, pane, shown)
 		for file, i in view.files {
-			if top_path == "" || changes_file_path(file) != top_path {continue}
+			if top_path == "" || views.changes_file_path(file) != top_path {continue}
 			pane.state.diff_scroll = views.changes_diff_file_top(&pane.state, view, i)
 			break
 		}

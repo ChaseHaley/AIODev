@@ -77,6 +77,14 @@ note_blocks_split_paragraphs_fences_and_suggestions :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, count, 1) {return}
 	testing.expect_value(t, found[0], views.Note_Block{.Suggestion, "", "suggestion"})
 
+	// A fence longer than three backticks closes only at a run at least as long, so a message that
+	// lengths its fences to hold backticks renders as the block it wrote.
+	found, count = blocks("````odin\nx := ```\n````")
+	if !testing.expect_value(t, count, 1) {return}
+	testing.expect_value(t, found[0], views.Note_Block{.Code, "x := ```", "odin"})
+	testing.expect_value(t, views.note_fence_count("x := ```"), 4)
+	testing.expect_value(t, views.note_fence_count("plain"), 3)
+
 	// A fence that never closes, or never ends its opening line, is text.
 	found, count = blocks("Open ```odin\nx := 1")
 	if !testing.expect_value(t, count, 1) {return}

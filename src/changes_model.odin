@@ -1,5 +1,6 @@
 package main
 
+import "aio:agent"
 import "aio:syntax"
 import "aio:turns"
 import "aio:views"
@@ -37,35 +38,32 @@ Changes_Agent :: struct {
 	ago_len:                     int,
 }
 
-// Whether the turn hooks are installed in the harness settings that exist.
-Changes_Hooks :: enum u8 {
-	Unknown,
-	Present,
-	Missing,
-}
-
-// The five events the turn hooks install, as they follow `turn-hook <harness>` in the command.
+// The harnesses whose turn hooks the panel checks, in the order changes_hooks_missing takes them.
 @(private = "file")
-HOOK_EVENTS :: [?]string{"prompt", "stop", "edit", "tool-start", "tool-end"}
+HOOK_HARNESSES :: [?]agent.Harness{agent.Harness.Claude, agent.Harness.Codex, agent.Harness.Agy}
 
 // Whether a harness settings directory that exists lacks any of the turn hooks. A directory that does
 // not exist is a harness the user does not run, so it offers nothing.
 @(require_results)
 changes_hooks_missing :: proc(claude_directory, codex_directory, agy_directory: string) -> bool {
-	claude := hooks_file_missing(claude_directory, "settings.json", "claude")
-	codex := hooks_file_missing(codex_directory, "hooks.json", "codex")
-	return claude || codex || hooks_file_missing(agy_directory, "hooks.json", "agy")
+	directories := [?]string{claude_directory, codex_directory, agy_directory}
+	for harness, i in HOOK_HARNESSES {
+		if hooks_file_missing(directories[i], harness) {return true}
+	}
+	return false
 }
 
 @(private = "file")
-hooks_file_missing :: proc(directory, file, harness: string) -> bool {
+hooks_file_missing :: proc(directory: string, harness: agent.Harness) -> bool {
+	table := agent.HARNESS_HOOKS
+	hooks := table[harness]
 	if directory == "" || !os.is_dir(directory) {return false}
-	path, err := filepath.join({directory, file}, context.temp_allocator)
+	path, err := filepath.join({directory, hooks.file}, context.temp_allocator)
 	if err != nil {return false}
 	data, read_error := os.read_entire_file(path, context.temp_allocator)
 	if read_error != nil {return true}
-	for event in HOOK_EVENTS {
-		if !strings.contains(string(data), fmt.tprintf("turn-hook %s %s", harness, event)) {return true}
+	for event in agent.Turn_Hook_Event {
+		if !strings.contains(string(data), agent.turn_hook_words(harness, event)) {return true}
 	}
 	return false
 }
@@ -78,20 +76,20 @@ changes_hooks_sync :: proc(app: ^App, model: ^Changes_Model) {
 		model.view.hooks_offer = false
 		return
 	}
-	if app.turn_hooks == .Unknown {
-		missing := changes_hooks_missing(
-			harness_directory("CLAUDE_CONFIG_DIR", ".claude"),
-			harness_directory("CODEX_HOME", ".codex"),
-			agy_config_directory(),
+	if !app.hooks_checked {
+		app.hooks_missing = changes_hooks_missing(
+			harness_hooks_directory(agent.Harness.Claude),
+			harness_hooks_directory(agent.Harness.Codex),
+			harness_hooks_directory(agent.Harness.Agy),
 		)
-		app.turn_hooks = missing ? .Missing : .Present
+		app.hooks_checked = true
 	}
-	model.view.hooks_offer = app.turn_hooks == .Missing
+	model.view.hooks_offer = app.hooks_missing
 }
 
 // The turn hooks were installed or changed on disk: the next look re-reads them, and every pane takes it.
 changes_hooks_refresh :: proc(app: ^App) {
-	app.turn_hooks = .Unknown
+	app.hooks_checked = false
 	for pane in app.changes_panes {changes_hooks_sync(app, &pane.model)}
 	mark_all_dirty(app)
 }
@@ -535,31 +533,18 @@ changes_turn_ages_set :: proc(model: ^Changes_Model, rows: []Turn_Row, now: time
 	}
 }
 
-// The path a file goes by: its new path, or the old one for a deleted file.
-@(require_results)
-changes_file_path :: proc(file: turns.Diff_File) -> string {
-	return file.status == .Deleted || file.new_path == "" ? file.old_path : file.new_path
-}
-
-// The path a renamed or copied file had, which its header shows before the new one; "" for other files.
-@(require_results)
-changes_file_old_path :: proc(file: turns.Diff_File) -> string {
-	moved := file.status == .Renamed || file.status == .Copied
-	return moved && file.old_path != "" && file.old_path != file.new_path ? file.old_path : ""
-}
-
 // The file list's row for a file: its status badge, its name and folder, its marks and its counts. `listed`
 // is the file's entry in file_paths, which ends with the path, so the name and the folder borrow from it.
 @(private = "file", require_results)
 changes_file_row :: proc(file: turns.Diff_File, listed: string, marked, ambiguous: bool) -> ui.Dropdown_Row {
-	path := changes_file_path(file)
+	path := views.changes_file_path(file)
 	path = listed[len(listed) - len(path):]
 	folder, name := "", path
 	if at := strings.last_index_byte(path, '/'); at >= 0 {
 		folder, name = path[:at], path[at + 1:]
 	}
 	row := ui.Dropdown_Row {
-		badge      = changes_status_mark(file.status),
+		badge      = views.changes_file_letter(file.status),
 		badge_tint = views.changes_status_tint(file.status),
 		primary    = name,
 		secondary  = folder,
@@ -581,11 +566,11 @@ changes_files_fill :: proc(pane: ^Changes_Pane, diff: Changes_Diff) -> bool {
 	model := &pane.model
 	model.diff = diff
 	for file, i in diff.files {
-		path := changes_file_path(file)
-		mark := changes_status_mark(file.status)
+		path := views.changes_file_path(file)
+		mark := views.changes_file_letter(file.status)
 		label := fmt.tprintf("%s %s  +%d \u2212%d", mark, path, file.added, file.removed)
 		model.file_labels[i] = changes_clone_text(label)
-		old := changes_file_old_path(file)
+		old := views.changes_file_old_path(file)
 		model.file_paths[i] = changes_clone_text(old != "" ? fmt.tprintf("%s \u2192 %s", old, path) : path)
 		model.file_rows[i] = changes_file_row(file, model.file_paths[i], i < len(diff.marked) && diff.marked[i],
 			i < len(diff.ambiguous) && diff.ambiguous[i])
@@ -608,8 +593,8 @@ changes_view_filter :: proc(pane: ^Changes_Pane) -> bool {
 	model.faded = faded
 	hidden := 0
 	for file, i in files {
-		path := changes_file_path(file)
-		shows := changes_filter_shows(&pane.filter, path, changes_file_old_path(file))
+		path := views.changes_file_path(file)
+		shows := changes_filter_shows(&pane.filter, path, views.changes_file_old_path(file))
 		faded[i] = path not_in pane.revealed && !shows
 		if faded[i] {hidden += 1}
 	}
@@ -661,24 +646,6 @@ changes_view_filter :: proc(pane: ^Changes_Pane) -> bool {
 changes_model_refilter :: proc(pane: ^Changes_Pane) {
 	if !changes_view_filter(pane) {changes_notice_set(&pane.model, .Failed, "Out of memory.")}
 	changes_comments_reanchor(pane)
-}
-
-// The letter a file header shows for a file's status.
-@(private = "file", require_results)
-changes_status_mark :: proc(status: turns.File_Status) -> string {
-	switch status {
-	case .Modified:
-		return "M"
-	case .Added:
-		return "A"
-	case .Deleted:
-		return "D"
-	case .Renamed:
-		return "R"
-	case .Copied:
-		return "C"
-	}
-	return "M"
 }
 
 // Whether some shown file is expanded, which the fold button reads to collapse rather than expand.
@@ -889,7 +856,7 @@ changes_model_changed :: proc(app: ^App, pane: ^Changes_Pane) {
 	view.scope = pane.scope
 	changes_agent_learn(app, pane)
 	changes_source_label_set(pane)
-	if model.recording != app.settings.turns.record {app.turn_hooks = .Unknown}
+	if model.recording != app.settings.turns.record {app.hooks_checked = false}
 	model.recording = app.settings.turns.record
 	changes_hooks_sync(app, model)
 	if model.loaded && model.shown != pane.scope {changes_model_clear(pane)}
@@ -1006,7 +973,7 @@ changes_turns_live :: proc(app: ^App, repositories: []string) {
 
 // Recording was turned on or off, or recorded turns were deleted.
 changes_recording_changed :: proc(app: ^App) {
-	app.turn_hooks = .Unknown
+	app.hooks_checked = false
 	for pane in app.changes_panes {
 		changes_model_changed(app, pane)
 	}

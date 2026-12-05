@@ -979,14 +979,24 @@ stats_draw :: proc(
 	return plus_x, status
 }
 
+// The path a file goes by: its new path, or the old one for a deleted file.
+@(require_results)
+changes_file_path :: proc(file: tr.Diff_File) -> string {
+	return file.status == .Deleted || file.new_path == "" ? file.old_path : file.new_path
+}
+
+// The path a renamed or copied file had, which its header shows before the new one; "" for other files.
+@(require_results)
+changes_file_old_path :: proc(file: tr.Diff_File) -> string {
+	moved := file.status == .Renamed || file.status == .Copied
+	return moved && file.old_path != "" && file.old_path != file.new_path ? file.old_path : ""
+}
+
 // The text of a file header: the path, or old and new for a rename or copy.
 @(private = "file")
 file_label :: proc(buf: []u8, f: ^tr.Diff_File) -> string {
-	if (f.status == .Renamed || f.status == .Copied) && f.old_path != f.new_path && f.old_path != "" {
-		return fmt.bprintf(buf, "%s → %s", f.old_path, f.new_path)
-	}
-	if f.status == .Deleted || f.new_path == "" {return ui.clip_bytes(f.old_path, len(buf))}
-	return ui.clip_bytes(f.new_path, len(buf))
+	if old := changes_file_old_path(f^); old != "" {return fmt.bprintf(buf, "%s → %s", old, f.new_path)}
+	return ui.clip_bytes(changes_file_path(f^), len(buf))
 }
 
 // The colour role of a file's status: modified warns, added is a success, deleted an error, and renamed
@@ -1005,22 +1015,28 @@ changes_status_tint :: proc(status: tr.File_Status) -> ui.Dropdown_Tint {
 	return .Warning
 }
 
+// The letter a file shows for its status.
+@(require_results)
+changes_file_letter :: proc(status: tr.File_Status) -> string {
+	switch status {
+	case .Modified:
+		return "M"
+	case .Added:
+		return "A"
+	case .Deleted:
+		return "D"
+	case .Renamed:
+		return "R"
+	case .Copied:
+		return "C"
+	}
+	return "M"
+}
+
 @(private = "file")
 status_mark :: proc(status: tr.File_Status, theme: Theme) -> (mark: string, color: render.Color) {
 	color = ui.dropdown_tint_color(theme, changes_status_tint(status))
-	switch status {
-	case .Modified:
-		return "M", color
-	case .Added:
-		return "A", color
-	case .Deleted:
-		return "D", color
-	case .Renamed:
-		return "R", color
-	case .Copied:
-		return "C", color
-	}
-	return "M", color
+	return changes_file_letter(status), color
 }
 
 @(private)
