@@ -352,8 +352,7 @@ control_cli_reply :: proc(outcome: Outcome, json_output: bool) -> control.Respon
 			document.prompt = payload.prompt
 		}
 		builder := strings.builder_make(context.temp_allocator)
-		options: json.Marshal_Options
-		if json.marshal_to_builder(&builder, document, &options) != nil {
+		if !cli_protocol.reply_write(&builder, document) {
 			return cli_protocol.response(.Failed, "not enough memory for the reply")
 		}
 		if raw_result != "" {

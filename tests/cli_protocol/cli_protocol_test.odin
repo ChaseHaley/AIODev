@@ -1,5 +1,6 @@
 package cli_protocol_test
 
+import "core:strings"
 import "core:testing"
 import "aio:cli_protocol"
 import "aio:control"
@@ -54,4 +55,15 @@ build_text_names_release_or_dev :: proc(t: ^testing.T) {
 	testing.expect_value(t, release, "0.10.0 (4dc71c8, release)")
 	development := cli_protocol.build_text("", "510462e+dirty", "verify", context.temp_allocator)
 	testing.expect_value(t, development, "dev (510462e+dirty, verify)")
+}
+
+@(test)
+unwritten_reply_is_the_struct_it_names :: proc(t: ^testing.T) {
+	reply := cli_protocol.Reply_Json {
+		status = u8(cli_protocol.Status.Failed),
+		error  = "not enough memory for the reply",
+	}
+	b := strings.builder_make(context.temp_allocator)
+	testing.expect(t, cli_protocol.reply_write(&b, reply))
+	testing.expect_value(t, strings.to_string(b), cli_protocol.REPLY_UNWRITTEN)
 }

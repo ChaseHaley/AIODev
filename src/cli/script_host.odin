@@ -454,5 +454,11 @@ config_problem :: proc(b: ^strings.Builder, root, file: string, line: int, messa
 
 @(private)
 config_check_refuse :: proc(_: rawptr, _: u32, _, _, _: string) -> string {
-	return `{"ok":false,"status":1,"error":"commands do not run in aio config check"}`
+	reply := cli_protocol.Reply_Json {
+		status = u8(cli_protocol.Status.Failed),
+		error  = "commands do not run in aio config check",
+	}
+	b := strings.builder_make(context.temp_allocator)
+	if !cli_protocol.reply_write(&b, reply) {return cli_protocol.REPLY_UNWRITTEN}
+	return strings.to_string(b)
 }

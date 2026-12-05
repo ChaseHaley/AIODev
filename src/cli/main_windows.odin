@@ -245,12 +245,12 @@ version :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 			text   = response.ok ? fmt.tprintf("%s\n%s", line, response.text) : line,
 		}
 		if !response.ok {reply.error = response.text}
-		text, err := json.marshal(reply, {}, context.temp_allocator)
-		if err != nil {
+		b := strings.builder_make(context.temp_allocator)
+		if !cli_protocol.reply_write(&b, reply) {
 			fmt.eprintln("aio: not enough memory for the reply")
 			return .Failed
 		}
-		fmt.println(string(text))
+		fmt.println(strings.to_string(b))
 	} else if response.ok {
 		fmt.println(response.text)
 	} else if response.text != "" {
@@ -419,16 +419,12 @@ help_print :: proc(report: cli_protocol.Command_Report, json_output: bool) -> cl
 		fmt.println(strings.to_string(b))
 		return .Ok
 	}
-	data, err := json.marshal(
-		cli_protocol.Reply_Json{ok = true, commands = {report}},
-		{},
-		context.temp_allocator,
-	)
-	if err != nil {
+	b := strings.builder_make(context.temp_allocator)
+	if !cli_protocol.reply_write(&b, cli_protocol.Reply_Json{ok = true, commands = {report}}) {
 		fmt.eprintln("aio: not enough memory for the help")
 		return .Failed
 	}
-	fmt.println(string(data))
+	fmt.println(strings.to_string(b))
 	return .Ok
 }
 
@@ -451,8 +447,13 @@ wait :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 		return .Failed
 	}
 	// The screen is read with soft-wrapped rows joined, so text split by a wrap still matches.
-	read_args := [4]string{cli_protocol.PANE_READ_COMMAND, "--unwrap", "--pane", o.wait.pane}
-	status_args := [3]string{cli_protocol.PANE_STATUS_COMMAND, "--pane", o.wait.pane}
+	read_args := [4]string{
+		cli_protocol.PANE_READ_COMMAND,
+		cli_protocol.UNWRAP_OPTION,
+		cli_protocol.PANE_OPTION_WORD,
+		o.wait.pane,
+	}
+	status_args := [3]string{cli_protocol.PANE_STATUS_COMMAND, cli_protocol.PANE_OPTION_WORD, o.wait.pane}
 	query_args := o.wait.exit ? status_args[:] : read_args[:]
 	query := Options {
 		json = o.wait.exit,
@@ -499,7 +500,14 @@ wait :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 			if polls == 0 || digest != screen {screen, changed = digest, time.tick_now()}
 			quiet := time.tick_since(changed) >= time.Duration(o.wait.idle_ms) * time.Millisecond
 			if quiet && wait_found(o.wait, pattern, response.text) {
-				if o.json {fmt.println(`{"ok":true,"status":0}`)}
+				if o.json {
+					b := strings.builder_make(context.temp_allocator)
+					if !cli_protocol.reply_write(&b, cli_protocol.Reply_Json{ok = true}) {
+						fmt.println(cli_protocol.REPLY_UNWRITTEN)
+						return .Failed
+					}
+					fmt.println(strings.to_string(b))
+				}
 				return .Ok
 			}
 		}

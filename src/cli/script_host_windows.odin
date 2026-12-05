@@ -318,10 +318,9 @@ unreachable_reply :: proc(status: cli_protocol.Status) -> string {
 		status = u8(status),
 		error  = "AIODev is not reachable",
 	}
-	builder := strings.builder_make(context.temp_allocator)
-	options: json.Marshal_Options
-	if json.marshal_to_builder(&builder, reply, &options) != nil {return ""}
-	return strings.to_string(builder)
+	b := strings.builder_make(context.temp_allocator)
+	if !cli_protocol.reply_write(&b, reply) {return cli_protocol.REPLY_UNWRITTEN}
+	return strings.to_string(b)
 }
 
 // Backend.interest: subscribes again only when the script wants a kind the stream lacks.

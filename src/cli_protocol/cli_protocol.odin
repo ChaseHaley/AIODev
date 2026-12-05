@@ -50,6 +50,10 @@ EVENTS_COMMAND :: "app.events"
 APP_NAME :: "AIODev"
 FIELDS_OPTION :: "--fields"
 ORIGIN_OPTION :: "--origin"
+// The option that names a command's target pane, and pane.read's option that rejoins soft-wrapped rows;
+// `aio wait` polls those two commands with them.
+PANE_OPTION_WORD :: "--pane"
+UNWRAP_OPTION :: "--unwrap"
 
 // The build every executable embeds. build.ps1 passes the same values to the app and to aio in one
 // build run, so the two report the same build exactly when they came from it. A direct odin build,
@@ -359,7 +363,7 @@ Option_Report :: struct {
 
 // Every command takes --pane; aio wait reads the same targets.
 PANE_OPTION :: Option_Report {
-	option      = "--pane <pane>",
+	option      = PANE_OPTION_WORD + " <pane>",
 	description = "the pane to act on: a pane id, a pane name, here or focused",
 	default     = "here (the pane aio runs in), or the focused pane outside AIODev",
 	example     = "--pane 3",
@@ -417,3 +421,15 @@ Reply_Json :: struct {
 	prompt:     Maybe(u64) `json:"prompt,omitempty"`,
 	view:       Maybe(View_Report) `json:"view,omitempty"`,
 }
+
+// Writes a reply document; false when the builder's allocator cannot hold it.
+@(require_results)
+reply_write :: proc(b: ^strings.Builder, reply: Reply_Json) -> bool {
+	options: json.Marshal_Options
+	return json.marshal_to_builder(b, reply, &options) == nil
+}
+
+// The reply a caller answers with when no memory was left to write one: a script and aio both still
+// read a document, and it says what went wrong. Built by reply_write in the tests, so its shape
+// follows Reply_Json.
+REPLY_UNWRITTEN :: `{"ok":false,"status":1,"error":"not enough memory for the reply"}`
