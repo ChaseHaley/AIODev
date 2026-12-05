@@ -16,6 +16,9 @@ import "cosmos:host"
 // await_response, which stays unbounded.
 SERVER_IO_TIMEOUT_MS :: 5000
 
+// A client waits this long for a reply, or a wait or run's own timeout plus the protocol's margin.
+CLIENT_TIMEOUT_MS :: 15000
+
 // Pipe instances, each serving one client at a time; a client beyond them waits in connect. Requests
 // from every connection queue for the app, which polls them in turn.
 MAX_SERVER_CLIENTS :: 16
@@ -885,7 +888,7 @@ close :: proc(c: ^Client) {
 }
 
 @(require_results)
-call :: proc(c: ^Client, args: []string, timeout_ms: int = 15000) -> (Response, Error) {
+call :: proc(c: ^Client, args: []string, timeout_ms: int = CLIENT_TIMEOUT_MS) -> (Response, Error) {
 	if c.pipe == nil {return {}, .Closed}
 	if timeout_ms < 0 || timeout_ms > int(max(i32)) {return {}, .Invalid_Argument}
 	if len(args) > MAX_ARGUMENTS {return {}, .Protocol}

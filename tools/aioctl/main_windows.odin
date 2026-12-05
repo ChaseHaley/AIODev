@@ -12,6 +12,11 @@ import "aio:instance"
 import "cosmos:platform"
 import "aio:verify_protocol"
 
+@(private)
+LAUNCH_DEADLINE_MS :: 20000
+@(private)
+STOP_WAIT_MS :: 5000
+
 // repo and executable are this repository's verify build outputs: executable is the one this
 // instance runs, the windowed verify build until a headless launch or record names the headless
 // one. files holds the instance's own storage under data, as the app resolves it.
@@ -123,7 +128,7 @@ start :: proc() -> int {
 	defer control.close(&c)
 	request, parse_error := verify_protocol.parse(o.args)
 	defer verify_protocol.request_destroy(&request)
-	timeout := verify_protocol.CLIENT_TIMEOUT_MS
+	timeout := control.CLIENT_TIMEOUT_MS
 	if parse_error.advice == "" { timeout = verify_protocol.client_timeout_ms(request) }
 	response, call_error := control.call(&c, o.args, timeout)
 	defer control.response_destroy(&response)
@@ -143,28 +148,34 @@ show_help :: proc(args: []string) -> int {
 	switch command {
 	case "": fmt.print(USAGE)
 	case "launch":
-		fmt.print(
-			`launch [--fresh] [--settings <file>] [--shell <command>] [--size <cols>x<rows>] [--keep-env]
-       [--keep-layout]
+		fmt.printf(
+			`%s
 Starts build\aiodev-verify.exe without activation; refuses an existing named instance.
 --headless starts build\headless\aiodev-headless.exe instead: the same harness with no window on the
 desktop, bundled fonts on WARP and an in-memory clipboard, tray and notifications (state os.*).
 AIOCTL_HEADLESS=1 in the environment does the same for every launch, so existing scripts run headless.
 Later commands use whichever executable the instance was launched with.
 Data and evidence: <repo>\build\verify\<name>\; --fresh deletes only that directory.
-Defaults: pwsh -NoLogo -NoProfile -NoExit with isolated PSReadLine history and predictions off;
-repository directory, Cascadia Mono, blink off, 120x32.
+Defaults: %s with isolated PSReadLine history and predictions off;
+repository directory, %s, blink off, %dx%d.
 History is saved to <data dir>\history.txt; apostrophes in the path are escaped for PowerShell.
 --shell is written unchanged; doctor warns: shell history not isolated (custom --shell).
 --settings is copied unchanged; doctor warns that its shell history is not isolated.
-Size dimensions are 1..1000.
+Size dimensions are 1..%d.
 --settings copies a settings file instead; omit --shell and --size when using it.
 The saved workspace layout is deleted so each launch starts with one tab, unless --keep-layout.
 NO_COLOR is removed unless --keep-env. Tries job breakaway, then retries without it.
-Readiness: matching pipe PID, ping, wait text "PS ", wait idle; overall deadline 20 seconds.
+Readiness: matching pipe PID, ping, wait text "PS ", wait idle; overall deadline %d seconds.
 Failure stops the launched process and prints log tails. Success:
 launched <name> pid=<pid> ready=<ms>ms build=<id> data=<dir>
 `,
+			LAUNCH_USAGE,
+			DEFAULT_SHELL,
+			DEFAULT_FONT_FAMILY,
+			DEFAULT_COLUMNS,
+			DEFAULT_ROWS,
+			verify_protocol.MAX_GRID_DIMENSION,
+			LAUNCH_DEADLINE_MS / 1000,
 		)
 		return 0
 	case "doctor":
@@ -175,11 +186,11 @@ One ok, warn, or fail line per check. Any fail exits 1; warnings alone exit 0.
 `)
 		return 0
 	case "stop":
-		fmt.print(`stop
-Requests tray quit, waits 5 seconds, then terminates only the verified recorded process if needed.
+		fmt.printf(`stop
+Requests tray quit, waits %d seconds, then terminates only the verified recorded process if needed.
 Checks surviving child processes; keeps the data directory and logs. Any survivors fail.
 Output: stopped <name> pid=<pid> forced=<true|false> children=<n> data=<dir>
-`)
+`, STOP_WAIT_MS / 1000)
 		return 0
 	}
 	b, allocation_error := strings.builder_make()
@@ -512,7 +523,7 @@ launch :: proc(o: Options, p: Paths) -> int {
 		log.errorf("ResumeThread failed: %v", w.GetLastError())
 		return fail("cannot resume the launched process; inspect OS errors and retry")
 	}
-	deadline :: 20000
+	deadline :: LAUNCH_DEADLINE_MS
 	connect_timeout := deadline-int(time.tick_since(start_time)/time.Millisecond)
 	if connect_timeout <= 0 { return fail("launch deadline expired; inspect the log tails") }
 	launch_identity := Record{pid = info.dwProcessId, created = created, executable = p.executable}
@@ -581,7 +592,7 @@ stop :: proc(o: Options, p: Paths, r: Record, h: w.HANDLE) -> int {
 		control.response_destroy(&response)
 		control.close(&c)
 	} else { log.warnf("quit pipe unavailable (%v); waiting before forced cleanup", err) }
-	result := w.WaitForSingleObject(h, 5000)
+	result := w.WaitForSingleObject(h, STOP_WAIT_MS)
 	if result == w.WAIT_FAILED {
 		log.errorf("WaitForSingleObject failed: %v", w.GetLastError())
 		return fail("cannot wait for exit; retry stop")

@@ -14,6 +14,12 @@ import "aio:control"
 @(require) import "aio:views"
 import "cosmos:ui"
 
+// Answers an encoded command line the way control_cli_tick does: decode once, then answer.
+control_answer :: proc(state: ^app.App, args: []string) -> control.Response {
+	request, well_formed := cli_protocol.request_decode(args)
+	return app.control_cli_answer(state, request, well_formed)
+}
+
 @(private = "file")
 cli_sync_quietly :: proc(state: ^app.App) {
 	// A failed start logs an error, which the test runner would count as a failure.

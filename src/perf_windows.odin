@@ -20,7 +20,7 @@ _ :: render
 _ :: strings
 
 // Timing evidence: format the counters recorded in the App's perf.Stats and in the packages that
-// own the remaining counters, in verify_protocol.PERF_REPLY_FORMAT's order.
+// own the remaining counters, in verify_protocol.PERF_REPLY_LINES' order.
 
 when AIO_CONTROL {
 	// The owner a counter's --reset goes to, in the order the resets run.
@@ -56,7 +56,7 @@ when AIO_CONTROL {
 		shape_calls := font.shape_calls(app.fonts)
 		hits, misses := glyphs.glyph_counts(&app.cache)
 		display := perf_display(app)
-		// One entry per PERF_REPLY_FORMAT verb, in its order. frames.presented here is
+		// One entry per PERF_REPLY_LINES verb, in its order. frames.presented here is
 		// perf.Stats.presented; Verify.frames documents how it differs from state's key.
 		counters := [?]Perf_Counter {
 			{s.presented, .Frames},
@@ -86,6 +86,7 @@ when AIO_CONTROL {
 			{f64(display.report.offset_min) / 1e3, .Display},
 			{f64(display.report.offset_max) / 1e3, .Display},
 		}
+		#assert(len(counters) == len(verify_protocol.PERF_REPLY_LINES))
 		values: [len(counters)]any
 		owners: bit_set[Perf_Owner]
 		for counter, i in counters {
@@ -93,8 +94,12 @@ when AIO_CONTROL {
 			owners += {counter.owner}
 		}
 		buffer: [1024]u8
-		text := fmt.bprintf(buffer[:], verify_protocol.PERF_REPLY_FORMAT, ..values[:])
-		if _, err := append(&out.buf, ..transmute([]u8)text); err != nil {
+		written := 0
+		for line, i in verify_protocol.PERF_REPLY_LINES {
+			text := fmt.bprintf(buffer[written:], line, values[i])
+			written += len(text)
+		}
+		if _, err := append(&out.buf, ..buffer[:written]); err != nil {
 			return verify_protocol.explain(out, "not enough memory for the perf reply", .Out_Of_Memory)
 		}
 		if !request.reset {return .None}

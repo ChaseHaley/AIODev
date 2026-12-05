@@ -46,7 +46,7 @@ command_payloads_select_catalogue_usage_and_empty_panes :: proc(t: ^testing.T) {
 	one := app.command_execute(&state, app.Control_Request{}, catalogue)
 	usage, is_usage := one.payload.(app.Outcome_Usage)
 	if !testing.expect(t, is_usage) {return}
-	reply := app.control_cli_answer(&state, {"", "text", "", cli_protocol.CATALOGUE_COMMAND, "pane.send"})
+	reply := control_answer(&state, {"", "text", "", cli_protocol.CATALOGUE_COMMAND, "pane.send"})
 	testing.expect(t, strings.has_prefix(reply.text, fmt.tprintf("%s\n%s\n", usage.usage, usage.title)))
 	expected := cli_protocol.Reply_Json {
 		ok = true,
@@ -54,7 +54,7 @@ command_payloads_select_catalogue_usage_and_empty_panes :: proc(t: ^testing.T) {
 	}
 	encoded, err := json.marshal(expected, {}, context.temp_allocator)
 	if !testing.expect_value(t, err, nil) {return}
-	json_reply := app.control_cli_answer(&state, {"", "json", "", cli_protocol.CATALOGUE_COMMAND, "pane.send"})
+	json_reply := control_answer(&state, {"", "json", "", cli_protocol.CATALOGUE_COMMAND, "pane.send"})
 	testing.expect_value(t, json_reply.text, string(encoded))
 }
 
@@ -75,7 +75,7 @@ command_help_describes_every_option :: proc(t: ^testing.T) {
 	)
 	profiles.default_id = "cmd"
 	split := commands.find(&state.registry, "pane.split")
-	reply := app.control_cli_answer(&state, {"", "text", "", cli_protocol.CATALOGUE_COMMAND, "pane.split"})
+	reply := control_answer(&state, {"", "text", "", cli_protocol.CATALOGUE_COMMAND, "pane.split"})
 	if !testing.expect(t, reply.ok) {return}
 	lines, split_error := strings.split_lines(reply.text, context.temp_allocator)
 	if !testing.expect_value(t, split_error, nil) {return}
@@ -100,9 +100,9 @@ command_help_describes_every_option :: proc(t: ^testing.T) {
 		}
 		i += 1
 	}
-	send := app.control_cli_answer(&state, {"", "text", "", cli_protocol.CATALOGUE_COMMAND, "pane.send"})
+	send := control_answer(&state, {"", "text", "", cli_protocol.CATALOGUE_COMMAND, "pane.send"})
 	testing.expectf(t, strings.contains(send.text, "the text to type; required; example: "), "%q", send.text)
-	json_reply := app.control_cli_answer(&state, {"", "json", "", cli_protocol.CATALOGUE_COMMAND, "pane.split"})
+	json_reply := control_answer(&state, {"", "json", "", cli_protocol.CATALOGUE_COMMAND, "pane.split"})
 	document: cli_protocol.Reply_Json
 	parsed := json.unmarshal_string(json_reply.text, &document, allocator = context.temp_allocator)
 	if !testing.expect_value(t, parsed, nil) {return}

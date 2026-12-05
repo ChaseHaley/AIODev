@@ -61,7 +61,7 @@ pane_io_reply :: proc(t: ^testing.T, state: ^app.App, args: ..string) -> cli_pro
 	words := make([dynamic]string, context.temp_allocator)
 	append(&words, "", "json", "")
 	append(&words, ..args)
-	response := app.control_cli_answer(state, words[:])
+	response := control_answer(state, words[:])
 	reply: cli_protocol.Reply_Json
 	testing.expect_value(t, json.unmarshal_string(response.text, &reply, allocator = context.temp_allocator), nil)
 	return reply

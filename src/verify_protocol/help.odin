@@ -18,33 +18,34 @@ Client commands launch, doctor, and stop are documented by aioctl.
 
 // The perf reply, one key=value line per counter in the order the perf help lists them. Times are
 // milliseconds, except the display keys, which are microseconds.
-PERF_REPLY_FORMAT ::
-	"frames.presented=%d\n" +
-	"frames.built=%d\n" +
-	"frame.build.p50=%.3f\n" +
-	"frame.build.p95=%.3f\n" +
-	"frame.build.max=%.3f\n" +
-	"frame.render.p50=%.3f\n" +
-	"frame.render.p95=%.3f\n" +
-	"frame.render.max=%.3f\n" +
-	"input.latency.last=%.3f\n" +
-	"input.latency.p50=%.3f\n" +
-	"input.latency.p95=%.3f\n" +
-	"input.latency.max=%.3f\n" +
-	"pty.bytes=%d\n" +
-	"pty.bytes_per_second=%.3f\n" +
-	"shape.calls=%d\n" +
-	"glyph.hits=%d\n" +
-	"glyph.misses=%d\n" +
-	"idle.presents=%d\n" +
-	"uptime.ms=%d\n" +
-	"display.period.us=%.3f\n" +
-	"motion.frames=%d\n" +
-	"motion.confirmed=%d\n" +
-	"motion.repeated=%d\n" +
-	"motion.display_skipped=%d\n" +
-	"motion.offset.min.us=%.3f\n" +
-	"motion.offset.max.us=%.3f\n"
+PERF_REPLY_LINES :: [?]string {
+	"frames.presented=%d\n",
+	"frames.built=%d\n",
+	"frame.build.p50=%.3f\n",
+	"frame.build.p95=%.3f\n",
+	"frame.build.max=%.3f\n",
+	"frame.render.p50=%.3f\n",
+	"frame.render.p95=%.3f\n",
+	"frame.render.max=%.3f\n",
+	"input.latency.last=%.3f\n",
+	"input.latency.p50=%.3f\n",
+	"input.latency.p95=%.3f\n",
+	"input.latency.max=%.3f\n",
+	"pty.bytes=%d\n",
+	"pty.bytes_per_second=%.3f\n",
+	"shape.calls=%d\n",
+	"glyph.hits=%d\n",
+	"glyph.misses=%d\n",
+	"idle.presents=%d\n",
+	"uptime.ms=%d\n",
+	"display.period.us=%.3f\n",
+	"motion.frames=%d\n",
+	"motion.confirmed=%d\n",
+	"motion.repeated=%d\n",
+	"motion.display_skipped=%d\n",
+	"motion.offset.min.us=%.3f\n",
+	"motion.offset.max.us=%.3f\n",
+}
 
 @(private)
 put_attribute_names :: proc(

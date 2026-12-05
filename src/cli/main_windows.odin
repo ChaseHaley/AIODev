@@ -18,8 +18,6 @@ import "core:time"
 @(private)
 CONNECT_TIMEOUT_MS :: 1000
 @(private)
-CALL_TIMEOUT_MS :: 15000
-@(private)
 WAIT_INTERVAL :: 100 * time.Millisecond
 // How long aio events waits for a line before it checks for Ctrl+C again.
 @(private)
@@ -284,7 +282,7 @@ send_on :: proc(
 	if check_build {
 		version_command := [1]string{cli_protocol.VERSION_COMMAND}
 		query := cli_protocol.request_encode({command = version_command[:]}, context.temp_allocator)
-		reply, reply_error := control.call(client, query, CALL_TIMEOUT_MS)
+		reply, reply_error := control.call(client, query, control.CLIENT_TIMEOUT_MS)
 		if reply_error != .None {
 			fmt.eprintfln("aio: lost the connection to AIODev (%v)", reply_error)
 			return {}, .Unreachable
@@ -292,7 +290,7 @@ send_on :: proc(
 		if warning := build_warning(own_build(), reply.ok ? reply.text : "", context.temp_allocator);
 		   warning != "" {fmt.eprintln(warning)}
 	}
-	response, call_error := control.call(client, request, CALL_TIMEOUT_MS)
+	response, call_error := control.call(client, request, control.CLIENT_TIMEOUT_MS)
 	if call_error != .None {
 		fmt.eprintfln("aio: lost the connection to AIODev (%v)", call_error)
 		return {}, .Unreachable
@@ -309,7 +307,7 @@ lua_path_ask :: proc(client: ^control.Client) -> string {
 		command = command[:],
 	}
 	query := cli_protocol.request_encode(request, context.temp_allocator)
-	reply, err := control.call(client, query, CALL_TIMEOUT_MS)
+	reply, err := control.call(client, query, control.CLIENT_TIMEOUT_MS)
 	if err != .None || !reply.ok {return ""}
 	return reply.text
 }
@@ -378,7 +376,7 @@ stream_events :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 	if status != .Ok {return status}
 	defer control.close(&client)
 	subscription := request(o, caller, "", context.temp_allocator)
-	response, err := control.subscribe(&client, subscription, CALL_TIMEOUT_MS)
+	response, err := control.subscribe(&client, subscription, control.CLIENT_TIMEOUT_MS)
 	if err != .None {
 		if sync.atomic_load(&interrupted) {return .Interrupted}
 		fmt.eprintfln("aio: lost the connection to AIODev (%v)", err)

@@ -104,7 +104,7 @@ control_cli_tick :: proc(app: ^App) {
 		if well_formed && len(request.command) > 0 && request.command[0] == cli_protocol.EVENTS_COMMAND {
 			response = control_cli_subscribe(app, server, message.id, request)
 		} else {
-			response = control_cli_answer(app, message.args)
+			response = control_cli_answer(app, request, well_formed)
 		}
 		err := control.respond(server, message.id, response)
 		control.message_destroy(message)
@@ -224,8 +224,11 @@ control_cli_event_name :: proc(kind: events.Kind) -> string {
 }
 
 @(require_results)
-control_cli_answer :: proc(app: ^App, args: []string) -> control.Response {
-	request, well_formed := cli_protocol.request_decode(args)
+control_cli_answer :: proc(
+	app: ^App,
+	request: cli_protocol.Request,
+	well_formed: bool,
+) -> control.Response {
 	if !well_formed {
 		return control_cli_reply(
 			outcome_failure(.Usage, "malformed request; use the aio that came with this AIODev"),

@@ -1,6 +1,7 @@
 package verify_protocol
 
 import "aio:commands"
+import "aio:control"
 import "aio:draws"
 import "cosmos:colour"
 import "cosmos:input"
@@ -25,9 +26,10 @@ MIN_DPI :: 48
 MAX_DPI :: 768
 // Every number on the wire, milliseconds and signed coordinates included, fits a signed 32-bit int.
 MAX_NUMBER :: int(max(i32))
-// A client waits this long for a reply, or a wait or run's own timeout plus REPLY_MARGIN_MS.
-CLIENT_TIMEOUT_MS :: 15000
 REPLY_MARGIN_MS :: 1000
+// The default wait and run timeouts must answer within a client's own timeout.
+#assert(WAIT_TIMEOUT_MS + REPLY_MARGIN_MS <= control.CLIENT_TIMEOUT_MS)
+#assert(RUN_TIMEOUT_MS + REPLY_MARGIN_MS <= control.CLIENT_TIMEOUT_MS)
 Position :: struct {
 	x, y: int,
 }
@@ -629,7 +631,7 @@ request_destroy :: proc(r: ^Request) {
 }
 
 // How long a client waits for a request's reply: a wait or run's own timeout plus REPLY_MARGIN_MS,
-// otherwise CLIENT_TIMEOUT_MS.
+// otherwise control.CLIENT_TIMEOUT_MS.
 @(require_results)
 client_timeout_ms :: proc(request: Request) -> int {
 	#partial switch r in request {
@@ -638,7 +640,7 @@ client_timeout_ms :: proc(request: Request) -> int {
 	case Run:
 		return min(r.timeout_ms, MAX_NUMBER - REPLY_MARGIN_MS) + REPLY_MARGIN_MS
 	}
-	return CLIENT_TIMEOUT_MS
+	return control.CLIENT_TIMEOUT_MS
 }
 
 @(require_results)
@@ -887,6 +889,18 @@ parse :: proc(args: []string, allocator := context.allocator) -> (Request, Parse
 	return {}, bad
 }
 
+// Reads the --px or --screen flag that says what a position's units are.
+@(private, require_results)
+parse_units :: proc(flag: string) -> (pixels, screen: bool, ok: bool) {
+	switch flag {
+	case "--px":
+		return true, false, true
+	case "--screen":
+		return false, true, true
+	}
+	return false, false, false
+}
+
 @(private, require_results)
 parse_drag :: proc(args: []string) -> (Request, Parse_Error) {
 	bad := Parse_Error{args[0], "use drag enter|over <pos> [--px|--screen] or drag leave; see help drag"}
@@ -903,8 +917,9 @@ parse_drag :: proc(args: []string) -> (Request, Parse_Error) {
 		position = position,
 	}
 	if len(args) == 4 {
-		if args[3] != "--px" && args[3] != "--screen" {return {}, {args[3], "use --px or --screen"}}
-		d.pixels, d.screen = args[3] == "--px", args[3] == "--screen"
+		pixels, screen, valid := parse_units(args[3])
+		if !valid {return {}, {args[3], "use --px or --screen"}}
+		d.pixels, d.screen = pixels, screen
 	}
 	return d, {}
 }
@@ -919,8 +934,8 @@ parse_drop :: proc(args: []string) -> (Request, Parse_Error) {
 		position = position,
 	}
 	first := 2
-	if args[first] == "--px" || args[first] == "--screen" {
-		d.pixels, d.screen = args[first] == "--px", args[first] == "--screen"
+	if pixels, screen, valid := parse_units(args[first]); valid {
+		d.pixels, d.screen = pixels, screen
 		first += 1
 	}
 	if first >= len(args) {return {}, bad}
@@ -974,10 +989,12 @@ parse_mouse :: proc(args: []string) -> (Request, Parse_Error) {
 	seen_button, seen_mods := false, false
 	for i < len(args) {
 		option := args[i]
-		if (option == "--px" || option == "--screen") && !m.pixels && !m.screen {
-			m.pixels, m.screen = option == "--px", option == "--screen"
-			i += 1
-			continue
+		if !m.pixels && !m.screen {
+			if pixels, screen, valid := parse_units(option); valid {
+				m.pixels, m.screen = pixels, screen
+				i += 1
+				continue
+			}
 		}
 		if i + 1 >= len(args) {return {}, {option, "supply an option value; see help mouse"}}
 		s := args[i + 1]

@@ -41,7 +41,7 @@ layout_apply_opens_a_tab_of_named_panes_or_nothing :: proc(t: ^testing.T) {
 	folder := filepath.dir(cleaned)
 
 	// A relative file is aio's; the reply lists the new panes column by column, top to bottom.
-	reply := app.control_cli_answer(&state, {"", "text", directory, "layout.apply", "layout.json"})
+	reply := control_answer(&state, {"", "text", directory, "layout.apply", "layout.json"})
 	if !testing.expectf(t, reply.ok, "layout.apply: %s", reply.text) {return}
 	if !testing.expect_value(t, len(workspace.tabs), 2) {return}
 	testing.expect_value(t, workspace.selected, 0)
@@ -82,7 +82,7 @@ layout_apply_opens_a_tab_of_named_panes_or_nothing :: proc(t: ^testing.T) {
 			testing.expectf(t, false, "unexpected pane %v", pane)
 		}
 	}
-	json_reply := app.control_cli_answer(&state, {"", "json", directory, "layout.apply", "--focus", layout_path})
+	json_reply := control_answer(&state, {"", "json", directory, "layout.apply", "--focus", layout_path})
 	testing.expectf(t, json_reply.ok && strings.contains(json_reply.text, `"panes":[{"id":`), "%s", json_reply.text)
 	testing.expect_value(t, workspace.selected, 2)
 
@@ -100,13 +100,13 @@ layout_apply_opens_a_tab_of_named_panes_or_nothing :: proc(t: ^testing.T) {
 	}
 	for item in cases {
 		if !testing.expect_value(t, os.write_entire_file(layout_path, item.text), nil) {return}
-		failed := app.control_cli_answer(&state, {"", "text", "", "layout.apply", layout_path})
+		failed := control_answer(&state, {"", "text", "", "layout.apply", layout_path})
 		testing.expectf(t, failed.status == u8(item.status), "%s: %v %s", item.text, failed.status, failed.text)
 		testing.expect(t, strings.contains(failed.text, "columns[") || strings.contains(failed.text, "rows"))
 		testing.expect_value(t, len(workspace.tabs), tabs)
 		testing.expect_value(t, len(state.sessions), sessions)
 	}
-	missing := app.control_cli_answer(&state, {"", "text", directory, "layout.apply", "missing.json"})
+	missing := control_answer(&state, {"", "text", directory, "layout.apply", "missing.json"})
 	testing.expect_value(t, missing.status, u8(cli_protocol.Status.Failed))
 	testing.expect_value(t, len(workspace.tabs), tabs)
 }

@@ -313,7 +313,15 @@ host_command :: proc(data: rawptr, pane: u32, name, fields, origin: string) -> s
 
 @(private, require_results)
 unreachable_reply :: proc(status: cli_protocol.Status) -> string {
-	return fmt.tprintf(`{"ok":false,"status":%d,"error":"AIODev is not reachable"}`, u8(status))
+	reply := cli_protocol.Reply_Json {
+		ok     = false,
+		status = u8(status),
+		error  = "AIODev is not reachable",
+	}
+	builder := strings.builder_make(context.temp_allocator)
+	options: json.Marshal_Options
+	if json.marshal_to_builder(&builder, reply, &options) != nil {return ""}
+	return strings.to_string(builder)
 }
 
 // Backend.interest: subscribes again only when the script wants a kind the stream lacks.
@@ -351,7 +359,7 @@ stream_open :: proc(host: ^Script_Host) {
 		command = command[:],
 	}
 	encoded := cli_protocol.request_encode(request, context.temp_allocator)
-	response, err := control.subscribe(&client, encoded, CALL_TIMEOUT_MS)
+	response, err := control.subscribe(&client, encoded, control.CLIENT_TIMEOUT_MS)
 	if err != .None {
 		fmt.eprintfln("aio: lost the connection to AIODev (%v)", err)
 		control.close(&client)

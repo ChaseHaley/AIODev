@@ -55,15 +55,15 @@ runtime_commands_share_fields_origins_bindings_and_catalogue :: proc(t: ^testing
 		testing.expect_value(t, result["answer"].(json.Integer), json.Integer(42))
 	}
 	for word, origin in app.COMMAND_ORIGIN_WORDS {
-		response = app.control_cli_answer(&state, {"", "json", "", "build", cli_protocol.FIELDS_OPTION, fields, cli_protocol.ORIGIN_OPTION, word})
+		response = control_answer(&state, {"", "json", "", "build", cli_protocol.FIELDS_OPTION, fields, cli_protocol.ORIGIN_OPTION, word})
 		testing.expect(t, response.ok, response.text)
 		testing.expect_value(t, runtime_bridge_seen.origin, origin)
 	}
-	plain := app.control_cli_answer(&state, {"", "text", "", "build", cli_protocol.FIELDS_OPTION, "{}"})
+	plain := control_answer(&state, {"", "text", "", "build", cli_protocol.FIELDS_OPTION, "{}"})
 	testing.expect_value(t, plain.text, `{"answer":42,"nested":[true,"ok"]}`)
 	response = app.command_run_fields(&state, app.Control_Request{}, "app.commands", "{}", "")
 	testing.expect(t, strings.contains(response.text, `"name":"build"`))
-	help := app.control_cli_answer(&state, {"", "text", "", "app.commands", "build"})
+	help := control_answer(&state, {"", "text", "", "app.commands", "build"})
 	raw := app.command_run_fields(&state, app.Control_Request{}, "build", `{"raw":true}`, "")
 	testing.expect(t, strings.contains(raw.text, `"result":123456789012345678901234567890`), raw.text)
 	for malformed in ([][]string{
@@ -71,7 +71,7 @@ runtime_commands_share_fields_origins_bindings_and_catalogue :: proc(t: ^testing
 		{"", "json", "", "build", cli_protocol.FIELDS_OPTION, "{}", cli_protocol.ORIGIN_OPTION, "bogus"},
 		{"", "json", "", "build", cli_protocol.FIELDS_OPTION, "{}", "--wrong", "script"},
 	}) {
-		rejected := app.control_cli_answer(&state, malformed)
+		rejected := control_answer(&state, malformed)
 		testing.expect_value(t, rejected.status, u8(cli_protocol.Status.Usage))
 	}
 	testing.expect(t, help.ok && strings.contains(help.text, "Build project"), help.text)

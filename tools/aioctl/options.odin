@@ -8,13 +8,20 @@ import "core:unicode/utf8"
 import "aio:instance"
 import "aio:verify_protocol"
 
+DEFAULT_NAME :: "verify"
+DEFAULT_COLUMNS :: 120
+DEFAULT_ROWS :: 32
+DEFAULT_FONT_FAMILY :: "Cascadia Mono"
+DEFAULT_SHELL :: "pwsh -NoLogo -NoProfile -NoExit"
+LAUNCH_USAGE :: "launch [--fresh] [--settings <file>] [--shell <command>] [--size <cols>x<rows>] " +
+	"[--keep-env]\n       [--keep-layout] [--headless]"
+
 USAGE :: `aioctl [--name <name>] <command> [args...]
-launch [--fresh] [--settings <file>] [--shell <command>] [--size <cols>x<rows>] [--keep-env]
-       [--keep-layout] [--headless]
+` + LAUNCH_USAGE + `
 doctor
 stop
 help [<command>]
-Name defaults to verify; names contain ` + instance.NAME_RULE + `.
+Name defaults to ` + DEFAULT_NAME + `; names contain ` + instance.NAME_RULE + `.
 In PowerShell, quote positions such as '5,4' so each col,row remains one argument.
 Exit codes: 0 success, 1 failed check or request, 2 usage error.
 `
@@ -32,7 +39,7 @@ Options :: struct {
 @(require_results)
 parse_options :: proc(args: []string) -> (Options, string) {
 	args := args
-	o := Options{name = "verify", columns = 120, rows = 32}
+	o := Options{name = DEFAULT_NAME, columns = DEFAULT_COLUMNS, rows = DEFAULT_ROWS}
 	if len(args) > 0 && args[0] == "--name" {
 		if len(args) < 2 { return {}, "supply a name after --name; use help" }
 		if !instance.valid_name(args[1]) {
@@ -77,7 +84,10 @@ parse_options :: proc(args: []string) -> (Options, string) {
 				case "--shell": o.shell = value
 				case "--size":
 					request, err := verify_protocol.parse({"resize", value})
-					if err.advice != "" { return {}, "use --size <cols>x<rows>, each dimension 1..1000" }
+					if err.advice != "" {
+						return {}, fmt.tprintf("use --size <cols>x<rows>, each dimension 1..%d",
+							verify_protocol.MAX_GRID_DIMENSION)
+					}
 					size := request.(verify_protocol.Resize)
 					o.columns, o.rows = size.columns, size.rows
 				}
@@ -174,7 +184,7 @@ settings_text :: proc(
 	buffer: [64]u8
 	size := fmt.bprintf(buffer[:], "\nwindow.columns = %d\nwindow.rows = %d\n", o.columns, o.rows)
 	parts := [?]string{"shell.command = \"", shell, "\"\nshell.directory = \"", repo,
-		"\"\nfont.family = Cascadia Mono\ncursor.blink = false", size}
+		"\"\nfont.family = " + DEFAULT_FONT_FAMILY + "\ncursor.blink = false", size}
 	for p in parts {
 		if strings.write_string(&b, p) != len(p) { return "", false }
 	}
@@ -190,7 +200,7 @@ default_shell :: proc(data_dir: string, allocator: runtime.Allocator) -> (string
 	b, allocation_error := strings.builder_make(allocator)
 	if allocation_error != nil { return "", false }
 	defer strings.builder_destroy(&b)
-	prefix := `pwsh -NoLogo -NoProfile -NoExit -Command "Set-PSReadLineOption -HistorySavePath '`
+	prefix :: DEFAULT_SHELL + ` -Command "Set-PSReadLineOption -HistorySavePath '`
 	if strings.write_string(&b, prefix) != len(prefix) { return "", false }
 	start := 0
 	for c, i in data_dir {

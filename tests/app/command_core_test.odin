@@ -155,50 +155,50 @@ control_commands_target_panes_without_moving_focus :: proc(t: ^testing.T) {
 	testing.expect_value(t, invoke(&state, first, "pane.read", "--pane", id).status, cli_protocol.Status.Target)
 
 	// The pipe's answers: malformed requests and grammar errors are usage errors.
-	testing.expect_value(t, app.control_cli_answer(&state, {"", "text", ""}).status,
+	testing.expect_value(t, control_answer(&state, {"", "text", ""}).status,
 		u8(cli_protocol.Status.Usage))
-	testing.expect_value(t, app.control_cli_answer(&state, {"x", "text", "", "pane.list"}).status,
+	testing.expect_value(t, control_answer(&state, {"x", "text", "", "pane.list"}).status,
 		u8(cli_protocol.Status.Usage))
-	testing.expect_value(t, app.control_cli_answer(&state, {"", "text", "", "pane.read", "--lines", "0"}).status,
+	testing.expect_value(t, control_answer(&state, {"", "text", "", "pane.read", "--lines", "0"}).status,
 		u8(cli_protocol.Status.Usage))
-	reply := app.control_cli_answer(&state, {"", "json", "", "pane.list"})
+	reply := control_answer(&state, {"", "json", "", "pane.list"})
 	testing.expect(t, reply.ok && strings.contains(reply.text, `"panes":[`))
-	created_reply := app.control_cli_answer(&state, {"", "text", "", "tab.new"})
+	created_reply := control_answer(&state, {"", "text", "", "tab.new"})
 	testing.expect(t, created_reply.ok && created_reply.text != "")
 	// Without aio's working directory, a new pane starts where the profile's panes do.
 	profile_directory := state.sessions[0].header.launch_directory
 	testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, profile_directory)
 	// A remote working directory is refused as a remote --cwd is; the profile's is used (WORK-127).
-	remote := app.control_cli_answer(&state, {"", "text", `\\server\share`, "tab.new"})
+	remote := control_answer(&state, {"", "text", `\\server\share`, "tab.new"})
 	testing.expectf(t, remote.ok, "tab.new from a share: %s", remote.text)
 	testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, profile_directory)
 	// aio compares this line with its own build to warn when the two differ.
-	version := app.control_cli_answer(&state, {"", "text", "", "app.version"})
+	version := control_answer(&state, {"", "text", "", "app.version"})
 	testing.expectf(t, version.ok && strings.has_prefix(version.text, "AIODev dev (" + cli_protocol.BUILD_ID + ", "),
 		"app.version: %s", version.text)
 	// A relative --cwd names a directory in aio's working directory, not in AIODev's.
 	root, has_root := os.lookup_env("SystemRoot", context.temp_allocator)
 	if testing.expect(t, has_root) {
-		in_root := app.control_cli_answer(&state, {"", "text", root, "tab.new", "--cwd", "System32"})
+		in_root := control_answer(&state, {"", "text", root, "tab.new", "--cwd", "System32"})
 		testing.expectf(t, in_root.ok, "tab.new --cwd System32: %s", in_root.text)
 		system, _ := filepath.join({root, "System32"}, context.temp_allocator)
 		testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, system)
 
 		// Without --cwd, a pane the request opens starts in aio's working directory (WORK-367).
 		testing.expect(t, !strings.equal_fold(root, profile_directory))
-		from_root := app.control_cli_answer(&state, {"", "text", root, "tab.new"})
+		from_root := control_answer(&state, {"", "text", root, "tab.new"})
 		testing.expectf(t, from_root.ok, "tab.new from %s: %s", root, from_root.text)
 		testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, root)
-		split_root := app.control_cli_answer(&state, {"", "text", root, "pane.split", "--pane", from_root.text})
+		split_root := control_answer(&state, {"", "text", root, "pane.split", "--pane", from_root.text})
 		testing.expectf(t, split_root.ok, "pane.split from %s: %s", root, split_root.text)
 		testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, root)
-		split_system := app.control_cli_answer(
+		split_system := control_answer(
 			&state, {"", "text", root, "pane.split", "--pane", in_root.text, "--cwd", "System32"},
 		)
 		testing.expectf(t, split_system.ok, "pane.split --cwd System32: %s", split_system.text)
 		testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, system)
 		// A float otherwise starts in its target's directory; aio's working directory comes first.
-		float_root := app.control_cli_answer(&state, {"", "text", root, "pane.split", "--float"})
+		float_root := control_answer(&state, {"", "text", root, "pane.split", "--float"})
 		testing.expectf(t, float_root.ok, "pane.split --float from %s: %s", root, float_root.text)
 		testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, root)
 
@@ -208,7 +208,7 @@ control_commands_target_panes_without_moving_focus :: proc(t: ^testing.T) {
 		app.run_action(&state, w, .Split)
 		testing.expect_value(t, state.sessions[len(state.sessions) - 1].header.launch_directory, key_directory)
 	}
-	usage := app.control_cli_answer(&state, {"", "text", "", "app.commands", "pane.send"})
+	usage := control_answer(&state, {"", "text", "", "app.commands", "pane.send"})
 	testing.expect(
 		t,
 		usage.ok && strings.has_prefix(usage.text, "pane.send [--pane <pane>] (<text> | --file <file>) [--enter]"),
@@ -260,7 +260,7 @@ control_commands_read_program_and_text_from_files :: proc(t: ^testing.T) {
 	if !testing.expect(t, app.app_init(&state)) { return }
 
 	// Relative file names resolve against aio's working directory, as --cwd does.
-	created := app.control_cli_answer(&state, {"", "text", directory, "tab.new", "--command-file", "argv.json"})
+	created := control_answer(&state, {"", "text", directory, "tab.new", "--command-file", "argv.json"})
 	if !testing.expectf(t, created.ok, "tab.new --command-file: %s", created.text) { return }
 	pane, parsed := strconv.parse_uint(created.text, 10)
 	if !testing.expect(t, parsed) { return }
@@ -286,7 +286,7 @@ control_commands_read_program_and_text_from_files :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, shown(&state, id, "argv=", argument), "the program's last argument arrived unchanged")
 
-	sent := app.control_cli_answer(
+	sent := control_answer(
 		&state,
 		{"", "text", directory, "pane.send", "--pane", id, "--enter", "--file", "prompt.txt"},
 	)
@@ -294,13 +294,13 @@ control_commands_read_program_and_text_from_files :: proc(t: ^testing.T) {
 	testing.expect(t, shown(&state, id, "line=", prompt), "the text arrived unchanged, without its byte order mark")
 
 	// Errors name the file; a bad file's content is a usage error, a missing file a failure.
-	missing := app.control_cli_answer(&state, {"", "text", directory, "pane.send", "--pane", id, "--file", "gone.txt"})
+	missing := control_answer(&state, {"", "text", directory, "pane.send", "--pane", id, "--file", "gone.txt"})
 	testing.expect_value(t, missing.status, u8(cli_protocol.Status.Failed))
 	testing.expectf(t, strings.contains(missing.text, "gone.txt: no such file"), "missing: %s", missing.text)
-	bad := app.control_cli_answer(&state, {"", "text", directory, "tab.new", "--command-file", "bad.json"})
+	bad := control_answer(&state, {"", "text", directory, "tab.new", "--command-file", "bad.json"})
 	testing.expect_value(t, bad.status, u8(cli_protocol.Status.Usage))
 	testing.expectf(t, strings.contains(bad.text, "bad.json: element 2 is not a string"), "bad: %s", bad.text)
-	both := app.control_cli_answer(&state, {"", "text", directory, "tab.new", "--command-file", "argv.json", "--", "pwsh"})
+	both := control_answer(&state, {"", "text", directory, "tab.new", "--command-file", "argv.json", "--", "pwsh"})
 	testing.expect_value(t, both.status, u8(cli_protocol.Status.Usage))
 }
 
@@ -507,20 +507,20 @@ control_lists_report_programs_geometry_tabs_and_workspaces :: proc(t: ^testing.T
 	}
 
 	// Plain lists name their columns first and mark empty fields.
-	plain := app.control_cli_answer(&state, {"", "text", "", "pane.list"}).text
+	plain := control_answer(&state, {"", "text", "", "pane.list"}).text
 	lines := strings.split_lines(plain, context.temp_allocator)
 	if testing.expect_value(t, len(lines), 4) {
 		testing.expect(t, strings.has_prefix(lines[0], "id\tfocused\tworkspace\ttab\tstatus\tprocess"))
 		testing.expect_value(t, strings.count(lines[1], "\t"), strings.count(lines[0], "\t"))
 	}
 	testing.expectf(t, !strings.contains(plain, "\t\t") && !strings.has_suffix(plain, "\t"), "%q", plain)
-	tab_lines := app.control_cli_answer(&state, {"", "text", "", "tab.list"}).text
+	tab_lines := control_answer(&state, {"", "text", "", "tab.list"}).text
 	testing.expect(t, strings.has_prefix(tab_lines, "workspace\ttab\tfocused\tselected\tpanes\tname\n"))
 
 	// A failure carries only ok, status and the error; aio reads a pane's status back from JSON.
-	missing := app.control_cli_answer(&state, {"", "json", "", "pane.read", "--pane", "4000000"})
+	missing := control_answer(&state, {"", "json", "", "pane.read", "--pane", "4000000"})
 	testing.expect_value(t, missing.text, `{"ok":false,"status":3,"error":"no pane has that id; use aio pane.list"}`)
-	status := app.control_cli_answer(&state, {"", "json", "", "pane.status", "--pane", second_id})
+	status := control_answer(&state, {"", "json", "", "pane.status", "--pane", second_id})
 	reply: cli_protocol.Reply_Json
 	unmarshal_error := json.unmarshal_string(status.text, &reply, allocator = context.temp_allocator)
 	if testing.expect_value(t, unmarshal_error, nil) && testing.expect_value(t, len(reply.panes), 1) {
@@ -573,7 +573,7 @@ pane_read_unwraps_and_reaches_scrollback :: proc(t: ^testing.T) {
 	testing.expect(t, strings.has_prefix(large, "row "))
 	testing.expect(t, strings.has_suffix(large, fmt.tprintf("row 06000 %s\nPS>", filler)))
 	// The JSON reply escapes the text once more on the pipe, so it must stay within half a message.
-	reply := app.control_cli_answer(&f.state, {"", "json", "", "pane.read", "--scrollback"})
+	reply := control_answer(&f.state, {"", "json", "", "pane.read", "--scrollback"})
 	testing.expect(t, reply.ok && len(reply.text) <= control.MAX_MESSAGE / 2)
 }
 

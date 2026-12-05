@@ -1,6 +1,5 @@
 package main
 
-import "aio:cli_protocol"
 import "aio:commands"
 import "aio:control"
 import "cosmos:colour"
@@ -9,28 +8,21 @@ import "aio:layout"
 import "cosmos:perf"
 import "cosmos:platform"
 import "cosmos:render"
-import "aio:settings"
 import "aio:term"
-import "aio:views"
 import "aio:verify_protocol"
 import "core:fmt"
 import "core:log"
 import "core:math"
-import "core:os"
 import "core:strings"
 import "core:time"
-import "core:unicode/utf8"
 @(require) import "cosmos:ui"
 @(require) import "cosmos:host"
 
 // These imports are used only when AIO_CONTROL is set.
-_ :: cli_protocol
 _ :: fmt
 _ :: log
 _ :: math
-_ :: os
 _ :: strings
-_ :: utf8
 _ :: time
 _ :: commands
 _ :: control
@@ -41,9 +33,7 @@ _ :: perf
 _ :: platform
 _ :: render
 _ :: term
-_ :: views
 _ :: verify_protocol
-_ :: settings
 
 AIO_CONTROL :: #config(AIO_CONTROL, false)
 
@@ -86,7 +76,7 @@ when AIO_CONTROL {
 	// long instead of DRIVE_TIMEOUT_MS.
 	RESIZE_TIMEOUT_MS :: 5000
 	// The slowest fixed-budget drive, a gated resize, answers before a client stops waiting.
-	#assert(GATE_TIMEOUT_MS + RESIZE_TIMEOUT_MS < verify_protocol.CLIENT_TIMEOUT_MS)
+	#assert(GATE_TIMEOUT_MS + RESIZE_TIMEOUT_MS < control.CLIENT_TIMEOUT_MS)
 	// A quit's answer has this long to reach the client, checked every QUIT_POLL, before the app exits.
 	QUIT_DRAIN :: time.Second
 	QUIT_POLL :: 10 * time.Millisecond
@@ -489,10 +479,10 @@ when AIO_CONTROL {
 		} else {
 			state_text(&r, WINDOW_ID_KEY, "0")
 			state_text(&r, WINDOW_ORIGIN_KEY, "0,0")
-			state_text(&r, "window.workspace_index", "0")
+			state_text(&r, WINDOW_WORKSPACE_INDEX_KEY, "0")
 			state_text(&r, WINDOW_SIZE_KEY, "0x0")
 			state_text(&r, WINDOW_DPI_KEY, "0")
-			state_text(&r, "window.scale", "0")
+			state_text(&r, WINDOW_SCALE_KEY, "0")
 			state_text(&r, WINDOW_FOCUSED_KEY, "false")
 			if len(app.workspaces) > 0 {
 				if tab := selected_tab(app.workspaces[0]); tab != nil {
@@ -847,13 +837,12 @@ when AIO_CONTROL {
 		}
 		w := verify_window(app)
 		if tray, ok := request.(verify_protocol.Tray); ok {
-			switch tray.action {
+			// A tray quit is answered by verify_accept, so a drive never carries one.
+			#partial switch tray.action {
 			case .Open:
 				handle_event(app, platform.Tray_Event{})
 			case .Hide:
 				if w != nil {handle_event(app, platform.Close_Request_Event{w.id})}
-			case .Quit:
-				handle_event(app, platform.Tray_Menu_Event{TRAY_QUIT})
 			}
 			return .None
 		}
@@ -1072,6 +1061,25 @@ when AIO_CONTROL {
 		return fmt.tprintf("ok; %s", strings.join(parts[:], "; ", context.temp_allocator)), .None
 	}
 
+	// The state key a ping field reads: the one the app report writes for it.
+	verify_ping_key :: proc(field: verify_protocol.Ping_Field) -> string {
+		switch field {
+		case .Pid:
+			return APP_PID_KEY
+		case .App:
+			return APP_APP_KEY
+		case .Build:
+			return APP_BUILD_KEY
+		case .Data:
+			return APP_DATA_KEY
+		case .Settings:
+			return APP_SETTINGS_KEY
+		case .Log:
+			return APP_LOG_KEY
+		}
+		return ""
+	}
+
 	verify_read :: proc(app: ^App, request: verify_protocol.Request) {
 		entries, state_error := verify_state(app)
 		if state_error != .None {verify_error(app, state_error); return}
@@ -1081,8 +1089,8 @@ when AIO_CONTROL {
 		#partial switch r in request {
 		case verify_protocol.Ping:
 			values: [verify_protocol.Ping_Field]string
-			for name, field in verify_protocol.PING_FIELDS {
-				values[field] = verify_value(entries, fmt.tprintf("app.%s", name))
+			for field in verify_protocol.Ping_Field {
+				values[field] = verify_value(entries, verify_ping_key(field))
 			}
 			err = verify_protocol.format_ping(&out, values)
 		case verify_protocol.Help:

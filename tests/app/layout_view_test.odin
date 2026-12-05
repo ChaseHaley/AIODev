@@ -29,7 +29,7 @@ layout_view_status :: proc(state: ^app.App, caller: u32, args: ..string) -> cli_
 
 @(private = "file")
 layout_view_snapshot :: proc(t: ^testing.T, state: ^app.App) -> cli_protocol.View_Report {
-	reply := app.control_cli_answer(state, {"", "json", "", "app.view"})
+	reply := control_answer(state, {"", "json", "", "app.view"})
 	if !testing.expectf(t, reply.ok, "app.view: %s", reply.text) {return {}}
 	document: cli_protocol.Reply_Json
 	unmarshalled := json.unmarshal_string(reply.text, &document, allocator = context.temp_allocator)
@@ -207,7 +207,7 @@ layout_view_round_trips_trees_floats_and_targeted_edits :: proc(t: ^testing.T) {
 	// The revision advances once per tick that finds the arrangement changed.
 	app.tick(&state)
 	testing.expect(t, layout_view_snapshot(t, &state).revision > view.revision)
-	plain := app.control_cli_answer(&state, {"", "text", "", "app.view"})
+	plain := control_answer(&state, {"", "text", "", "app.view"})
 	plain_view: cli_protocol.View_Report
 	testing.expect(t, plain.ok)
 	plain_unmarshalled := json.unmarshal_string(plain.text, &plain_view, allocator = context.temp_allocator)

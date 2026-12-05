@@ -743,17 +743,24 @@ when AIO_CONTROL {
 	WINDOW_VISIBLE_KEY :: "window.visible"
 	WINDOWS_COUNT_KEY :: "windows.count"
 	GLASS_ON_KEY :: "glass.on"
+	APP_PID_KEY :: "app.pid"
+	APP_APP_KEY :: "app.app"
+	APP_BUILD_KEY :: "app.build"
+	APP_BUILD_KIND_KEY :: "app.build_kind"
+	APP_DATA_KEY :: "app.data"
+	APP_SETTINGS_KEY :: "app.settings"
+	APP_LOG_KEY :: "app.log"
 
 	// The application's identity and the settings it shows. App composes the features, so these keys
 	// belong to no feature.
 	verify_app_report :: proc(r: ^State_Report, app: ^App) {
-		state_value(r, "app.pid", os.get_pid())
-		state_text(r, "app.app", app.app_id)
-		state_text(r, "app.build", cli_protocol.BUILD_ID)
-		state_text(r, "app.build_kind", cli_protocol.BUILD_KIND)
-		state_text(r, "app.data", app.options.data_dir == "" ? "default" : app.options.data_dir)
-		state_text(r, "app.settings", app.settings_path)
-		state_text(r, "app.log", app.log_path)
+		state_value(r, APP_PID_KEY, os.get_pid())
+		state_text(r, APP_APP_KEY, app.app_id)
+		state_text(r, APP_BUILD_KEY, cli_protocol.BUILD_ID)
+		state_text(r, APP_BUILD_KIND_KEY, cli_protocol.BUILD_KIND)
+		state_text(r, APP_DATA_KEY, app.options.data_dir == "" ? "default" : app.options.data_dir)
+		state_text(r, APP_SETTINGS_KEY, app.settings_path)
+		state_text(r, APP_LOG_KEY, app.log_path)
 		state_value(r, WINDOW_VISIBLE_KEY, !app_tray_only(app))
 		state_value(r, WINDOWS_COUNT_KEY, len(app.windows))
 		state_value(r, "frames.presented", app.verify.frames)

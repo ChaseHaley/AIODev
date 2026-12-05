@@ -1180,6 +1180,8 @@ when AIO_CONTROL {
 	WINDOW_SIZE_KEY :: "window.size"
 	WINDOW_DPI_KEY :: "window.dpi"
 	WINDOW_FOCUSED_KEY :: "window.focused"
+	WINDOW_WORKSPACE_INDEX_KEY :: "window.workspace_index"
+	WINDOW_SCALE_KEY :: "window.scale"
 	GLASS_BACKDROP_KEY :: "glass.backdrop"
 
 	// Every window's inventory row: where it is, what it shows and whether it is linked.
@@ -1210,7 +1212,7 @@ when AIO_CONTROL {
 		state_valuef(r, "window.pointer", "%g,%g", w.pointer.x, w.pointer.y)
 		state_valuef(r, "theme.hover_lift", "%g", app.theme.hover_lift)
 		state_valuef(r, "theme.hover_gloss", "%g", app.theme.hover_gloss)
-		state_value(r, "window.workspace_index", verify_workspace_index(app, w))
+		state_value(r, WINDOW_WORKSPACE_INDEX_KEY, verify_workspace_index(app, w))
 		state_word(r, "overlay", overlay_kind(app, w))
 		backdrop := "none"
 		if w.backdrop.loaded {
@@ -1223,7 +1225,7 @@ when AIO_CONTROL {
 		state_text(r, "leader.indicator", leader_armed(w) ? "pane-status-line" : "none")
 		state_valuef(r, WINDOW_SIZE_KEY, "%dx%d", w.width, w.height)
 		state_value(r, WINDOW_DPI_KEY, u32(w.scale * 96))
-		state_valuef(r, "window.scale", "%g", w.scale)
+		state_valuef(r, WINDOW_SCALE_KEY, "%g", w.scale)
 		state_value(r, WINDOW_FOCUSED_KEY, w.focused)
 		state_value(r, "window.maximized", w.maximized)
 		state_value(r, "window.pane_view", pane_view_current(w))

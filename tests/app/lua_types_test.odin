@@ -189,7 +189,7 @@ lua_path_names_init_lua_in_the_data_directory :: proc(t: ^testing.T) {
 	request := cli_protocol.Request {
 		command = command[:],
 	}
-	reply := app.control_cli_answer(&state, cli_protocol.request_encode(request, context.temp_allocator))
+	reply := control_answer(&state, cli_protocol.request_encode(request, context.temp_allocator))
 	testing.expect(t, reply.ok, reply.text)
 	parts := [2]string{directory, "init.lua"}
 	joined, join_error := filepath.join(parts[:], context.temp_allocator)

@@ -176,7 +176,7 @@ script_prompt_replies_and_invalid_lists_preserve_the_open_question :: proc(t: ^t
 	defer prompt_test_destroy(&state, &w)
 	if !prompt_test_init(t, &state, &w) {return}
 	select_args := []string{"", "json", "", "app.select", "--title", "Pick", "--items", `["one"]`}
-	response := app.control_cli_answer(&state, select_args)
+	response := control_answer(&state, select_args)
 	if !testing.expect(t, response.ok) {return}
 	reply: cli_protocol.Reply_Json
 	if !testing.expect_value(t, json.unmarshal_string(response.text, &reply,
@@ -194,7 +194,7 @@ script_prompt_replies_and_invalid_lists_preserve_the_open_question :: proc(t: ^t
 	testing.expect_value(t, failure.status, cli_protocol.Status.Usage)
 	testing.expect_value(t, len(events.pending(&state.events)), 0)
 	input_args := []string{"", "text", "", "app.input", "--title", "Text"}
-	plain := app.control_cli_answer(&state, input_args)
+	plain := control_answer(&state, input_args)
 	testing.expect(t, plain.ok)
 	id, parsed := strconv.parse_u64(plain.text)
 	testing.expect(t, parsed && id > prompt)
