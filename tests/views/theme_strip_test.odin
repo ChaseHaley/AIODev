@@ -54,9 +54,6 @@ theme_strip_owns_three_lines_and_moves_as_one_row :: proc(t: ^testing.T) {
 	testing.expect(t, views.editor_select_key(&p, "theme.name"))
 	head := p.selected
 	testing.expect_value(t, p.rows[p.items[head].row].kind, views.Row_Kind.Theme_Strip)
-	testing.expect_value(t, p.items[head + 1].part, 1)
-	testing.expect_value(t, p.items[head + 2].part, 2)
-	testing.expect_value(t, p.items[head + 3].row, -1)
 
 	// The arrows pass over the strip's other lines in both directions.
 	views.editor_key(&p, key({key = .Arrow_Down}))

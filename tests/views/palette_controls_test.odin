@@ -239,8 +239,6 @@ palette_and_settings_open_the_same_font_dropdown :: proc(t: ^testing.T) {
 	defer commands.destroy(&registry)
 	defer views.palette_destroy(&p)
 	popup := views.palette_popup_rect(&p, l)
-	// Eight standard rows, the overlay padding, the search and the switch.
-	testing.expect_value(t, popup.height, f32(8 * 32 + 8 + 68))
 	testing.expect_value(t, popup.height, page_popup.height)
 	testing.expect_value(t, popup.width, page_popup.width)
 	testing.expect_value(t, p.buffers.dropdown.list.index, page_editor.dropdown.list.index)

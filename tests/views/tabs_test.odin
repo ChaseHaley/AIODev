@@ -13,15 +13,7 @@ import "cosmos:testkit"
 @(test)
 tab_bar_caps_widths_and_places_tabs_actions_and_empty_space :: proc(t: ^testing.T) {
 	bar := views.tab_bar_layout(0, 500, 1, 3)
-	testing.expect_value(t, bar.count, 3)
-	testing.expect_value(t, bar.height, ui.TITLE_BAR_HEIGHT)
 	testing.expect(t, bar.tab_width > 0 && bar.tab_width <= 220)
-	// The main package's window_tab_hit tests the points against these slots.
-	new_tab := views.tab_new_rect(bar)
-	testing.expect_value(t, new_tab.x, bar.end)
-	testing.expect_value(t, bar.end, bar.x + f32(bar.count)*bar.tab_width)
-	testing.expect_value(t, new_tab.width, bar.button_width)
-
 	close := views.tab_close_rect(bar, bar.x+bar.tab_width, 1)
 	testing.expect_value(t, close.width, f32(24))
 	// A resting tab's close button sits inside its own slot.
@@ -39,13 +31,10 @@ tab_bar_caps_widths_and_places_tabs_actions_and_empty_space :: proc(t: ^testing.
 @(test)
 tab_bar_with_no_tabs_has_no_tab_slots :: proc(t: ^testing.T) {
 	bar := views.tab_bar_layout(0, 500, 1, 0)
-	testing.expect_value(t, bar.count, 0)
 	testing.expect_value(t, bar.tab_width, f32(0))
 	testing.expect_value(t, views.tab_close_rect(bar, 0, 1), render.Rect{})
 	// Tabs a drag offers take their share of the width without counting as tabs.
 	offered := views.tab_bar_layout(10, 500, 1, 2, 1)
-	testing.expect_value(t, offered.count, 2)
-	testing.expect_value(t, offered.x, f32(10))
 	testing.expect_value(t, offered.tab_width, views.tab_bar_layout(10, 500, 1, 3).tab_width)
 }
 

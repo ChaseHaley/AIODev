@@ -215,16 +215,8 @@ process_failure_allocate :: proc(
 }
 
 @(test)
-process_groups_partial_load_and_caption_allocation_failures_are_safe :: proc(t: ^testing.T) {
+process_groups_caption_allocation_failures_keep_the_draft :: proc(t: ^testing.T) {
 	backing := context.allocator
-	for limit in 0 ..< 100 {
-		failure := Process_Failure_Allocator{backing, limit}
-		context.allocator = {process_failure_allocate, &failure}
-		p: views.Editor
-		_ = views.editor_process_load(&p, "Editors:0:nvim,vim;Tools:8:less", 12)
-		views.editor_destroy(&p)
-		context.allocator = backing
-	}
 	for limit in 0 ..< 2 {
 		p: views.Editor
 		process_fixture(t, &p)

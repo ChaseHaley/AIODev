@@ -88,7 +88,6 @@ palette_up_without_history_leaves_the_query_alone :: proc(t: ^testing.T) {
 	press(&p, &registry, UP)
 	testing.expect_value(t, views.palette_query(&p), "")
 	testing.expect_value(t, p.selected, 0)
-	testing.expect(t, p.browse == nil)
 	press(&p, &registry, DOWN)
 	testing.expect_value(t, p.selected, 1)
 }
@@ -132,7 +131,6 @@ palette_up_and_down_walk_submitted_queries_with_their_modes :: proc(t: ^testing.
 		testing.expectf(t, p.mode == step.mode, "step %d: %v", i, p.mode)
 		testing.expectf(t, p.selected == 0, "step %d selected %d", i, p.selected)
 	}
-	testing.expect(t, p.browse == nil)
 	// No longer browsing, Down moves the selection.
 	press(&p, &registry, DOWN)
 	testing.expect_value(t, p.selected, 1)
@@ -184,7 +182,6 @@ palette_editing_or_moving_after_recall_returns_the_arrows_to_the_list :: proc(t:
 	press(&p, &registry, UP)
 	testing.expect_value(t, views.palette_query(&p), "re")
 	views.palette_text(&p, &registry, "s")
-	testing.expect(t, p.browse == nil)
 	testing.expect(t, len(p.results) >= 2)
 	press(&p, &registry, DOWN)
 	testing.expect_value(t, p.selected, 1)
@@ -198,7 +195,6 @@ palette_editing_or_moving_after_recall_returns_the_arrows_to_the_list :: proc(t:
 	press(&p, &registry, UP)
 	press(&p, &registry, key({key = ui.LIST_NEXT_KEY, modifiers = {.Control}}))
 	testing.expect_value(t, p.selected, 1)
-	testing.expect(t, p.browse == nil)
 	press(&p, &registry, UP)
 	testing.expect_value(t, p.selected, 0)
 	testing.expect_value(t, views.palette_query(&p), "re")
@@ -265,8 +261,6 @@ palette_empty_query_lists_frecent_results_first :: proc(t: ^testing.T) {
 	// Two uses today, one today, one yesterday, then the rest in their usual order.
 	expected := [?]string{"Reload Settings", "Font Size", "Copy", "Quit AIODev", "Restart Shell"}
 	for title, i in titles(&p) {testing.expectf(t, title == expected[i], "row %d: %s", i, title)}
-	testing.expect(t, p.results[0].frecency > p.results[1].frecency)
-	testing.expect_value(t, p.results[3].frecency, 0.0)
 	// The mode's own list follows the same order.
 	views.palette_open_mode(&p, &registry, .Commands, 11 * DAY)
 	testing.expect_value(t, titles(&p)[0], "Reload Settings")

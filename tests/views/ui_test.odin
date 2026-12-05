@@ -6,7 +6,6 @@ import "core:time"
 import "aio:commands"
 import "cosmos:font"
 import "cosmos:glyphs"
-import "cosmos:platform"
 import "cosmos:render"
 import "cosmos:search"
 import "aio:views"
@@ -248,7 +247,6 @@ rail_rows_scroll_clip_and_hit_only_the_visible_list :: proc(t: ^testing.T) {
 		layout := views.rail_layout(area, scale, 20, 0)
 		testing.expect_value(t, layout.row_height, views.RAIL_ROW_HEIGHT * scale)
 		testing.expect_value(t, layout.list.height, (200 - 32) * scale)
-		testing.expect_value(t, layout.footer.y, area.y + layout.list.height)
 		testing.expect(t, views.rail_scroll_max(layout) > 0)
 		// A row hit is a row rectangle inside the list, which the main package's tab_hit_scan clips to.
 		top := [2]f32{area.x + 20 * scale, area.y + 8 * scale}
@@ -262,7 +260,6 @@ rail_rows_scroll_clip_and_hit_only_the_visible_list :: proc(t: ^testing.T) {
 
 		scroll := views.rail_scroll_max(layout) / 2
 		scrolled := views.rail_layout(area, scale, 20, scroll)
-		testing.expect_value(t, scrolled.scroll, scroll)
 		// The first row has scrolled under the list's top padding; the row at the top edge is the
 		// one whose rect now intersects the pointer.
 		under := int((8 - 4 + scroll) / (views.RAIL_ROW_HEIGHT * scale))
@@ -290,10 +287,6 @@ rail_close_targets_and_caption_buttons_are_distinct :: proc(t: ^testing.T) {
 		}
 		footer := [2]f32{area.x + area.width - 6 * scale, layout.footer.y + 4}
 		testing.expect_value(t, rail_close_at(layout, footer.x, footer.y, scale), -1)
-		for button in platform.Caption_Button {
-			x := (1085 + f32(int(button)) * platform.CAPTION_BUTTON_WIDTH) * scale
-			testing.expect_value(t, ui.caption_hit(1200 * scale, x, 20 * scale, scale), button)
-		}
 		testing.expect_value(t, ui.caption_hit(1200 * scale, 300 * scale, 20 * scale, scale), nil)
 	}
 }

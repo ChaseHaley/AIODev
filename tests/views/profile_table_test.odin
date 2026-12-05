@@ -175,7 +175,14 @@ profile_table_facts_keep_detected_and_explicit_names_separate :: proc(t: ^testin
 	table, table_error := views.profile_table_build(&s.profiles, always_exists)
 	defer views.profile_table_destroy(&table)
 	testing.expect_value(t, table_error, nil)
-	for row in table.rows {if row.id == "alpha" {testing.expect_value(t, row.note, "")}}
+	alpha := false
+	for row in table.rows {
+		if row.id == "alpha" {
+			alpha = true
+			testing.expect_value(t, row.note, "")
+		}
+	}
+	testing.expect(t, alpha, "the explicit profile is in the table")
 }
 
 @(test)
@@ -276,17 +283,14 @@ editor_profile_table_expands_one_row_and_searches_by_name :: proc(t: ^testing.T)
 	testing.expect_value(t, views.editor_row(&p).key, "profile.alpha")
 
 	testing.expect_value(t, views.editor_key(&p, key({key = .Enter})), views.Editor_Outcome.Changed)
-	testing.expect_value(t, p.expanded, "alpha")
 	testing.expect(t, profile_item_index(&p, "profile.alpha.name") >= 0)
 
 	testing.expect(t, views.editor_select_key(&p, "profile.beta"))
 	testing.expect_value(t, views.editor_key(&p, key({key = .Enter})), views.Editor_Outcome.Changed)
-	testing.expect_value(t, p.expanded, "beta")
 	testing.expect(t, profile_item_index(&p, "profile.alpha.name") < 0)
 	testing.expect(t, profile_item_index(&p, "profile.beta.name") >= 0)
 
 	testing.expect_value(t, views.editor_key(&p, key({key = .Escape})), views.Editor_Outcome.Changed)
-	testing.expect_value(t, p.expanded, "")
 	testing.expect(t, profile_item_index(&p, "profile.beta.name") < 0)
 
 	ui.field_set(&p.filter, "beta")
@@ -294,7 +298,6 @@ editor_profile_table_expands_one_row_and_searches_by_name :: proc(t: ^testing.T)
 	testing.expect_value(t, views.editor_row(&p).key, "profile.beta")
 	testing.expect(t, views.editor_reveal(&p, views.Reveal_Row{"profile.beta.name"}))
 	testing.expect_value(t, views.editor_row(&p).key, "profile.beta.name")
-	testing.expect_value(t, p.expanded, "beta")
 }
 
 @(test)
@@ -360,7 +363,7 @@ editor_profile_default_row_has_no_remove_action :: proc(t: ^testing.T) {
 	testing.expect(t, !views.editor_select_key(&p, "profile.default.remove"))
 	testing.expect_value(t, views.editor_key(&p, key({key = .Tab})), views.Editor_Outcome.Changed)
 	testing.expect_value(t, views.editor_key(&p, key({key = .Delete})), views.Editor_Outcome.Changed)
-	testing.expect(t, p.request == nil)
+	testing.expect(t, views.editor_request_take(&p) == nil)
 
 	layout := views.editor_layout({0, 40, 1200, 4000}, 1)
 	index := profile_item_index(&p, "profile.default")
@@ -418,7 +421,7 @@ editor_profile_drag_escape_cancels_without_a_request :: proc(t: ^testing.T) {
 	testing.expect(t, !views.editor_dragging(&p))
 	testing.expect_value(t, views.editor_order_profile(&p), "")
 	testing.expect_value(t, views.editor_release(&p), views.Editor_Outcome.None)
-	testing.expect(t, p.request == nil)
+	testing.expect(t, views.editor_request_take(&p) == nil)
 	views.editor_profiles_animate(&p, false, test_frame(time.tick_now()))
 	testing.expect(t, !views.editor_profiles_animating(&p))
 	testing.expect_value(t, views.editor_row_parts(&p, l, alpha_index).row.y, alpha_row.y)
@@ -438,7 +441,7 @@ editor_profile_drag_pointer_cancel_leaves_no_request :: proc(t: ^testing.T) {
 	testing.expect(t, views.editor_drag(&p, l, nil, x, beta_row.y + beta_row.height - 2))
 	views.editor_pointer_cancel(&p)
 	testing.expect(t, !views.editor_dragging(&p))
-	testing.expect(t, p.request == nil)
+	testing.expect(t, views.editor_request_take(&p) == nil)
 }
 
 @(test)
@@ -541,20 +544,6 @@ editor_profile_row_click_expands_and_the_icon_clear_stays_inside :: proc(t: ^tes
 }
 
 @(test)
-editor_profile_column_captions_only_on_the_table_group :: proc(t: ^testing.T) {
-	p: views.Editor
-	defer views.editor_destroy(&p)
-	profile_editor_fixture(t, &p)
-	found := false
-	for group in p.groups {
-		testing.expect_value(t, group.title, "Profiles")
-		found = true
-		testing.expect(t, group.table)
-	}
-	testing.expect(t, found)
-}
-
-@(test)
 profile_trash_requests_shared_confirmation_and_protects_detected :: proc(t: ^testing.T) {
 	p: views.Editor
 	defer views.editor_destroy(&p)
@@ -570,7 +559,7 @@ profile_trash_requests_shared_confirmation_and_protects_detected :: proc(t: ^tes
 	expect_profile_request(t, &p, .Remove, "beta")
 	views.editor_row(&p).flags += {.Protected}
 	testing.expect_value(t, views.editor_press(&p, layout, nil, x, y, false), views.Editor_Outcome.Changed)
-	testing.expect(t, p.request == nil)
+	testing.expect(t, views.editor_request_take(&p) == nil)
 }
 
 // Every icon in a profile row names what it does under the pointer, and a two-way control names

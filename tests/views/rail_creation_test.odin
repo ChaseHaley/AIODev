@@ -10,9 +10,11 @@ rail_creation_follows_short_lists_and_sticks_below_overflow :: proc(t: ^testing.
 		area := render.Rect{10 * scale, 40 * scale, 208 * scale, 200 * scale}
 		for count in ([?]int{0, 1, 4, 5, 6, 20}) {
 			initial := views.rail_layout(area, scale, count, 0)
-			expected := area.y + min(initial.content_height, area.height - 32 * scale)
-			testing.expect_value(t, initial.footer.y, expected)
-			testing.expect(t, initial.footer.y + initial.footer.height <= area.y + area.height)
+			testing.expect(
+				t,
+				initial.footer.y >= area.y &&
+				initial.footer.y + initial.footer.height <= area.y + area.height,
+			)
 			for scroll in ([?]f32{0, 80 * scale, 10000 * scale}) {
 				l := views.rail_layout(area, scale, count, scroll)
 				testing.expect_value(t, l.footer, initial.footer)

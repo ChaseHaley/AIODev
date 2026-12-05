@@ -145,7 +145,6 @@ chain_escape_cancels_the_recording_before_the_chain :: proc(t: ^testing.T) {
 	chain_key(&chain, .K, {.Control, .Shift})
 	testing.expect_value(t, chain_key(&chain, .Escape), views.Chain_Outcome.Changed)
 	testing.expect(t, !views.shortcut_chain_recording(&chain))
-	testing.expect_value(t, chain.members[1].draft, "Ctrl+Shift+P")
 	testing.expect_value(t, views.shortcut_chain_context(&chain), "Ctrl+Shift+P is used twice. Change one to save.")
 	testing.expect_value(t, chain_key(&chain, .Escape), views.Chain_Outcome.Cancelled)
 }

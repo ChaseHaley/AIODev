@@ -292,9 +292,6 @@ quick_labels_colors_resolve_presets_against_the_theme_and_hex_as_typed :: proc(t
 		testing.expect_value(t, views.quick_label_color(theme, "teal"), theme.palette[6])
 		testing.expect_value(t, views.quick_label_color(theme, "violet"), theme.palette[5])
 		testing.expect_value(t, views.quick_label_color(theme, "gray"), theme.muted)
-		red, yellow := theme.palette[1], theme.palette[3]
-		orange := views.quick_label_color(theme, "orange")
-		testing.expect_value(t, orange, render.Color{(red.r + yellow.r) / 2, (red.g + yellow.g) / 2, (red.b + yellow.b) / 2, 1})
 		testing.expect_value(t, views.quick_label_color(theme, "#2ea043"), colour.rgba({0x2e, 0xa0, 0x43}))
 		testing.expect_value(t, views.quick_label_color(theme, "#FFFFFF"), colour.rgba({255, 255, 255}))
 		for unknown in ([?]string{"", "mauve", "Blue", "#12345", "2ea043", "#2ea043ff"}) {

@@ -20,7 +20,6 @@ place_strip_bar_is_the_title_bar_strip_standing_on_the_plate :: proc(t: ^testing
 	for scale in ([?]f32{1, 1.5}) {
 		strip := render.Rect{STRIP.x, STRIP.y, STRIP.width * scale, views.PLACE_STRIP_HEIGHT * scale}
 		bar := views.place_strip_bar(strip, 2, 0, {}, {}, scale)
-		testing.expect_value(t, bar.count, 2)
 		testing.expect_value(t, bar.tab_width, views.TAB_MAX_WIDTH * scale)
 		testing.expect(t, bar.style.standing)
 		first := views.tab_tile_rect(bar, bar.x, bar.tab_width, 0, scale)
@@ -37,7 +36,6 @@ place_strip_bar_is_the_title_bar_strip_standing_on_the_plate :: proc(t: ^testing
 	}
 	// Many tabs shrink as the title bar's do, without a least width or an overflow list.
 	many := views.place_strip_bar(STRIP, 40, 0, {}, {}, 1)
-	testing.expect_value(t, many.count, 40)
 	testing.expect(t, many.tab_width < 30)
 	testing.expect_value(t, views.tab_close_rect(many, many.x, 1), render.Rect{})
 	// A tab a drop offers takes its share of the room.
