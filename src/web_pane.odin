@@ -209,6 +209,14 @@ web_pane_set_url_text :: proc(pane: ^Web_Pane, url: string) {
 	}
 }
 
+// Leaves the address field; the box shows the page's address again.
+@(private)
+web_url_edit_end :: proc(pane: ^Web_Pane) {
+	if !pane.url_editing {return}
+	pane.url_editing = false
+	ui.field_set(&pane.url_field, pane.url)
+}
+
 @(private = "file")
 web_pane_set_title_text :: proc(pane: ^Web_Pane, raw_title: string) {
 	clean := display_title(raw_title, context.temp_allocator)
@@ -321,14 +329,22 @@ web_host_ensure :: proc(app: ^App, w: ^Window) -> platform.Webview_Host {
 	return host
 }
 
+// The defaults a new web pane starts from, which a report of no pane shows too.
+@(require_results)
+web_pane_defaults :: proc(app: ^App, zoom := f64(1)) -> Web_Pane {
+	return {
+		nav_bar = app.settings.pane.web_navigator,
+		cursor = .Arrow,
+		zoom = zoom > 0 ? zoom : 1,
+		find_index = -1,
+	}
+}
+
 @(require_results)
 web_pane_create :: proc(app: ^App, url: string, zoom := f64(1)) -> ^Web_Pane {
 	pane, err := new(Web_Pane)
 	if err != nil {return nil}
-	pane.nav_bar = app.settings.pane.web_navigator
-	pane.cursor = .Arrow
-	pane.zoom = zoom > 0 ? zoom : 1
-	pane.find_index = -1
+	pane^ = web_pane_defaults(app, zoom)
 	if url != "" {web_pane_set_url_text(pane, url)}
 	if _, append_err := append(&app.web_panes, pane); append_err != nil {
 		web_pane_destroy(pane)
@@ -350,7 +366,7 @@ web_open_focused :: proc(app: ^App, w: ^Window, url: string) -> bool {
 	if w == nil {return false}
 	tree := window_tree(w)
 	if tree == nil {return false}
-	floating := app.settings.pane.web_floating && !layout.is_floating(tree, tree.focus)
+	floating := pane_open_floats(app, true, layout.is_floating(tree, tree.focus), false)
 	return web_open_placed(app, w, tree.focus, url, floating ? .Float : .Split_Auto)
 }
 
@@ -398,7 +414,7 @@ web_toggle_navigator :: proc(app: ^App, w: ^Window) {
 	pane := web_focused_pane(app, w)
 	if pane == nil {return}
 	pane.nav_bar = !pane.nav_bar
-	if !pane.nav_bar {pane.url_editing = false}
+	if !pane.nav_bar {web_url_edit_end(pane)}
 	w.dirty = true
 }
 
@@ -557,7 +573,7 @@ web_events_process :: proc(app: ^App) {
 			new_url := strings.clone(snap.new_window_url, context.temp_allocator)
 			platform.webview_clear_new_window(pane.view)
 			if w := window_find(app, pane.host_window); w != nil {
-				_ = web_open_focused(app, w, new_url)
+				if !web_open_focused(app, w, new_url) {notify(app, .Error, "Could not open the web pane.")}
 			}
 			changed = true
 		}
@@ -800,12 +816,11 @@ web_pane_draw :: proc(app: ^App, w: ^Window, pane_rect: layout.Pane_Rect) -> ren
 	pane := web_find(app, pane_rect.content.id)
 	if pane == nil {return .Ok}
 	web_pane_place(app, w, pane, pane_rect)
-	f := pane_frame(w, pane_rect)
 	nav := web_nav_layout(w, pane, pane_rect.rect)
 	clip := render.Rect{pane_rect.rect.x, pane_rect.rect.y, pane_rect.rect.width, pane_rect.rect.height}
 	if render.push_layer(&w.list, clip, window_pane_radius(app, w)) != .None {return .Ok}
 	if nav.shown {
-		if result := web_nav_draw(app, w, pane, nav, f.offset); result != .Ok {return result}
+		if result := web_nav_draw(app, w, pane, nav); result != .Ok {return result}
 	}
 	web_loading_draw(app, w, pane, pane_rect.rect, nav)
 	body := web_body_rect(app, w, pane, pane_rect.rect)
@@ -885,9 +900,7 @@ web_nav_draw :: proc(
 	w: ^Window,
 	pane: ^Web_Pane,
 	nav: Web_Nav_Layout,
-	offset: [2]f32,
 ) -> render.Build_Status {
-	_ = offset
 	// Subtle bar fill and bottom hairline.
 	_ = render.push_rect(&w.list, {rect = nav.bar, color = app.theme.pane})
 	_ = render.push_rect(
@@ -1392,12 +1405,7 @@ web_page_refocus :: proc(app: ^App, w: ^Window) {
 
 web_focus_leave :: proc(app: ^App, w: ^Window, content: layout.Content) {
 	if content.kind != .Web {return}
-	if pane := web_find(app, content.id); pane != nil {
-		if pane.url_editing {
-			pane.url_editing = false
-			ui.field_set(&pane.url_field, pane.url)
-		}
-	}
+	if pane := web_find(app, content.id); pane != nil {web_url_edit_end(pane)}
 	platform.window_reclaim_focus(&app.platform, w.id)
 }
 
@@ -1556,15 +1564,14 @@ web_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 				_ = ui.field_press(&pane.url_field, at, x, .Shift in e.modifiers, e.time_ns)
 			}
 		} else {
-			pane.url_editing = false
+			web_url_edit_end(pane)
 			platform.window_reclaim_focus(&app.platform, w.id)
 		}
 		w.dirty = true
 		return
 	}
 	if pane.url_editing {
-		pane.url_editing = false
-		ui.field_set(&pane.url_field, pane.url)
+		web_url_edit_end(pane)
 		w.dirty = true
 	}
 	body := web_body_rect(app, w, pane, pr.rect)
@@ -1752,8 +1759,7 @@ web_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	if pane.url_editing && !has_find {
 		if e.key == .Escape {
 			key_suppress(w, e)
-			pane.url_editing = false
-			ui.field_set(&pane.url_field, pane.url)
+			web_url_edit_end(pane)
 			web_page_refocus(app, w)
 			w.dirty = true
 			return
@@ -1762,7 +1768,7 @@ web_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 			key_suppress(w, e)
 			raw := ui.field_string(&pane.url_field)
 			if normalized, valid := links.normalize_web_input(raw); valid {
-				pane.url_editing = false
+				web_url_edit_end(pane)
 				web_pane_set_url_text(pane, normalized)
 				if pane.view != nil {
 					platform.webview_navigate(pane.view, normalized)

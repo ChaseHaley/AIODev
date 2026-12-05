@@ -5,7 +5,6 @@ import "aio:layout"
 import "aio:links"
 import "aio:localpath"
 import "cosmos:platform"
-import "aio:pty"
 import "cosmos:render"
 import "aio:settings"
 import "core:fmt"
@@ -104,9 +103,11 @@ Document_Menu_Pin :: struct {
 }
 
 // Ctrl+ or Shift+right-click on a terminal or Markdown link: open it here or elsewhere, copy it, or choose a
-// level for it. The menu owns document.target.
+// level for it. The menu owns document.target and heading.
 Document_Menu_Link :: struct {
 	document: Document,
+	// The heading a Markdown link names in its own document, kept so Open scrolls there; empty for none.
+	heading:  string,
 }
 
 Document_Menu_Action :: enum {
@@ -132,6 +133,10 @@ Document_Menu_Entry :: struct {
 	// The window a Focus_Window row brings forward.
 	window: input.Window_Id,
 }
+
+// Every level full, the search row, a separator between the four levels and below the last, and the three
+// Add rows.
+#assert(len(Document_Level) * DOCUMENT_LEVEL_LIMIT + 8 <= MENU_ENTRY_ROWS)
 
 // Rows hold their own copies of what they show, so a pane closing behind an open menu leaves nothing
 // dangling; an action looks its lists up again when it runs. Which pane and mode the rows are for is
@@ -211,15 +216,6 @@ LINK_PLACEMENTS := [Link_Placement]struct {
 @(private = "file")
 LINK_SUBMENU_WIDTH :: f32(200)
 
-// The Link Programs entry at `index` in settings' order, or none once settings no longer have it.
-@(private = "file")
-link_program :: proc(app: ^App, index: int) -> (^settings.Opener, bool) {
-	indices: [settings.OPENER_LIMIT]int
-	count := settings.openers_in_order(&app.settings.openers, indices[:])
-	if index < 0 || index >= count {return nil, false}
-	return &app.settings.openers.items[indices[index]], true
-}
-
 // The shared rows `document` offers, in menu order, with nil for a divider (D-088). First come the ways to
 // open it: Open, or Open in Shell for a folder, then each program from Link Programs that offers itself for
 // files or for folders. A Markdown file, an HTML file that opens in a web pane and a folder also have the
@@ -230,19 +226,17 @@ link_choices :: proc(app: ^App, document: Document) -> []Maybe(Link_Choice) {
 	rows := make([dynamic]Maybe(Link_Choice), 0, capacity, context.temp_allocator)
 	web := document_is_web(document.target)
 	file := !web && !document.folder
-	markdown := file && markdown_is_path(document.target)
-	html := file && html_opens_in_web(app, document.target)
+	kind := file ? target_pane_kind(app, document.target) : Target_Pane.External
 	append(&rows, Link_Choice{action = document.folder ? .Open_Shell : .Open})
 	if !web {
 		indices: [settings.OPENER_LIMIT]int
-		count := settings.openers_in_order(&app.settings.openers, indices[:])
-		for i in 0 ..< count {
-			offers := app.settings.openers.items[indices[i]].offers
+		for index, order in link_programs_ordered(app, indices[:]) {
+			offers := app.settings.openers.items[index].offers
 			if (document.folder ? settings.Opener_Link.Folders : .Files) not_in offers {continue}
-			append(&rows, Link_Choice{action = .Program, program = u8(i)})
+			append(&rows, Link_Choice{action = .Program, program = u8(order)})
 		}
 	}
-	if markdown || html || document.folder || (web && platform.webview_supported()) {
+	if kind != .External || document.folder || (web && platform.webview_supported()) {
 		append(&rows, Link_Choice{action = .Open_External})
 	}
 	append(&rows, nil, Link_Choice{action = .Copy})
@@ -265,7 +259,7 @@ link_choice_item :: proc(
 	#partial switch choice.action {
 	case .Open:
 		item.glyph = document_icon(document)
-		in_pane := markdown_is_path(document.target) || html_opens_in_web(app, document.target)
+		in_pane := target_pane_kind(app, document.target) != .External
 		item.submenu = document_is_web(document.target) ? platform.webview_supported() : in_pane
 	case .Open_External:
 		if document_is_web(document.target) {
@@ -303,9 +297,8 @@ link_choice_default :: proc(
 	case .Open:
 		web := document_is_web(target)
 		if web && (!app.settings.pane.web_links || !platform.webview_supported()) {return .Default}
-		page := web || html_opens_in_web(app, target)
-		floating := page ? app.settings.pane.web_floating : app.settings.pane.markdown_floating
-		return floating && !in_float ? .Float : auto
+		page := web || target_pane_kind(app, target) == .Web
+		return pane_open_floats(app, page, in_float, false) ? .Float : auto
 	case .Open_Shell:
 		return auto
 	case .Program:
@@ -388,16 +381,17 @@ link_choice_run :: proc(
 	content: layout.Content,
 	document: Document,
 	choice: Link_Choice,
+	heading: string,
 ) {
 	switch choice.action {
 	case .Open:
 		if choice.placement == .Default {
-			target_open(app, w, target_from_document(document.target))
+			target_open(app, w, target_from_document(document.target), heading)
 		} else {
-			document_link_open_in(app, w, content, document, pane_placement_of(choice.placement))
+			document_link_open_in(app, w, content, document, pane_placement_of(choice.placement), heading)
 		}
 	case .Open_Shell:
-		document_link_open_in(app, w, content, document, pane_placement_of(choice.placement))
+		document_link_open_in(app, w, content, document, pane_placement_of(choice.placement), heading)
 	case .Program:
 		link_program_run(app, w, content, document, choice)
 	case .Open_External:
@@ -406,7 +400,7 @@ link_choice_run :: proc(
 		} else if document.folder {
 			target_open(app, w, File_Target{document.target})
 		} else {
-			document_link_open_external(app, w, document.target)
+			target_open_external(app, w, document.target)
 		}
 	case .Copy:
 		_ = clipboard_copy(app, document.target)
@@ -458,36 +452,6 @@ link_program_run :: proc(
 	if _, opened := shell_open_placed(app, w, node, launch, placement); !opened {
 		notify(app, .Error, fmt.tprintf("Could not start %s.", name))
 	}
-}
-
-// The command line that runs `program` on `path`, in temporary memory, naming its executable by the path
-// found for it so nothing searches again. A batch script runs through cmd.exe, which would read some
-// characters of a path as commands, so such a path is refused.
-@(private)
-link_program_line :: proc(app: ^App, program: ^settings.Opener, path: string) -> (string, bool) {
-	line, err := settings.opener_command_line(program.command, path, context.temp_allocator)
-	if err != nil {return "", false}
-	resolved, resolve_error := pty.resolve_program(line, context.temp_allocator)
-	if resolve_error.kind != .None {
-		notify(app, .Error, fmt.tprintf("Could not find the program %s runs.", program.name))
-		return "", false
-	}
-	defer pty.program_destroy(&resolved, context.temp_allocator)
-	arguments := pty.command_arguments(line)
-	if !resolved.batch {
-		explicit, join_error := strings.concatenate({`"`, resolved.path, `" `, arguments}, context.temp_allocator)
-		return strings.trim_right_space(explicit), join_error == nil
-	}
-	if strings.contains_any(path, `%"&|<>^!`) {
-		notify(app, .Error, fmt.tprintf("%s cannot open a path containing %% \" & | < > ^ or !.", program.name))
-		return "", false
-	}
-	batch, batch_error := pty.batch_command_line(resolved.path, arguments, context.temp_allocator)
-	if batch_error.kind != .None {
-		notify(app, .Error, fmt.tprintf("Could not start %s.", program.name))
-		return "", false
-	}
-	return batch, true
 }
 
 @(private = "file")
@@ -553,6 +517,7 @@ document_menu_mode_release :: proc(mode: Document_Menu_Mode) {
 		delete(m.document.target)
 	case Document_Menu_Link:
 		delete(m.document.target)
+		delete(m.heading)
 	}
 }
 
@@ -660,7 +625,7 @@ document_submenu_open :: proc(app: ^App, w: ^Window, row: int, select_first: boo
 		return
 	}
 	if current, open := sub.row.?; open && current == row && !select_first {return}
-	document, content, _ := document_link_subject(w)
+	document, content, _, _ := document_link_subject(w)
 	tree := window_tree(w)
 	node := tree == nil ? layout.INVALID_NODE : layout.find_content(tree, content)
 	in_float := tree != nil && layout.is_floating(tree, node)
@@ -693,25 +658,28 @@ document_submenu_deadline :: proc(w: ^Window) -> (time.Tick, bool) {
 // The link the shared rows act on and the pane they are for: the link menu's link, or the pinned link the
 // actions menu is for. It borrows the menu.
 @(private = "file")
-document_link_subject :: proc(w: ^Window) -> (Document, layout.Content, bool) {
+document_link_subject :: proc(w: ^Window) -> (Document, layout.Content, string, bool) {
 	state := document_menu_state(w)
-	if state == nil {return {}, {}, false}
+	if state == nil {return {}, {}, "", false}
 	if actions, shown := document_menu_actions(w); shown {
 		entry, listed := document_menu_entry(&w.document_menu, actions.row)
-		return {entry.target, entry.folder}, state.content, listed && entry.action == .Open
+		return {entry.target, entry.folder}, state.content, "", listed && entry.action == .Open
 	}
-	if link, linking := state.mode.(Document_Menu_Link); linking {return link.document, state.content, true}
-	return {}, {}, false
+	if link, linking := state.mode.(Document_Menu_Link); linking {
+		return link.document, state.content, link.heading, true
+	}
+	return {}, {}, "", false
 }
 
 // Runs a shared row. The menu closes first, so the link is copied out of it.
 @(private = "file")
 document_link_choose :: proc(app: ^App, w: ^Window, choice: Link_Choice) {
-	subject, content, found := document_link_subject(w)
+	subject, content, heading, found := document_link_subject(w)
 	if !found {return}
 	document := Document{strings.clone(subject.target, context.temp_allocator), subject.folder}
+	owned := strings.clone(heading, context.temp_allocator)
 	overlay_close(app, w)
-	link_choice_run(app, w, content, document, choice)
+	link_choice_run(app, w, content, document, choice, owned)
 }
 
 // The submenu's keys while it shows. False when the key is the parent's.
@@ -946,6 +914,7 @@ document_link_open_in :: proc(
 	content: layout.Content,
 	document: Document,
 	placement: Pane_Placement,
+	heading: string,
 ) {
 	tree := window_tree(w)
 	if tree == nil {return}
@@ -975,34 +944,19 @@ document_link_open_in :: proc(
 		return
 	}
 	defer localpath.open_file_destroy(&file)
-	if html_is_path(file.target) {
-		url, converted := html_file_url(file.target, "")
+	switch target_pane_kind(app, file.target) {
+	case .Markdown:
+		if !markdown_open_placed(app, w, node, file.target, placement, heading) {
+			notify(app, .Error, "Could not open the file.")
+		}
+	case .Web:
+		url, converted := html_file_url(file.target, heading)
 		if !converted || !web_open_placed(app, w, node, url, placement) {
 			notify(app, .Error, "Could not open the web pane.")
 		}
-		return
+	case .External:
+		target_open_external(app, w, file.target)
 	}
-	if !markdown_open_placed(app, w, node, file.target, placement) {
-		notify(app, .Error, "Could not open the file.")
-	}
-}
-
-// Hands a Markdown or HTML file to the system instead of a pane. A type that needs confirming takes the
-// usual confirmation.
-@(private)
-document_link_open_external :: proc(app: ^App, w: ^Window, path: string) {
-	file, ok := localpath.prepare_open(path)
-	if !ok {
-		target_unavailable(app)
-		return
-	}
-	if file.confirm {
-		localpath.open_file_destroy(&file)
-		target_open(app, w, File_Target{path})
-		return
-	}
-	defer localpath.open_file_destroy(&file)
-	if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
 }
 
 // Rebuilds the rows for the current mode, keeping the selection near where it was. It leaves the mode as
@@ -1095,13 +1049,20 @@ document_menu_open_link :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	if target == nil {return false}
 	pane, found := layout.hit_test(w.panes[:], x, y)
 	if !found {return false}
-	document_menu_open_target(app, w, pane.content, target, x, y)
+	document_menu_open_target(app, w, pane.content, target, "", x, y)
 	return true
 }
 
 // The link menu at the point for `target`, a link shown in the pane showing `content`; a file that is not
 // there is reported instead.
-document_menu_open_target :: proc(app: ^App, w: ^Window, content: layout.Content, target: Target, x, y: f32) {
+document_menu_open_target :: proc(
+	app: ^App,
+	w: ^Window,
+	content: layout.Content,
+	target: Target,
+	heading: string,
+	x, y: f32,
+) {
 	spelling, folder := "", false
 	switch t in target {
 	case nil:
@@ -1118,7 +1079,8 @@ document_menu_open_target :: proc(app: ^App, w: ^Window, content: layout.Content
 	}
 	owned, err := strings.clone(spelling)
 	if err != nil {return}
-	document_menu_show(app, w, content, Document_Menu_Link{{owned, folder}}, x, y)
+	owned_heading := strings.clone(heading)
+	document_menu_show(app, w, content, Document_Menu_Link{{owned, folder}, owned_heading}, x, y)
 }
 
 // Back from the file dialog, with the menu it closed, to choose a level.
@@ -1907,7 +1869,7 @@ document_menu_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	document_order_place(menu)
 	// Program rows name Link Programs by their place in settings' order, found once per draw.
 	order: [settings.OPENER_LIMIT]int
-	programs := order[:settings.openers_in_order(&app.settings.openers, order[:])]
+	programs := link_programs_ordered(app, order[:])
 	for &item, row in menu.menu.items {
 		item.icon_atlas = {}
 		entry, listed := document_menu_entry(menu, row)

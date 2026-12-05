@@ -179,16 +179,12 @@ markdown_find :: proc(app: ^App, id: u32) -> ^Markdown_Pane {
 }
 
 @(private)
-markdown_pane_destroy :: proc(state: ^Markdown_App, pane: ^Markdown_Pane) {
-	markdown_watch_stop(state, pane)
+markdown_pane_destroy :: proc(app: ^App, pane: ^Markdown_Pane) {
+	markdown_watch_stop(&app.markdown_state, pane)
 	documents_destroy(&pane.documents)
 	if e := pane.editor; e != nil {
-		// The pane closing is the last chance to keep its edits.
-		if e.save_at != {} {
-			if err := os.write_entire_file(pane.path, e.buffer.text[:]); err != nil {
-				log.errorf("saving the Markdown file as its pane closed failed: %v", err)
-			}
-		}
+		// The pane closing is the last chance to keep its edits, and has no one to tell if it cannot.
+		if e.save_at != {} {_ = markdown_edit_save(app, pane, false)}
 		markdown_editor_destroy(e)
 	}
 	if loaded, ok := &pane.load.(Markdown_Loaded); ok {
@@ -206,11 +202,11 @@ markdown_pane_destroy :: proc(state: ^Markdown_App, pane: ^Markdown_Pane) {
 	free(pane)
 }
 
-markdown_app_destroy :: proc(state: ^Markdown_App) {
-	for pane in state.markdown_panes {markdown_pane_destroy(state, pane)}
-	delete(state.markdown_panes)
-	turns.watch_set_destroy(state.markdown_watch)
-	state^ = {}
+markdown_app_destroy :: proc(app: ^App) {
+	for pane in app.markdown_panes {markdown_pane_destroy(app, pane)}
+	delete(app.markdown_panes)
+	turns.watch_set_destroy(app.markdown_watch)
+	app.markdown_state = {}
 }
 
 // When the poll next reads the panes' files or an edit saves; false while no pane is registered.
@@ -256,7 +252,7 @@ markdown_pane_create :: proc(app: ^App, path: string, verified: bool) -> ^Markdo
 	if err != nil {return nil}
 	if !markdown_path_set(pane, path) {free(pane); return nil}
 	if _, append_error := append(&app.markdown_panes, pane); append_error != nil {
-		markdown_pane_destroy(&app.markdown_state, pane)
+		markdown_pane_destroy(app, pane)
 		return nil
 	}
 	app.next_markdown_id += 1
@@ -282,6 +278,14 @@ markdown_document :: proc(pane: ^Markdown_Pane) -> ^markdown.Document {
 // something new.
 @(private = "file", require_results)
 markdown_load_enter :: proc(pane: ^Markdown_Pane, next: Markdown_Load) -> bool {
+	if replacement, ok := next.(Markdown_Loaded); ok {
+		if markdown_document_replace(pane, replacement.document, replacement.source) {
+			loaded, _ := &pane.load.(Markdown_Loaded)
+			loaded.stamp = replacement.stamp
+			pane.followed = {}
+			return true
+		}
+	}
 	changed := true
 	switch &current in pane.load {
 	case Markdown_Loaded:
@@ -416,7 +420,7 @@ markdown_tick :: proc(app: ^App) {
 	for i := len(app.markdown_panes) - 1; i >= 0; i -= 1 {
 		pane := app.markdown_panes[i]
 		if !markdown_referenced(app, pane.id) {
-			markdown_pane_destroy(&app.markdown_state, pane)
+			markdown_pane_destroy(app, pane)
 			ordered_remove(&app.markdown_panes, i)
 			continue
 		}
@@ -438,9 +442,8 @@ markdown_pane_refresh :: proc(app: ^App, pane: ^Markdown_Pane) -> bool {
 }
 
 // Shows a verified file beside `node`: the pane already showing it, or else a new split toward `direction`,
-// or without one toward the pane's longer side, or a float with `floating`. Beside a floating pane
-// `floating` splits inside its float instead of adding another. `w` is the window showing the workspace,
-// or nil.
+// or without one toward the pane's longer side, or a float when pane_open_floats says so. `w` is the window
+// showing the workspace, or nil.
 @(require_results)
 markdown_open_at :: proc(
 	app: ^App,
@@ -452,12 +455,11 @@ markdown_open_at :: proc(
 	direction: Maybe(layout.Direction) = nil,
 	ratio: f32 = commands.SPLIT_DEFAULT.ratio,
 	focus := commands.SPLIT_DEFAULT.focus,
-	floating := false,
 	heading := "",
 ) -> bool {
 	if markdown_uses_neovim(app) {
 		return neovim_markdown_open_at(
-			app, w, workspace, tab_index, node, path, direction, ratio, focus, floating, heading,
+			app, w, workspace, tab_index, node, path, direction, ratio, focus, heading,
 		)
 	}
 	walk := workspace_panes(app, workspace)
@@ -477,7 +479,8 @@ markdown_open_at :: proc(
 	if pane == nil {return false}
 	markdown_heading_request(pane, heading)
 	tree := &workspace.tabs[tab_index].tree
-	placement: Pane_Placement = floating && !layout.is_floating(tree, node) ? .Float : .Split_Auto
+	floating := pane_open_floats(app, false, layout.is_floating(tree, node), direction != nil)
+	placement: Pane_Placement = floating ? .Float : .Split_Auto
 	content := layout.Content{.Markdown, pane.id}
 	return pane_place(app, w, workspace, tab_index, node, content, placement, focus, ratio, direction)
 }
@@ -491,14 +494,16 @@ markdown_open_placed :: proc(
 	node: layout.Node_Id,
 	path: string,
 	placement: Pane_Placement,
+	heading := "",
 ) -> bool {
 	if markdown_uses_neovim(app) {
-		return neovim_markdown_open_placed(app, w, node, path, placement)
+		return neovim_markdown_open_placed(app, w, node, path, placement, heading)
 	}
 	acting, beside, found := pane_placement_window(app, w, node, placement)
 	if !found {return false}
 	pane := markdown_pane_create(app, path, true)
 	if pane == nil {return false}
+	markdown_heading_request(pane, heading)
 	content := layout.Content{.Markdown, pane.id}
 	tab := acting.workspace.selected
 	return pane_place(app, acting, acting.workspace, tab, beside, content, placement, true)
@@ -509,7 +514,6 @@ markdown_open_placed :: proc(
 markdown_open_focused :: proc(app: ^App, w: ^Window, path, heading: string) {
 	acting := pane_link_acting_window(app, w)
 	workspace := acting.workspace
-	floating := app.settings.pane.markdown_floating
 	if !markdown_open_at(
 		app,
 		acting,
@@ -517,7 +521,6 @@ markdown_open_focused :: proc(app: ^App, w: ^Window, path, heading: string) {
 		workspace.selected,
 		window_tree(acting).focus,
 		path,
-		floating = floating,
 		heading = heading,
 	) {
 		notify(app, .Error, "Could not open the file.")
@@ -574,8 +577,6 @@ control_markdown_open :: proc(
 		}
 		return {}
 	}
-	// A requested direction asks for a split, whatever the floating preference.
-	floating := app.settings.pane.markdown_floating && .Direction not_in invocation.given
 	if !markdown_open_at(
 		app,
 		w,
@@ -586,7 +587,6 @@ control_markdown_open :: proc(
 		commands.given_direction(invocation),
 		invocation.ratio,
 		invocation.focus,
-		floating,
 	) {
 		return outcome_failure(.Failed, "could not open the file")
 	}
@@ -912,41 +912,38 @@ markdown_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 }
 
 // Web links open in the browser. Anything else is a file the link resolves to from the document, which
-// then takes the same path as a file link printed in a terminal; a heading in this same document
-// scrolls this pane instead.
+// then takes the same path as a file link printed in a terminal; a heading in this same document scrolls
+// this pane instead (target_open_link).
 @(private)
 markdown_link_open :: proc(app: ^App, w: ^Window, pane: ^Markdown_Pane, link: int) {
 	buffer: [links.TARGET_BYTES]u8 = ---
-	target, heading := target_from_link(markdown_document(pane).links[link], pane.path, buffer[:])
-	file, local := target.(File_Target)
-	switch {
-	case !local:
-		target_open(app, w, target)
-	case document_same(file.path, pane.path):
+	heading, same_document := target_open_link(
+		app, w, markdown_document(pane).links[link], pane.path, buffer[:],
+	)
+	if same_document {
 		markdown_heading_request(pane, heading)
 		w.dirty = true
-	case:
-		target_open_file(app, w, file.path, heading)
 	}
 }
 
-// A right-click on a link shows the link menu a terminal link shows. False when the point is on no
-// link.
-@(private = "file", require_results)
-markdown_link_menu :: proc(
+// The link menu at a point on a Markdown page shown from `path`, with the heading a link to this same
+// document names; false when the point is on no link.
+@(private, require_results)
+markdown_link_menu_at :: proc(
 	app: ^App,
 	w: ^Window,
-	pane: ^Markdown_Pane,
-	shown: layout.Pane_Rect,
+	content: layout.Content,
+	document: ^markdown.Document,
+	path: string,
+	view: ^views.Markdown_View,
+	g: views.Markdown_Geometry,
 	x, y: f32,
 ) -> bool {
-	document := markdown_document(pane)
-	if document == nil {return false}
-	link := views.markdown_link_at(&pane.view, markdown_geometry_of(app, w, shown), x, y)
+	link := views.markdown_link_at(view, g, x, y)
 	if link < 0 {return false}
 	buffer: [links.TARGET_BYTES]u8 = ---
-	target, _ := target_from_link(document.links[link], pane.path, buffer[:])
-	document_menu_open_target(app, w, shown.content, target, x, y)
+	target, heading := target_from_link(document.links[link], path, buffer[:])
+	document_menu_open_target(app, w, content, target, heading, x, y)
 	return true
 }
 
@@ -966,21 +963,21 @@ markdown_text_at :: proc(
 	return !over
 }
 
-// The link a click at a point opens, or -1. A link on a line the editor shows as source is text to
-// edit there, so only Ctrl+click opens it.
-@(private = "file", require_results)
+// The link a click at a point opens, or -1. A link on a line shown as source (`from`..`to`) is text to
+// edit there, so only Ctrl+click opens it; `to` before `from` means no line is source.
+@(private, require_results)
 markdown_link_clicked :: proc(
-	pane: ^Markdown_Pane,
+	view: ^views.Markdown_View,
 	document: ^markdown.Document,
 	g: views.Markdown_Geometry,
 	x, y: f32,
 	control: bool,
+	from, to: int,
 ) -> int {
-	link := views.markdown_link_at(&pane.view, g, x, y)
-	if link < 0 || control || !markdown_editing(pane) {return link}
-	e := pane.editor
-	source := markdown.live_source(document, views.markdown_offset_at(&pane.view, document, g, x, y))
-	return source >= e.built_from && source <= e.built_to ? -1 : link
+	link := views.markdown_link_at(view, g, x, y)
+	if link < 0 || control || to < from {return link}
+	source := markdown.live_source(document, views.markdown_offset_at(view, document, g, x, y))
+	return source >= from && source <= to ? -1 : link
 }
 
 // Pointer surface
@@ -1030,7 +1027,10 @@ markdown_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mo
 		} else if document := markdown_document(pane); document != nil {
 			g := markdown_geometry_of(app, w, shown)
 			shape = .Text
-			if link := markdown_link_clicked(pane, document, g, x, y, .Control in e.modifiers); link >= 0 {
+			from, to := 0, -1
+			if editor := pane.editor; editor != nil {from, to = editor.built_from, editor.built_to}
+			if link := markdown_link_clicked(&pane.view, document, g, x, y, .Control in e.modifiers, from, to);
+			   link >= 0 {
 				hover, shape = Markdown_Link_Hover{pane.id, link}, .Hand
 			} else if views.markdown_task_at(&pane.view, document, g, x, y) != markdown.NO_SOURCE {
 				shape = .Hand
@@ -1130,8 +1130,13 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane_focus(app, w, shown.node)
 	if pane == nil {return}
 	if e.button == .Right {
+		document := markdown_document(pane)
+		g := markdown_geometry_of(app, w, shown)
+		menu := document != nil && markdown_link_menu_at(
+			app, w, shown.content, document, pane.path, &pane.view, g, x, y,
+		)
 		switch {
-		case markdown_link_menu(app, w, pane, shown, x, y): gesture_swallow(w, .Right, .Markdown_Page)
+		case menu: gesture_swallow(w, .Right, .Markdown_Page)
 		case markdown_editing(pane) && markdown_text_at(app, w, pane, shown, x, y):
 			gesture_swallow(w, .Right, .Markdown_Page)
 			markdown_edit_menu_open(app, w, pane, markdown_geometry_of(app, w, shown), x, y)
@@ -1171,7 +1176,10 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		return
 	}
 	if .Shift not_in e.modifiers || .Control in e.modifiers {
-		if link := markdown_link_clicked(pane, document, g, x, y, .Control in e.modifiers); link >= 0 {
+		from, to := 0, -1
+		if editor := pane.editor; editor != nil {from, to = editor.built_from, editor.built_to}
+		if link := markdown_link_clicked(&pane.view, document, g, x, y, .Control in e.modifiers, from, to);
+		   link >= 0 {
 			markdown_link_open(app, w, pane, link)
 			return
 		}

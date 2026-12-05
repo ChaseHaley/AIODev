@@ -309,7 +309,7 @@ app_destroy :: proc(app: ^App) {
 	ui.query_history_destroy(&app.find_history)
 	focus_jumps_destroy(&app.focus_jumps)
 	file_dialogs_destroy(app)
-	markdown_app_destroy(&app.markdown_state)
+	markdown_app_destroy(app)
 	changes_app_destroy(&app.changes_state)
 	ui.notices_destroy(&app.notices)
 	shortcut_undo_destroy(&app.shortcut_undo)

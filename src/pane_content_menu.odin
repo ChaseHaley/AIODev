@@ -148,7 +148,7 @@ pane_content_make :: proc(app: ^App, kind: layout.Content_Kind, value: string) -
 		file, ok := localpath.prepare_open(value)
 		if !ok {target_unavailable(app); return {}, false}
 		defer localpath.open_file_destroy(&file)
-		if file.confirm || !markdown_is_path(file.target) {
+		if file.confirm || target_pane_kind(app, file.target) != .Markdown {
 			notify(app, .Warning, "Choose a Markdown file.")
 			return {}, false
 		}

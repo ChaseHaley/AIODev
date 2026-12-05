@@ -97,6 +97,25 @@ markdown_edit_begin :: proc(app: ^App, w: ^Window, pane: ^Markdown_Pane) {
 	markdown_editor_sync(pane)
 }
 
+// Replaces the document and source a loaded pane shows, taking ownership of both, and starts its view over
+// for the new text. False when the pane shows a message instead.
+@(private, require_results)
+markdown_document_replace :: proc(
+	pane: ^Markdown_Pane,
+	document: markdown.Document,
+	source: []u8,
+) -> bool {
+	loaded, ok := &pane.load.(Markdown_Loaded)
+	if !ok {return false}
+	markdown.document_destroy(&loaded.document)
+	delete(loaded.source)
+	loaded.document, loaded.source = document, source
+	pane.revision += 1
+	views.markdown_selection_clear(&pane.view)
+	markdown.search_restart(&pane.search)
+	return true
+}
+
 // Saves what waits to be saved and shows the file as read again.
 @(private)
 markdown_edit_end :: proc(app: ^App, pane: ^Markdown_Pane) {
@@ -108,18 +127,27 @@ markdown_edit_end :: proc(app: ^App, pane: ^Markdown_Pane) {
 	}
 	// The reading view parses what was saved, which the poll would otherwise read only when the stamp
 	// it keeps changes.
-	if loaded, ok := &pane.load.(Markdown_Loaded); ok {
+	replaced := false
+	if _, loaded := &pane.load.(Markdown_Loaded); loaded {
 		next: markdown.Document
 		if markdown.parse(textedit.to_string(&e.buffer), &next) {
 			source, cloned := clone_bytes(e.buffer.text[:])
 			if cloned {
-				markdown.document_destroy(&loaded.document)
-				delete(loaded.source)
-				loaded.document, loaded.source = next, source
+				if markdown_document_replace(pane, next, source) {
+					replaced = true
+				} else {
+					markdown.document_destroy(&next)
+					delete(source)
+				}
 			} else {
 				markdown.document_destroy(&next)
 			}
 		}
+	}
+	if !replaced {
+		pane.revision += 1
+		views.markdown_selection_clear(&pane.view)
+		markdown.search_restart(&pane.search)
 	}
 	pane.editor = nil
 	// A new editor numbers its revisions from the start again, so nothing may stay marked as followed.
@@ -127,9 +155,6 @@ markdown_edit_end :: proc(app: ^App, pane: ^Markdown_Pane) {
 		if other.followed.editor == pane.id {other.followed = {}}
 	}
 	markdown_editor_destroy(e)
-	pane.revision += 1
-	views.markdown_selection_clear(&pane.view)
-	markdown.search_restart(&pane.search)
 }
 
 @(private = "file")
@@ -184,12 +209,12 @@ markdown_edited :: proc(app: ^App, pane: ^Markdown_Pane) {
 // Writes the edits to the file. The stamp the poll compares becomes the written file's, so the pane
 // does not read its own save back.
 @(private)
-markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane) -> bool {
+markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane, notify_failure := true) -> bool {
 	e := pane.editor
 	if write_error := os.write_entire_file(pane.path, e.buffer.text[:]); write_error != nil {
 		log.errorf("saving the Markdown file failed: %v", write_error)
 		e.save_at = time.tick_add(host.clock_now(&app.clock), MARKDOWN_SAVE_RETRY)
-		if !e.save_failed {notify(app, .Error, "Could not save the file; trying again.")}
+		if notify_failure && !e.save_failed {notify(app, .Error, "Could not save the file; trying again.")}
 		e.save_failed = true
 		return false
 	}
@@ -218,7 +243,7 @@ Markdown_Followed :: struct {
 // same file keep their own text.
 @(private)
 markdown_follow_edits :: proc(app: ^App, pane: ^Markdown_Pane) {
-	loaded, ok := &pane.load.(Markdown_Loaded)
+	_, ok := &pane.load.(Markdown_Loaded)
 	if !ok || pane.editor != nil {return}
 	for other in app.markdown_panes {
 		e := other.editor
@@ -235,13 +260,12 @@ markdown_follow_edits :: proc(app: ^App, pane: ^Markdown_Pane) {
 			markdown.document_destroy(&next)
 			return
 		}
-		markdown.document_destroy(&loaded.document)
-		delete(loaded.source)
-		loaded.document, loaded.source = next, source
-		pane.revision += 1
+		if !markdown_document_replace(pane, next, source) {
+			markdown.document_destroy(&next)
+			delete(source)
+			return
+		}
 		pane.followed = followed
-		views.markdown_selection_clear(&pane.view)
-		markdown.search_restart(&pane.search)
 		return
 	}
 }
@@ -518,5 +542,5 @@ markdown_open_external :: proc(app: ^App, w: ^Window) {
 	pane := markdown_focused(app, w)
 	if pane == nil {return}
 	if e := pane.editor; e != nil && e.save_at != {} {_ = markdown_edit_save(app, pane)}
-	document_link_open_external(app, w, pane.path)
+	target_open_external(app, w, pane.path)
 }

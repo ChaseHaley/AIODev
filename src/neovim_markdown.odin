@@ -873,21 +873,6 @@ neovim_md_outline_under :: proc(
 	return views.markdown_outline_row_at(&win.outline, panel, x, y, w.scale)
 }
 
-// The link a click at (x, y) opens, or -1. On revealed source lines (Insert/Visual), plain click places
-// the cursor and Ctrl+click opens the link (matching D-094).
-@(private = "file")
-neovim_md_link_clicked :: proc(
-	win: ^Neovim_Markdown_Win,
-	g: views.Markdown_Geometry,
-	x, y: f32,
-	control: bool,
-) -> int {
-	link := views.markdown_link_at(&win.view, g, x, y)
-	if link < 0 || control || win.built_to < win.built_from {return link}
-	src := markdown.live_source(&win.document, views.markdown_offset_at(&win.view, &win.document, g, x, y))
-	return src >= win.built_from && src <= win.built_to ? -1 : link
-}
-
 @(private = "file")
 neovim_md_link_open :: proc(
 	app: ^App,
@@ -900,24 +885,16 @@ neovim_md_link_open :: proc(
 ) {
 	buffer: [links.TARGET_BYTES]u8 = ---
 	path := buf.path != "" ? buf.path : pane.file
-	target, heading := target_from_link(win.document.links[link], path, buffer[:])
-	file, local := target.(File_Target)
-	switch {
-	case !local:
-		target_open(app, w, target)
-	case path != "" && document_same(file.path, path):
-		if heading != "" {
-			if offset, found := markdown.heading_find(&win.document, heading); found {
-				_ = markdown_fold_reveal_doc(&win.folds, &win.document, &win.revision, offset)
-				_ = views.markdown_scroll_to_offset(&win.view, offset, int(win.viewport.height))
-				src := markdown.live_source(&win.document, offset)
-				line, col := neovim.markdown_offset_to_pos(buf, src)
-				if neovim.markdown_set_cursor(&pane.client, mw.window, line, col) != .None {neovim_lost(app)}
-				w.dirty = true
-			}
+	heading, same_document := target_open_link(app, w, win.document.links[link], path, buffer[:])
+	if same_document && heading != "" {
+		if offset, found := markdown.heading_find(&win.document, heading); found {
+			_ = markdown_fold_reveal_doc(&win.folds, &win.document, &win.revision, offset)
+			_ = views.markdown_scroll_to_offset(&win.view, offset, int(win.viewport.height))
+			src := markdown.live_source(&win.document, offset)
+			line, col := neovim.markdown_offset_to_pos(buf, src)
+			if neovim.markdown_set_cursor(&pane.client, mw.window, line, col) != .None {neovim_lost(app)}
+			w.dirty = true
 		}
-	case:
-		target_open_file(app, w, file.path, heading)
 	}
 }
 
@@ -975,7 +952,9 @@ neovim_md_hover :: proc(
 	if heading, over := neovim_md_outline_under(w, pane, win, g, x, y); over {
 		hover = Neovim_Md_Outline_Hover{pane.id, mw.window, heading}
 		shape = heading >= 0 ? .Hand : .Arrow
-	} else if link := neovim_md_link_clicked(win, g, x, y, .Control in e.modifiers); link >= 0 {
+	} else if link := markdown_link_clicked(
+		&win.view, &win.document, g, x, y, .Control in e.modifiers, win.built_from, win.built_to,
+	); link >= 0 {
 		hover, shape = Neovim_Md_Link_Hover{pane.id, mw.window, link}, .Hand
 	} else if views.markdown_task_at(&win.view, &win.document, g, x, y) != markdown.NO_SOURCE {
 		shape = .Hand
@@ -1001,13 +980,9 @@ neovim_md_press :: proc(
 	mw, buf, win, g, ok := neovim_md_window_at(app, w, pane, shown, x, y)
 	if !ok {return false}
 	if e.button == .Right {
-		link := views.markdown_link_at(&win.view, g, x, y)
-		if link >= 0 {
-			buffer: [links.TARGET_BYTES]u8 = ---
-			path := buf.path != "" ? buf.path : pane.file
-			target, _ := target_from_link(win.document.links[link], path, buffer[:])
+		path := buf.path != "" ? buf.path : pane.file
+		if markdown_link_menu_at(app, w, shown.content, &win.document, path, &win.view, g, x, y) {
 			gesture_swallow(w, .Right, .Neovim_Page)
-			document_menu_open_target(app, w, shown.content, target, x, y)
 			return true
 		}
 		return false
@@ -1042,7 +1017,9 @@ neovim_md_press :: proc(
 	}
 	// Link click (plain on rendered lines, Ctrl+click anywhere).
 	if .Shift not_in e.modifiers || .Control in e.modifiers {
-		if link := neovim_md_link_clicked(win, g, x, y, .Control in e.modifiers); link >= 0 {
+		if link := markdown_link_clicked(
+			&win.view, &win.document, g, x, y, .Control in e.modifiers, win.built_from, win.built_to,
+		); link >= 0 {
 			neovim_md_link_open(app, w, pane, mw, buf, win, link)
 			return true
 		}
@@ -1201,7 +1178,6 @@ neovim_markdown_open_at :: proc(
 	direction: Maybe(layout.Direction) = nil,
 	ratio: f32 = 0.5,
 	focus := true,
-	floating := false,
 	heading := "",
 ) -> bool {
 	walk := workspace_panes(app, workspace)
@@ -1223,7 +1199,8 @@ neovim_markdown_open_at :: proc(
 		return true
 	}
 	tree := &workspace.tabs[tab_index].tree
-	placement: Pane_Placement = floating && !layout.is_floating(tree, node) ? .Float : .Split_Auto
+	floating := pane_open_floats(app, false, layout.is_floating(tree, node), direction != nil)
+	placement: Pane_Placement = floating ? .Float : .Split_Auto
 	return neovim_markdown_place(
 		app, w, workspace, tab_index, node, path, placement, focus, ratio, direction, heading,
 	)
@@ -1265,11 +1242,14 @@ neovim_markdown_open_placed :: proc(
 	node: layout.Node_Id,
 	path: string,
 	placement: Pane_Placement,
+	heading := "",
 ) -> bool {
 	acting, beside, found := pane_placement_window(app, w, node, placement)
 	if !found {return false}
 	tab := acting.workspace.selected
-	return neovim_markdown_place(app, acting, acting.workspace, tab, beside, path, placement, true)
+	return neovim_markdown_place(
+		app, acting, acting.workspace, tab, beside, path, placement, true, heading = heading,
+	)
 }
 
 @(private = "file")

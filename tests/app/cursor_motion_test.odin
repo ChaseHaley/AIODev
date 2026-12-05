@@ -447,8 +447,9 @@ markdown_float_masks_terminal_text_replayed_by_a_crossing_cursor :: proc(t: ^tes
 	path := fmt.tprintf("%s/cursor-cover.md", f.directory)
 	if !testing.expect_value(t, os.write_entire_file(path, transmute([]u8)string("# Cover\n")), nil) {return}
 	defer {testing.expect_value(t, os.remove(path), nil)}
+	s.settings.pane.markdown_floating = true
 	if !testing.expect(t, app.markdown_open_at(s, w, w.workspace, w.workspace.selected,
-		app.window_tree(w).focus, path, focus = false, floating = true)) {return}
+		app.window_tree(w).focus, path, focus = false)) {return}
 	floats := app.floating_rects(w)
 	if !testing.expect_value(t, len(floats), 1) {return}
 	cover := floats[0].rect

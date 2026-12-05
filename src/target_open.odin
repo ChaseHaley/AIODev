@@ -88,6 +88,21 @@ html_opens_in_web :: proc(app: ^App, path: string) -> bool {
 	return app.settings.pane.html_files && platform.webview_supported() && html_is_path(path)
 }
 
+// Where a local path opens: in a Markdown pane, in a web pane while html_opens_in_web admits it, else
+// with the system's handler.
+Target_Pane :: enum u8 {
+	Markdown,
+	Web,
+	External,
+}
+
+@(require_results)
+target_pane_kind :: proc(app: ^App, path: string) -> Target_Pane {
+	if markdown_is_path(path) {return .Markdown}
+	if html_opens_in_web(app, path) {return .Web}
+	return .External
+}
+
 // The web pane address of a local HTML file, at `fragment` when it names one, in temporary memory.
 @(require_results)
 html_file_url :: proc(path, fragment: string) -> (string, bool) {
@@ -137,7 +152,7 @@ target_from_link :: proc(
 	return File_Target{path}, heading
 }
 
-target_open :: proc(app: ^App, w: ^Window, target: Target) {
+target_open :: proc(app: ^App, w: ^Window, target: Target, heading := "") {
 	switch t in target {
 	case Web_Target:
 		if app.settings.pane.web_links && platform.webview_supported() && w != nil {
@@ -145,12 +160,33 @@ target_open :: proc(app: ^App, w: ^Window, target: Target) {
 		}
 		if !target_open_url(app, t.uri) {notify(app, .Error, "Could not open the link.")}
 	case File_Target:
-		target_open_file(app, w, t.path, "")
+		target_open_file(app, w, t.path, heading)
 	case Vault_Note_Target:
 		markdown_open_focused(app, w, t.path, "")
 	case Missing_Target:
 		target_unavailable(app)
 	}
+}
+
+// Opens a Markdown link from the page at `path`: a web address or another file opens as a terminal link's
+// target does. A heading in this same document comes back for the page to scroll to.
+@(require_results)
+target_open_link :: proc(
+	app: ^App,
+	w: ^Window,
+	link: markdown.Link,
+	path: string,
+	buffer: []u8,
+) -> (
+	heading: string,
+	same_document: bool,
+) {
+	target, link_heading := target_from_link(link, path, buffer)
+	if file, local := target.(File_Target); local && document_same(file.path, path) {
+		return link_heading, true
+	}
+	target_open(app, w, target)
+	return "", false
 }
 
 target_unavailable :: proc(app: ^App) {
@@ -171,14 +207,15 @@ target_open_file :: proc(app: ^App, w: ^Window, path, heading: string) {
 	if !ok {target_unavailable(app); return}
 	if !file.confirm {
 		defer localpath.open_file_destroy(&file)
-		if markdown_is_path(file.target) {
+		switch target_pane_kind(app, file.target) {
+		case .Markdown:
 			markdown_open_focused(app, w, file.target, heading)
 			return
-		}
-		// As with a web link, a page that cannot be placed goes to the system instead.
-		if html_opens_in_web(app, file.target) {
+		case .Web:
+			// As with a web link, a page that cannot be placed goes to the system instead.
 			url, converted := html_file_url(file.target, heading)
 			if converted && web_open_focused(app, w, url) {return}
+		case .External:
 		}
 		if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
 		return
@@ -218,6 +255,23 @@ target_open_url :: proc(app: ^App, uri: string) -> bool {
 		return false
 	}
 	return true
+}
+
+// Hands a file to the system instead of a pane. A type that needs confirming takes the usual
+// confirmation.
+target_open_external :: proc(app: ^App, w: ^Window, path: string) {
+	file, ok := localpath.prepare_open(path)
+	if !ok {
+		target_unavailable(app)
+		return
+	}
+	if file.confirm {
+		localpath.open_file_destroy(&file)
+		target_open(app, w, File_Target{path})
+		return
+	}
+	defer localpath.open_file_destroy(&file)
+	if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
 }
 
 // approved is the confirmed target, or empty when no confirmation was shown.

@@ -54,6 +54,14 @@ pane_auto_direction :: proc(
 	return layout.auto_direction(rect)
 }
 
+// Whether a Markdown or web open floats: its setting is on, no split direction was asked for, and the pane
+// it opens beside is not already a float, where the new pane splits the float instead.
+@(require_results)
+pane_open_floats :: proc(app: ^App, web: bool, in_float: bool, direction_given: bool) -> bool {
+	setting := web ? app.settings.pane.web_floating : app.settings.pane.markdown_floating
+	return setting && !direction_given && !in_float
+}
+
 // Where new content opens beside the pane that asked for it.
 Pane_Placement :: enum u8 {
 	// A split beside the pane toward its longer side (pane_auto_direction), or a new tab when the pane is

@@ -38,8 +38,7 @@ field_edit_enabled :: proc(app: ^App, field: ^ui.Text_Field, command: Text_Edit_
 
 // Applies a clipboard or selection command to `field`, as its chord does.
 field_edit_command :: proc(app: ^App, field: ^ui.Text_Field, command: Text_Edit_Command) -> Field_Edit {
-	switch command {
-	case .Undo, .Redo:
+	#partial switch command {
 	case .Copy:
 		clipboard_copy(app, ui.field_selected_text(field))
 	case .Cut:

@@ -6,19 +6,16 @@ when AIO_CONTROL {
 	web_state_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
 		state_value(r, "web.count", len(app.web_panes))
 		state_value(r, "web.active", web_active(w))
-		web_pane_state(r, "web", web_focused_pane(app, w))
+		web_pane_state(r, app, "web", web_focused_pane(app, w))
 		for pane in app.web_panes {
-			web_pane_state(r, state_key("web.pane.%d", pane.id), pane)
+			web_pane_state(r, app, state_key("web.pane.%d", pane.id), pane)
 		}
 	}
 
 	// One pane's keys under `prefix`; a nil pane reports a blank one.
 	@(private = "file")
-	web_pane_state :: proc(r: ^State_Report, prefix: string, pane: ^Web_Pane) {
-		blank := Web_Pane {
-			zoom       = 1,
-			find_index = -1,
-		}
+	web_pane_state :: proc(r: ^State_Report, app: ^App, prefix: string, pane: ^Web_Pane) {
+		blank := web_pane_defaults(app)
 		p := pane != nil ? pane : &blank
 		state_text(r, state_key("%s.kind", prefix), "web")
 		state_text(r, state_key("%s.url", prefix), p.url)

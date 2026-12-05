@@ -27,8 +27,7 @@ control_web_open :: proc(
 	node := target.pane.node
 	tree := &workspace.tabs[tab].tree
 	// A requested direction asks for a split, whatever the floating preference.
-	prefer_float := app.settings.pane.web_floating && .Direction not_in invocation.given &&
-		!layout.is_floating(tree, node)
+	prefer_float := pane_open_floats(app, true, layout.is_floating(tree, node), .Direction in invocation.given)
 	placement: Pane_Placement = explicit_float || prefer_float ? .Float : .Split_Auto
 	pane := web_pane_create(app, url)
 	if pane == nil {return outcome_failure(.Failed, "could not open a web pane")}

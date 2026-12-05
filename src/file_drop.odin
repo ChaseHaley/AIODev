@@ -47,19 +47,6 @@ File_Drop_Result :: enum u8 {
 	Refused,
 }
 
-// The first Link Programs entry, in Settings' order, that is offered for files: the first program row the
-// link menu lists for a file (link_choices, D-088). Nil when none is.
-@(private = "file", require_results)
-file_drop_program :: proc(app: ^App) -> ^settings.Opener {
-	indices: [settings.OPENER_LIMIT]int
-	count := settings.openers_in_order(&app.settings.openers, indices[:])
-	for index in indices[:count] {
-		program := &app.settings.openers.items[index]
-		if .Files in program.offers {return program}
-	}
-	return nil
-}
-
 // A drag of files entered, moved over or left the window.
 files_drag :: proc(app: ^App, w: ^Window, e: platform.Files_Drag_Event) {
 	if e.phase == .Leave {
@@ -230,6 +217,7 @@ file_drop_one :: proc(
 	if !ok {return .Unavailable}
 	defer localpath.open_file_destroy(&file)
 	content: layout.Content
+	kind := file.confirm ? Target_Pane.External : target_pane_kind(app, file.target)
 	switch {
 	case os.is_dir(file.target):
 		id, started := session_open(app, "", file.target, file_drop_profile(app, w, drop))
@@ -238,14 +226,14 @@ file_drop_one :: proc(
 			return .Refused
 		}
 		content = {.Terminal, id}
-	case !file.confirm && markdown_is_path(file.target):
+	case kind == .Markdown:
 		pane := markdown_pane_create(app, file.target, true)
 		if pane == nil {
 			notify(app, .Error, "Could not open the file.")
 			return .Refused
 		}
 		content = {.Markdown, pane.id}
-	case !file.confirm && html_opens_in_web(app, file.target):
+	case kind == .Web:
 		url, converted := html_file_url(file.target, "")
 		pane := converted ? web_pane_create(app, url) : nil
 		if pane == nil {
@@ -256,7 +244,7 @@ file_drop_one :: proc(
 	case:
 		// The first Link Programs entry offered for files, as the link menu lists them (D-088); Neovim when
 		// there is none.
-		program := file_drop_program(app)
+		program := link_program_for_files(app)
 		if program == nil {
 			program = editor
 			if !file_drop_editor_found(app, editor, editor_found) {return .Refused}
