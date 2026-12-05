@@ -265,8 +265,6 @@ turn_recorder_session :: proc(app: ^App, pane_key: string) -> turns.Session {
 	return {pane_key = pane_key}
 }
 
-// Main status
-
 @(private, require_results)
 turn_state :: proc(state: term.Program_Status_State) -> turns.Status_State {
 	switch state {
@@ -530,8 +528,6 @@ turn_end_flush :: proc(app: ^App, key: string) {
 	}
 }
 
-// Hook inbox
-
 @(private)
 turn_inbox_remove :: proc(path: string) {
 	if err := os.remove(path); err != nil && err != .Not_Exist {
@@ -652,8 +648,6 @@ turn_inbox_handle :: proc(app: ^App, path: string, size: i64) {
 		_ = turn_signal(app, pane, entry, .Stop, "", "", "")
 	}
 }
-
-// Recording
 
 // The marker tells hooks the app records and which process to look for; the inbox is where they write.
 @(private, require_results)
@@ -819,8 +813,6 @@ turns_delete_finish :: proc(app: ^App, accepted: bool) {
 	if !accepted {return}
 	if !turn_post(app, Job_Delete_All{}) {notify(app, .Error, "Could not delete the recorded turns.")}
 }
-
-// Results and timers
 
 @(private)
 turn_results :: proc(app: ^App) {

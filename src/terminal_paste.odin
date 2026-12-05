@@ -48,7 +48,6 @@ paste_clipboard :: proc(app: ^App, w: ^Window, entry: ^Session_Entry) {
 	}
 }
 
-// Waits for a second paste into `session`, showing the Paste notice for the wait.
 paste_confirm_arm :: proc(app: ^App, w: ^Window, session: u32) {
 	w.paste_confirm = Paste_Armed{session}
 	buffer: [160]u8
@@ -74,7 +73,6 @@ paste_confirm_cancel :: proc(app: ^App, w: ^Window) {
 	mark_all_dirty(app)
 }
 
-// Whether a second paste into `session` confirms: its arm is set and the Paste notice still shows.
 paste_confirm_pending :: proc(app: ^App, w: ^Window, session: u32) -> bool {
 	armed, ok := w.paste_confirm.?
 	return ok && armed.session == session && ui.notices_showing(&app.notices, u32(Notice_Key.Paste))

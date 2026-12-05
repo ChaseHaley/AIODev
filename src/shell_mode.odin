@@ -47,7 +47,6 @@ shell_mode_color :: proc(theme: views.Theme, mode: term.Shell_Mode) -> render.Co
 	return theme.accent
 }
 
-// Label and accent color for a pane header's shell mode pill, or empty when not shown there.
 shell_mode_header_pill :: proc(app: ^App, entry: ^Session_Entry) -> (label: string, color: render.Color) {
 	if app.settings.pane.shell_mode_badge != .Header {return}
 	if entry == nil || entry.session == nil {return}
@@ -56,7 +55,6 @@ shell_mode_header_pill :: proc(app: ^App, entry: ^Session_Entry) -> (label: stri
 	return shell_mode_label(mode), shell_mode_color(app.theme, mode)
 }
 
-// Draws the bottom-of-pane shell mode strip (.Footer) or floating corner pill (.Corner).
 shell_mode_overlay_draw :: proc(
 	app: ^App,
 	w: ^Window,
@@ -110,7 +108,6 @@ shell_mode_overlay_draw :: proc(
 		)
 	}
 
-	// .Corner: floating rounded pill at the bottom-right corner of the pane card.
 	margin_x := ui.SPACE_2 * scale + 2 * scale
 	margin_y := ui.SPACE_2 * scale
 	pill := render.Rect{

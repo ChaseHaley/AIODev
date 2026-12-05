@@ -118,7 +118,6 @@ tab_strip_control_find :: proc(m: ^Tab_Strip_Motion($Key), key: Key) -> ^Tab_Con
 	return nil
 }
 
-// The hover and press tab `key` draws with.
 tab_strip_control :: proc(m: ^Tab_Strip_Motion($Key), key: Key) -> ui.Control_Motion {
 	if entry := tab_strip_control_find(m, key); entry != nil {return entry.control}
 	return {}
@@ -173,7 +172,6 @@ tab_strip_follow :: proc(m: ^Tab_Strip_Motion($Key), index: int, slot: f32) {
 	if index < len(m.tab_offsets) {ui.motion_target(&m.tab_offsets[index], 0, 0, .Linear, false)}
 }
 
-// Slides the underline toward the selected tab's `slot` and `offset`.
 tab_strip_underline_aim :: proc(m: ^Tab_Strip_Motion($Key), slot, offset: f32, animate: bool) {
 	ui.motion_target(&m.tab_underline, slot, ui.REORDER_DURATION, .Decelerate, animate)
 	ui.motion_target(&m.tab_underline_offset, offset, ui.REORDER_DURATION, .Decelerate, animate)
@@ -188,7 +186,6 @@ tab_strip_motion_animating :: proc(m: ^Tab_Strip_Motion($Key)) -> bool {
 	return false
 }
 
-// Whether any tab is still on its way to its slot.
 tab_strip_moving :: proc(m: ^Tab_Strip_Motion($Key)) -> bool {
 	for motion in m.tab_positions {if ui.motion_active(motion) {return true}}
 	return false

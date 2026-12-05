@@ -51,17 +51,14 @@ tab_target_hit :: proc(target: Tab_Chrome_Target, anchor: [2]f32, close: bool) -
 	return hit
 }
 
-// The target naming tab `index` of the window's workspace.
 tab_chrome_tab :: proc(w: ^Window, index: int) -> Tab_Chrome_Tab {
 	return {w.workspace.tabs[index].id}
 }
 
-// Whether tab `index` of the window's workspace draws hovered: the pointer is over that tab.
 tab_hovered :: proc(w: ^Window, index: int) -> bool {
 	return w.tab_hover == tab_chrome_tab(w, index)
 }
 
-// Whether tab `index` draws pressed: a Left press on it is held.
 tab_pressed :: proc(w: ^Window, index: int) -> bool {
 	return gesture_tab_pressed(w) == tab_chrome_tab(w, index)
 }

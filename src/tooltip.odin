@@ -90,7 +90,6 @@ tooltip_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	width := f32(0)
 	for line in lines {width = max(width, ui.text_width(&w.ui_text, line))}
 	width += 16 * s + aside
-	// The first line's band also holds the keycap; the usual padding stays around the lines.
 	line := w.ui_text.line_height
 	first := tooltip_line_band(w, line, shortcut)
 	block := first + f32(len(lines) - 1) * line

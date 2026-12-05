@@ -174,7 +174,6 @@ tab_control :: proc(w: ^Window, target: Tab_Chrome_Target) -> ui.Control_Motion 
 	return {}
 }
 
-// The hover and press motion tab `index` of the window's workspace draws with in the strip.
 tab_motion :: proc(w: ^Window, index: int) -> ui.Control_Motion {
 	if index < 0 || index >= len(w.workspace.tabs) {return {}}
 	return tab_control(w, tab_chrome_tab(w, index))

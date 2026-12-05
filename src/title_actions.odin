@@ -8,7 +8,6 @@ import "cosmos:ui"
 // toggle. None is no control, for hover and press state.
 Title_Action :: enum {None, Settings, Palette}
 
-// What a control draws, says, and runs.
 @(private = "file")
 Title_Control :: struct {
 	icon:    ui.Icon,
@@ -78,8 +77,6 @@ when AIO_CONTROL {
 	}
 }
 
-// Title action pointer surface
-
 @(private)
 title_action_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	return title_action_hit(app, w, x, y) != .None
@@ -130,8 +127,6 @@ title_action_cancel :: proc(_: ^App, w: ^Window) {
 title_action_leave :: proc(_: ^App, w: ^Window) {
 	w.title_action_hover = .None
 }
-
-// Tab orientation toggle pointer surface
 
 @(private)
 orientation_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

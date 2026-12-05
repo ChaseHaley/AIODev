@@ -25,7 +25,6 @@ shortcut_undo_destroy :: proc(undo: ^Shortcut_Undo) {
 	undo^ = {}
 }
 
-// The chord the "Saved" notice offers and shortcut_undo_key takes: Control with Z.
 @(private)
 SHORTCUT_UNDO_CHORD :: input.Shortcut{.Z, {.Control}}
 
@@ -81,8 +80,6 @@ shortcut_undo :: proc(app: ^App) {
 	}
 }
 
-// Ctrl+Z while the "Saved" notice of a chain save shows undoes that save. Reports whether it took
-// the key.
 shortcut_undo_key :: proc(app: ^App, e: input.Key_Event) -> bool {
 	if !e.pressed || app.shortcut_undo.revision == "" {return false}
 	if e.key != SHORTCUT_UNDO_CHORD.key ||

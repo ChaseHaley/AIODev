@@ -93,7 +93,6 @@ shell_icon_load :: proc(app: ^App, profile: ^settings.Profile) {
 	log.error("keeping a profile icon failed")
 }
 
-// The loaded Icon of the profile `id`, or nil.
 shell_icon_find :: proc(app: ^App, id: string) -> ^Shell_Icon {
 	for &icon in app.shell_icons {
 		if icon.profile == id {return &icon}

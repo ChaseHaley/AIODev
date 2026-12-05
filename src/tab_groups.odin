@@ -32,7 +32,6 @@ tab_group_find :: proc(workspace: ^Workspace, id: u32) -> ^Tab_Group {
 	return nil
 }
 
-// The group of tab `index`, or nil when it has none.
 tab_group_of :: proc(workspace: ^Workspace, index: int) -> ^Tab_Group {
 	if index < 0 || index >= len(workspace.tabs) {return nil}
 	return tab_group_find(workspace, workspace.tabs[index].group)
@@ -44,7 +43,6 @@ tab_shown :: proc(workspace: ^Workspace, index: int) -> bool {
 	return group == nil || !group.folded
 }
 
-// The first tab of group `id`, -1 when it has none, and how many tabs it has.
 tab_group_span :: proc(workspace: ^Workspace, id: u32) -> (first, count: int) {
 	first = -1
 	for tab, i in workspace.tabs {
@@ -383,7 +381,6 @@ tab_group_close :: proc(app: ^App, w: ^Window, id: u32) {
 	}
 }
 
-// Opens a tab at the end of group `id` and shows it.
 tab_group_new_tab :: proc(app: ^App, w: ^Window, id: u32) {
 	workspace := w.workspace
 	if tab_group_find(workspace, id) == nil {return}
@@ -433,7 +430,6 @@ tab_move_step :: proc(app: ^App, w: ^Window, index, step: int) {
 	tab_groups_changed(app, w)
 }
 
-// Groups changed in w's workspace: they are tidied, saved and drawn again.
 tab_groups_changed :: proc(app: ^App, w: ^Window) {
 	tab_groups_tidy(w.workspace)
 	layout_state_touch(app)

@@ -11,7 +11,6 @@ import "cosmos:textedit"
 // edits one: typing, the clipboard chords, undo, and the caret and edit keys. The host keeps what is
 // its own: saving, scrolling, and the moves that need the lines as it lays them out (vertical moves, and
 // Home and End on a soft-wrapped row).
-// (probe)
 
 // What a key did, so the host can follow it.
 Text_Edit_Kind :: enum {

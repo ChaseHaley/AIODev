@@ -91,7 +91,6 @@ status_tree_append :: proc(
 	}
 }
 
-// Every shown report in the window's status scope, in trees, in workspace and pane order.
 status_reports :: proc(app: ^App, w: ^Window) -> []Status_Report {
 	reports := make([dynamic]Status_Report, context.temp_allocator)
 	walk := status_scope_records(app, w)

@@ -76,7 +76,6 @@ selection_follow :: proc(w: ^Window, entry: ^Session_Entry, now: time.Tick) {
 	_ = ui.edge_scroll_follow(&selecting.scroll, term.selection_autoscroll(entry.session) != .None, now)
 }
 
-// Scrolls one row once the autoscroll is due.
 selection_autoscroll_tick :: proc(app: ^App, w: ^Window, now: time.Tick) {
 	selecting, ok := &w.selection.?
 	if !ok || selecting.scroll.due == nil {return}

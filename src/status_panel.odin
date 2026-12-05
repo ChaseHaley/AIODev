@@ -181,7 +181,6 @@ status_panel_list :: proc(w: ^Window, panel: render.Rect) -> render.Rect {
 	return {panel.x + pad, panel.y + header, max(0, panel.width - 2 * pad), max(0, panel.height - header - pad)}
 }
 
-// Report row heights for a view.
 @(private)
 status_panel_heights :: proc(view: settings.Status_Panel_View) -> Status_Row_Heights {
 	switch view {
@@ -709,7 +708,6 @@ status_panel_hover_clear :: proc(w: ^Window) {
 	w.status.panel_hover = nil
 }
 
-// Header buttons, then the row under the pointer.
 status_panel_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 	switch status_panel_button_at(app, w, x, y) {
 	case .Side:
@@ -864,8 +862,6 @@ when AIO_CONTROL {
 		}
 	}
 }
-
-// Activity panel pointer surface
 
 @(private)
 status_panel_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

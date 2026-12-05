@@ -61,7 +61,6 @@ MARKDOWN_EXTENSIONS: [2]string = {links.MARKDOWN_EXTENSION, links.MARKDOWN_LONG_
 @(private, rodata)
 HTML_EXTENSIONS: [2]string = {".html", ".htm"}
 
-// Whether `path` ends with one of `extensions`, ignoring case.
 @(private, require_results)
 ends_with_extension :: proc(path: string, extensions: []string) -> bool {
 	extension := filepath.ext(path)
@@ -75,7 +74,6 @@ markdown_is_path :: proc(path: string) -> bool {
 	return ends_with_extension(path, MARKDOWN_EXTENSIONS[:])
 }
 
-// Files a target opens in a web pane instead of the system's handler while pane.html_files is on.
 html_is_path :: proc(path: string) -> bool {
 	return ends_with_extension(path, HTML_EXTENSIONS[:])
 }

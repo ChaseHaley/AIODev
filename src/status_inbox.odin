@@ -22,7 +22,6 @@ STATUS_INBOX_WIDTH :: f32(420)
 @(private)
 STATUS_HEADER_HEIGHT :: f32(40)
 STATUS_FOOTER_HEIGHT :: ui.HEIGHT_STANDARD
-// Rows one wheel notch scrolls the inbox by.
 @(private)
 STATUS_INBOX_WHEEL_ROWS :: 3
 
@@ -46,7 +45,6 @@ status_item_quiet :: proc(item: Status_Item) -> bool {
 	return item.record.read && item.record.state != .Blocked
 }
 
-// How long a record has held its state.
 @(private)
 status_state_age :: proc(app: ^App, record: term.Program_Status) -> string {
 	return status_age(record.since, host.clock_wall(&app.clock))
@@ -104,7 +102,6 @@ status_read_words :: proc(app: ^App, item: Status_Item) -> string {
 	return fmt.tprintf("read %s ago", status_age(item.pane.read_at, host.clock_wall(&app.clock)))
 }
 
-// The receipt's place: its icon and time, ending at `right`, centred on `middle`.
 @(private)
 status_receipt_rect :: proc(app: ^App, w: ^Window, item: Status_Item, right, middle: f32) -> render.Rect {
 	_, text := status_receipt(app, item)
@@ -288,12 +285,11 @@ status_pill_hover_set :: proc(w: ^Window, hovered: bool) {
 	w.status.pill_hover, w.dirty = hovered, true
 }
 
-// The donut's ring, in DIPs. Idle draws the whole ring at the same width.
+// Idle draws the whole ring at the same width.
 @(private)
 STATUS_DONUT_RADIUS :: f32(6)
 @(private)
 STATUS_DONUT_WIDTH :: f32(2.5)
-// The gap between two arcs, in radians.
 @(private)
 STATUS_DONUT_GAP :: f32(0.24)
 
@@ -409,7 +405,6 @@ status_inbox_row_rect :: proc(list: render.Rect, row: Status_Row, scroll: f32) -
 	return {list.x, list.y + row.y - scroll, list.width, row.height}
 }
 
-// The first report row from `index` on in `direction`, or -1.
 @(private)
 status_inbox_report :: proc(rows: []Status_Row, index, direction: int) -> int {
 	for i := index; i >= 0 && i < len(rows); i += direction {
@@ -538,7 +533,6 @@ status_inbox_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	)
 }
 
-// The report row under the point, or -1.
 @(private)
 status_inbox_hit :: proc(view: Status_Inbox_View, scroll, x, y: f32) -> int {
 	if !render.rect_contains(view.list, x, y) {return -1}
@@ -594,7 +588,6 @@ status_inbox_move :: proc(app: ^App, w: ^Window, x, y: f32) {
 	pointer_set(app, w, index >= 0 || dismiss_all ? .Hand : .Arrow)
 }
 
-// Scrolls a fixed number of report rows per notch, then keeps the selection among the rows in view.
 status_inbox_wheel :: proc(app: ^App, w: ^Window, delta: f32) {
 	inbox, open := &w.status.inbox.?
 	if !open {return}
@@ -677,8 +670,6 @@ when AIO_CONTROL {
 	}
 }
 
-// Activity inbox pointer surface
-
 @(private)
 status_inbox_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return status_inbox_shown(w)}
 
@@ -686,8 +677,6 @@ status_inbox_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return st
 status_inbox_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_Move_Event) {
 	if owner == .Status_Inbox {status_inbox_move(app, w, f32(e.x), f32(e.y))}
 }
-
-// Activity pill pointer surface
 
 @(private)
 status_pill_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
