@@ -343,16 +343,16 @@ changes_editor_span :: proc(pane: ^Changes_Pane) -> views.Changes_Span {
 }
 
 // Points the view at the comments, the selection and the editor. Every change calls it, so a hit test
-// before the next frame sees what that frame draws, and a failure says why rather than leaving the pane
-// with an empty comment layer.
-@(private = "file")
-changes_comments_sync :: proc(pane: ^Changes_Pane) {
+// before the next frame sees what that frame draws. False when the cards could not be made: only the
+// frame's changes_comments_view reports that, so a press or a drag does not replace the diff with an
+// out-of-memory notice, and the next frame syncs again and reports it then.
+@(private = "file", require_results)
+changes_comments_sync :: proc(pane: ^Changes_Pane) -> bool {
 	c := &pane.comments
 	view := &pane.model.view
 	clear(&c.comment_views)
-	if reserve(&c.comment_views, len(c.items)) != nil {
-		changes_notice_set(&pane.model, .Failed, "Out of memory.")
-	} else {
+	ok := reserve(&c.comment_views, len(c.items)) == nil
+	if ok {
 		for item in c.items {
 			detached := item.file < 0
 			partial, first_offset, last_offset := item.fit_partial, item.fit_first, item.fit_last
@@ -388,6 +388,7 @@ changes_comments_sync :: proc(pane: ^Changes_Pane) {
 	} else {
 		view.send.count = len(c.items)
 	}
+	return ok
 }
 
 @(private = "file")
@@ -973,7 +974,7 @@ changes_comments_press :: proc(
 	case:
 		return false
 	}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	if c.editing >= 0 && c.editing != editing {changes_editor_reveal(app, w, pane)}
 	w.dirty = true
 	return true
@@ -998,7 +999,7 @@ changes_comments_drag :: proc(
 		changes_selection_hold(pane)
 	}
 	if c.selection == before {return false}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	w.dirty = true
 	return true
 }
@@ -1008,7 +1009,7 @@ changes_comments_release :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	dragged := c.dragging
 	c.dragging = false
 	if dragged && c.by_text {changes_text_settle(pane)}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	if ui.text_area_release(&c.area) || dragged {w.dirty = true}
 }
 
@@ -1121,7 +1122,7 @@ changes_comments_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, e: inpu
 		}
 	}
 	key_suppress(w, e)
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 	if c.editing >= 0 && c.editing != editing {changes_editor_reveal(app, w, pane)}
 	w.dirty = true
 	return true
@@ -1135,7 +1136,7 @@ changes_comments_text :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: 
 }
 
 changes_comments_view :: proc(app: ^App, pane: ^Changes_Pane) {
-	changes_comments_sync(pane)
+	if !changes_comments_sync(pane) {changes_notice_set(&pane.model, .Failed, "Out of memory.")}
 	c := &pane.comments
 	view := &pane.model.view
 	view.quick_labels = app.settings.turns.quick_labels
@@ -1194,7 +1195,7 @@ changes_comments_reanchor :: proc(pane: ^Changes_Pane) {
 			c.held.file, c.held.first_line, c.held.last_line = file, first, last
 		}
 	}
-	changes_comments_sync(pane)
+	_ = changes_comments_sync(pane)
 }
 
 // The text a partial note covers, from the quote it kept: its lines without their signs, from the start
@@ -1400,7 +1401,7 @@ changes_send_check :: proc(
 	if entry == nil {return nil, false, "The agent's pane is closed."}
 	if entry.status != .Running {return entry, false, CHANGES_NOT_RUNNING}
 	name, launch, found := changes_foreground(app, entry, fresh)
-	main := turn_main_index(entry.statuses)
+	main := status_main_index(entry.statuses)
 	record, has_record := term.Program_Status{}, main >= 0
 	if has_record {record = entry.statuses[main]}
 	can_send, reason = changes_send_verdict(
