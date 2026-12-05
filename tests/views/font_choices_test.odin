@@ -7,7 +7,6 @@ import "core:testing"
 import "core:fmt"
 import "cosmos:ui"
 
-// How many options the selected row's open dropdown shows.
 @(private)
 choice_count :: proc(p: ^views.Editor) -> int {
 	return ui.dropdown_count(&p.dropdown, views.editor_dropdown_choices(p, views.editor_row(p)))

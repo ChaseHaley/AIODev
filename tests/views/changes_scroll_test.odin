@@ -112,8 +112,6 @@ scroll_draw :: proc(
 	testing.expect_value(t, status, render.Build_Status.Ok)
 }
 
-// The glyphs drawn inside row `row`'s height, at or right of `from`: where the first starts and the last
-// ends, and how many.
 @(private = "file")
 scroll_row_glyphs :: proc(
 	list: ^render.Draw_List, row: render.Rect, from: f32,
@@ -328,7 +326,6 @@ a_line_of_a_million_columns_is_walked_by_bytes_not_runes :: proc(t: ^testing.T) 
 	testing.expect(t, abs(x - 3 * digit) < 0.5)
 }
 
-// How many columns of `digit` fit `room`, as a wrapped row holds them.
 @(private = "file")
 wrap_columns :: proc(room, digit: f32) -> int {
 	return max(1, int((room + 0.01) / digit))

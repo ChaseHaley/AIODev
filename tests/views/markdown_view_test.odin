@@ -40,7 +40,6 @@ fit :: proc(f: ^Fixture, width: f32, revision: u64 = 1, style := views.MARKDOWN_
 	views.markdown_view_fit(&f.view, &f.doc, revision, &f.text, f.text.family, width, 1, nil, style)
 }
 
-// The top and height of the line showing text offset `offset`.
 @(private = "file")
 line_of :: proc(f: ^Fixture, offset: int) -> (top, height: f32) {
 	rect, _, found := views.markdown_caret_at(&f.view, &f.doc, offset)
@@ -48,7 +47,6 @@ line_of :: proc(f: ^Fixture, offset: int) -> (top, height: f32) {
 	return rect.y, rect.height
 }
 
-// Where `s` first shows in the document's text, which is what offsets count.
 @(private = "file")
 text_index :: proc(f: ^Fixture, s: string) -> int {
 	return strings.index(string(f.doc.text[:]), s)

@@ -24,7 +24,6 @@ watch_counted :: proc "contextless" (data: rawptr) {
 	sync.atomic_add(&counter.count, 1)
 }
 
-// A temp directory, a set watching it, and every path the watch has reported so far.
 @(private = "file")
 Watched :: struct {
 	directory: string,
@@ -89,8 +88,6 @@ watch_seen :: proc(f: ^Watched, path: string) -> bool {
 	return false
 }
 
-// Takes from the watch until every wanted path has been reported or the patience runs out, and
-// checks each take on the way: no overflow, no path twice.
 @(private = "file")
 watch_collect :: proc(t: ^testing.T, f: ^Watched, wanted: ..string) -> bool {
 	began := time.tick_now()
@@ -119,7 +116,6 @@ watch_collect :: proc(t: ^testing.T, f: ^Watched, wanted: ..string) -> bool {
 	return false
 }
 
-// Waits for a wake after `before`, the wake count when the change was made.
 @(private = "file")
 watch_await_wake :: proc(t: ^testing.T, counter: ^Watch_Count, before: i32) {
 	began := time.tick_now()
@@ -156,7 +152,6 @@ Fleet :: struct {
 	dead:    [dynamic]bool,
 }
 
-// A path a watch of the fleet is expected to report.
 @(private = "file")
 Fleet_Want :: struct {
 	index: int,
@@ -177,7 +172,6 @@ fleet_prepare :: proc(t: ^testing.T, f: ^Fleet) -> bool {
 	return testing.expect(t, created, "the set starts")
 }
 
-// Watches `directory`; returns its index, or -1.
 @(private = "file")
 fleet_add :: proc(t: ^testing.T, f: ^Fleet, directory: string, recursive := true) -> int {
 	id, added := turns.watch_set_add(f.set, directory, recursive)
@@ -189,7 +183,6 @@ fleet_add :: proc(t: ^testing.T, f: ^Fleet, directory: string, recursive := true
 	return len(f.ids) - 1
 }
 
-// Creates and watches `count` directories, d-00 and on.
 @(private = "file")
 fleet_subdirs :: proc(t: ^testing.T, f: ^Fleet, count: int) -> bool {
 	for index in 0 ..< count {
@@ -244,7 +237,6 @@ fleet_seen :: proc(f: ^Fleet, index: int, path: string) -> bool {
 	return false
 }
 
-// Takes from every watch the set lists as ready, and checks each take: no overflow while alive.
 @(private = "file")
 fleet_drain :: proc(t: ^testing.T, f: ^Fleet) {
 	ready := make([dynamic]turns.Watch_Id, context.temp_allocator)
@@ -265,7 +257,6 @@ fleet_drain :: proc(t: ^testing.T, f: ^Fleet) {
 	}
 }
 
-// Drains until every wanted path has been reported or the patience runs out.
 @(private = "file")
 fleet_collect :: proc(t: ^testing.T, f: ^Fleet, wanted: ..Fleet_Want) -> bool {
 	began := time.tick_now()

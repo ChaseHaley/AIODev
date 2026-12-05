@@ -948,7 +948,6 @@ changes_range_label_and_tooltip_name_the_turns :: proc(t: ^testing.T) {
 	testing.expect_value(t, views.changes_turn_tooltip(&view, 5, context.temp_allocator), "")
 }
 
-// Draws the pane into `list` as the pane does: a fresh list over a layer, with glyphs to draw text with.
 draw_into :: proc(
 	t: ^testing.T,
 	f: ^Changes_Fixture,

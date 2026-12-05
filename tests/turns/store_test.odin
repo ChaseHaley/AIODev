@@ -37,14 +37,12 @@ store_root :: proc(t: ^testing.T) -> (string, bool) {
 	return made, true
 }
 
-// store_delete_all is what removes the read-only files git leaves in a store.
 @(private = "file")
 store_remove :: proc(root: string) {
 	if err := turns.store_delete_all(root); err != .None {log.warnf("could not remove %s", root)}
 	delete(root)
 }
 
-// The trimmed stdout of git run in `directory`; false, and a failed test, unless it exits 0.
 @(private = "file")
 store_git :: proc(t: ^testing.T, directory: string, args: ..string) -> (string, bool) {
 	output, err := turns.git_run(args, {cwd = directory}, context.temp_allocator)
@@ -55,7 +53,6 @@ store_git :: proc(t: ^testing.T, directory: string, args: ..string) -> (string, 
 	return strings.trim_space(string(output.stdout)), true
 }
 
-// The exit code of git, -1 when it did not run.
 @(private = "file")
 store_git_code :: proc(directory: string, args: ..string) -> int {
 	output, err := turns.git_run(args, {cwd = directory}, context.temp_allocator)
@@ -99,7 +96,6 @@ store_commit :: proc(t: ^testing.T, repo: string) -> bool {
 	return committed
 }
 
-// A repository with one commit, found, with its store open.
 @(private = "file")
 Store_Setup :: struct {
 	root:  string,
@@ -165,7 +161,6 @@ store_expect_absent :: proc(t: ^testing.T, states: []turns.Path_State, path: str
 	}
 }
 
-// Whether a pack of the store, not an alternate, holds `oid`.
 @(private = "file")
 store_pack_has :: proc(t: ^testing.T, store: turns.Store, oid: string) -> bool {
 	pack_directory := fmt.tprintf("%s/objects/pack", store.git_dir)
@@ -180,7 +175,6 @@ store_pack_has :: proc(t: ^testing.T, store: turns.Store, oid: string) -> bool {
 	return false
 }
 
-// A blob of `text` in the store, hashed from a scratch file of the work tree.
 @(private = "file")
 store_blob :: proc(t: ^testing.T, setup: Store_Setup, text: string) -> string {
 	store_write(t, setup.repo, "scratch.tmp", text)
@@ -190,7 +184,6 @@ store_blob :: proc(t: ^testing.T, setup: Store_Setup, text: string) -> string {
 	return oids[0]
 }
 
-// What a read-only look at a repository must leave as it was.
 @(private = "file")
 Store_Snapshot :: struct {
 	index:   []u8,
@@ -465,7 +458,6 @@ hash_paths_matches_git_hash_object_and_leaves_the_users_repository_alone :: proc
 			oids[index],
 		)
 		testing.expectf(t, in_store == 0, "%s is not in the store", paths[index])
-		// Hashing wrote into the store only.
 		borrowed := store_git_code(repo, "cat-file", "-e", oids[index])
 		testing.expectf(t, borrowed != 0, "%s was written to the user's repository", paths[index])
 	}
@@ -1066,7 +1058,6 @@ a_raised_cancel_flag_makes_every_store_proc_fail_at_once :: proc(t: ^testing.T) 
 	testing.expect_value(t, blobs_error, turns.Error.Failed)
 	_, theirs_error := turns.repository_blobs_read(setup.repo, wanted[:], context.allocator, &cancel)
 	testing.expect_value(t, theirs_error, turns.Error.Failed)
-	// Nothing was started, so nothing had to be waited for.
 	testing.expect(t, time.tick_since(started) < time.Second, "cancelled calls were slow")
 }
 

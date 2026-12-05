@@ -73,7 +73,6 @@ select_destroy :: proc(f: ^Selection_Fixture) {
 	font.system_destroy(f.fonts)
 }
 
-// Lays the pane out in an area `width` by `height` and places the selection bar, as the pane does.
 @(private = "file")
 select_place :: proc(
 	f: ^Selection_Fixture, view: ^views.Changes_View, state: ^views.Changes_State, width: f32 = 900, height: f32 = 600,
@@ -87,7 +86,6 @@ select_place :: proc(
 @(private = "file")
 near :: proc(a, b: f32) -> bool {return abs(a - b) < 0.01}
 
-// A selection of text from byte `from` of flat line `first` to byte `to` of flat line `last` of file 0.
 @(private = "file")
 text_selection :: proc(first, last, from, to: int) -> views.Changes_Selection {
 	return {file = 0, first = first, last = last, active = true, partial = true, first_offset = from,
@@ -302,7 +300,6 @@ text_point_maps_x_to_the_nearest_byte_in_the_half_it_is_in :: proc(t: ^testing.T
 }
 
 
-// The rects of the list drawn in `color`.
 @(private = "file")
 rects_of :: proc(list: ^render.Draw_List, color: render.Color) -> [dynamic]render.Rect {
 	found: [dynamic]render.Rect
@@ -312,7 +309,6 @@ rects_of :: proc(list: ^render.Draw_List, color: render.Color) -> [dynamic]rende
 	return found
 }
 
-// How many rects of the list are drawn in `color`.
 @(private = "file")
 rect_count :: proc(list: ^render.Draw_List, color: render.Color) -> (count: int) {
 	for r in list.rects {
@@ -589,7 +585,6 @@ a_selection_marks_and_anchors_only_the_half_it_was_made_in :: proc(t: ^testing.T
 	testing.expect(t, marks[0].x + marks[0].width <= g.diff.x + g.diff.width / 2 + 1)
 }
 
-// The index of the layer that holds a rect of `rect`'s place drawn in `color`; -1 for none.
 @(private = "file")
 layer_of :: proc(list: ^render.Draw_List, rect: render.Rect, color: render.Color) -> int {
 	for layer, i in list.layers {

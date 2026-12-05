@@ -5,7 +5,6 @@ import "aio:views"
 import "core:testing"
 import "cosmos:ui"
 
-// Find, Show everything palette and Copy with their default shortcuts, and New Tab, as a surface lists them.
 @(private = "file")
 chain_book :: proc() -> []views.Shortcut_Command {
 	@(static, rodata) find := [?]input.Shortcut{{.F, {.Control, .Shift}}}
@@ -20,8 +19,6 @@ chain_book :: proc() -> []views.Shortcut_Command {
 	return book
 }
 
-// Records `chord` into a field whose saved shortcuts are `saved`, as Find's row does, and checks it
-// against `book` the way the surfaces do after each key.
 @(private = "file")
 chain_record :: proc(
 	c: ^views.Shortcut_Capture,
@@ -38,7 +35,6 @@ chain_record :: proc(
 	views.shortcut_capture_check(c, book, key)
 }
 
-// Find applies Ctrl+Shift+P: a chain on Find and Show everything palette.
 @(private = "file")
 chain_find_takes_palette :: proc(t: ^testing.T, chain: ^views.Shortcut_Chain) -> bool {
 	c: views.Shortcut_Capture

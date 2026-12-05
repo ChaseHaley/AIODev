@@ -5,7 +5,6 @@ import "cosmos:render"
 import "aio:views"
 import "cosmos:ui"
 
-// A header's buttons, left to right, as a tiled pane shows them.
 @(private = "file")
 Header_Button :: enum u8 {
 	Documents,

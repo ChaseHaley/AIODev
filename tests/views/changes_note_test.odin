@@ -24,7 +24,6 @@ Note_Fixture :: struct {
 	device:     ^render.Device,
 }
 
-// One file with one hunk of six lines.
 @(private = "file")
 note_make :: proc(t: ^testing.T, f: ^Note_Fixture, view: ^views.Changes_View) -> bool {
 	device, device_error := render.device_create(.Warp)
@@ -90,7 +89,6 @@ note_colour_near :: proc(a, b: render.Color) -> bool {
 	return note_near(a.r, b.r) && note_near(a.g, b.g) && note_near(a.b, b.b) && note_near(a.a, b.a)
 }
 
-// Lays the pane out `width` wide and draws it.
 @(private = "file")
 note_draw :: proc(
 	t: ^testing.T,
@@ -121,7 +119,6 @@ note_rects :: proc(list: ^render.Draw_List, color: render.Color) -> [dynamic]ren
 	return found
 }
 
-// Whether a rect of `rect`'s place is drawn in `color`.
 @(private = "file")
 note_has_rect :: proc(list: ^render.Draw_List, rect: render.Rect, color: render.Color) -> bool {
 	for r in list.rects {

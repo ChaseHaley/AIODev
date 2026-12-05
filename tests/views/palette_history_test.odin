@@ -16,7 +16,6 @@ UP := input.Key_Event{key = .Arrow_Up, pressed = true}
 @(private = "file")
 DOWN := input.Key_Event{key = .Arrow_Down, pressed = true}
 
-// Runs the best result for `query` in `mode`, as typing it and pressing Enter does.
 @(private = "file")
 submit :: proc(
 	t: ^testing.T,

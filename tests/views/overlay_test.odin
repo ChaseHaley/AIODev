@@ -76,7 +76,6 @@ palette_starts_below_the_caption_claim_and_fits_its_area :: proc(t: ^testing.T) 
 	l = views.palette_layout(&p, 926, 837, 2)
 	testing.expect_value(t, l.panel.y, f32(80))
 	testing.expect_value(t, l.rows, 5)
-	// The panel used to start at y 1.5 here, over the caption controls.
 	l = views.palette_layout(&p, 463, 240, 1.5)
 	testing.expect_value(t, l.panel.y, f32(60))
 	testing.expect(t, l.panel.height > 0)

@@ -133,8 +133,6 @@ theme_strip_keyboard_walks_cards_applies_and_reaches_customize :: proc(t: ^testi
 	testing.expect_value(t, views.editor_key(&p, key({key = .Space})), views.Editor_Outcome.Theme_Customize)
 }
 
-// Rebuilds `p` as its owner does after a save that made `applied` the active theme: a new page carries
-// the strip's state over, then fits the layout.
 @(private)
 strip_rebuild :: proc(t: ^testing.T, p: ^views.Editor, applied: string) -> views.Editor_Layout {
 	view, view_error := views.editor_view_take(p)

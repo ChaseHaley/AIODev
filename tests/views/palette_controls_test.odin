@@ -84,14 +84,12 @@ press :: proc(key: input.Key, modifiers: input.Modifiers = {}) -> input.Key_Even
 	return {key = key, modifiers = modifiers, pressed = true}
 }
 
-// Takes the setting and value a Set_Setting outcome names.
 @(private)
 chosen_value :: proc(p: ^views.Palette) -> (key, value: string) {
 	chosen, _ := views.palette_chosen_take(p).(views.Chosen_Value)
 	return chosen.key, chosen.value
 }
 
-// Takes the setting an Open_Setting outcome names.
 @(private)
 chosen_setting :: proc(p: ^views.Palette) -> string {
 	chosen, _ := views.palette_chosen_take(p).(views.Chosen_Setting)
@@ -207,7 +205,6 @@ palette_long_choice_list_filters_typed_text :: proc(t: ^testing.T) {
 LONG_FONTS := []string{"Aptos", "Bahnschrift", "Calibri", "Cambria", "Cascadia Code", "Cascadia Mono",
 	"Consolas", "Courier New", "Georgia", "JetBrains Mono", "Lucida Console", "Segoe UI", "Verdana"}
 
-// Opens the font list in a fitted 1000 x 800 palette, with its row selected.
 @(private)
 open_font_list :: proc(t: ^testing.T, p: ^views.Palette, v: ^Control_Values) -> (commands.Registry, views.Palette_Layout) {
 	v.fonts = LONG_FONTS

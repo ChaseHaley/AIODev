@@ -449,7 +449,6 @@ tab_stack_paints_the_front_mark_over_the_one_behind_whatever_their_kinds :: proc
 	testing.expect(t, themes >= 2, "the bundled light and dark themes")
 }
 
-// How a stacked mark draws: program art or a favicon, a keycap, or a vector icon.
 @(private = "file")
 Stack_Mark_Kind :: enum {
 	Art,
@@ -507,14 +506,12 @@ stack_mark_painted :: proc(
 	return
 }
 
-// Whether two rectangles match to a hundredth of a pixel.
 @(private = "file")
 near :: proc(a, b: render.Rect) -> bool {
 	return abs(a.x - b.x) < 0.01 && abs(a.y - b.y) < 0.01 && abs(a.width - b.width) < 0.01 &&
 		abs(a.height - b.height) < 0.01
 }
 
-// Draws tile `t`'s title into `box` on a fresh list and copies its glyphs to `out`; the glyph count.
 @(private = "file")
 turn_title :: proc(
 	list: ^render.Draw_List,

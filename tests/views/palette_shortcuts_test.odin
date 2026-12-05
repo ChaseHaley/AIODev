@@ -20,7 +20,6 @@ binding_palette :: proc(t: ^testing.T, p: ^views.Palette) -> commands.Registry {
 	return r
 }
 
-// The open shortcut row, or nil.
 @(private)
 binding_edit :: proc(p: ^views.Palette) -> ^views.Shortcut_Edit {
 	binding, open := &p.edit.(views.Shortcut_Edit)

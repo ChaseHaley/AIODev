@@ -19,7 +19,6 @@ Fixture :: struct {
 	g:       views.Markdown_Geometry,
 }
 
-// Lays the source out on a page at `area`, with its outline measured.
 @(private = "file")
 fixture_init :: proc(t: ^testing.T, f: ^Fixture, source: string, area: render.Rect) -> bool {
 	fonts, err := font.system_create()
@@ -45,7 +44,6 @@ fixture_destroy :: proc(f: ^Fixture) {
 @(private = "file")
 WIDE_PAGE :: render.Rect{0, 0, 1000, 800}
 
-// `count` sections, each a heading of `level` and a paragraph.
 @(private = "file")
 sections :: proc(count: int, level := 2) -> string {
 	b := strings.builder_make(context.temp_allocator)

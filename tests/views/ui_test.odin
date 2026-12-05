@@ -12,11 +12,9 @@ import "cosmos:search"
 import "aio:views"
 import "cosmos:ui"
 
-// A display period for tests that step motion frame by frame.
 @(private)
 TEST_FRAME_PERIOD :: 16 * time.Millisecond
 
-// The frame shown at `display` on a display refreshing every TEST_FRAME_PERIOD.
 @(private)
 test_frame :: proc(display: time.Tick) -> ui.Frame_Time {
 	return {display = display, period = TEST_FRAME_PERIOD}
@@ -300,7 +298,6 @@ rail_close_targets_and_caption_buttons_are_distinct :: proc(t: ^testing.T) {
 	}
 }
 
-// The row whose close rectangle holds the point, or -1.
 @(private = "file")
 rail_close_at :: proc(layout: views.Rail_Layout, x, y, scale: f32) -> int {
 	for i in 0 ..< layout.count {

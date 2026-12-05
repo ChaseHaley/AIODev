@@ -9,7 +9,6 @@ import "cosmos:theme"
 import "cosmos:ui"
 import fixtures "../fixtures"
 
-// A bundled theme with glass turned on at the given levels.
 @(private = "file")
 glass_theme :: proc(id: string, brightness, softness, frost: int) -> theme.Theme {
 	t := testkit.bundled_theme(id)

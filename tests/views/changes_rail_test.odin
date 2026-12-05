@@ -89,7 +89,6 @@ changes_row_has_the_summary_at_the_left_and_its_buttons_at_the_right :: proc(t: 
 	testing.expect_value(t, double.fold_button.x, double.layout_button.x + 48)
 }
 
-// The x of the leftmost button of the row's right end.
 @(private = "file")
 buttons_left :: proc(g: views.Changes_Geometry) -> f32 {
 	return g.layout_button.width > 0 ? g.layout_button.x : g.tools_button.x
@@ -419,7 +418,6 @@ changes_panel_lists_the_sources_beside_the_source :: proc(t: ^testing.T) {
 	testing.expect(t, sliver.panel.x >= 8 && sliver.panel.x + sliver.panel.width <= 100 - 8)
 }
 
-// Expands both fixture files, so the stream is as tall as it gets.
 @(private = "file")
 expand_files :: proc(f: ^Changes_Fixture, view: ^views.Changes_View) {
 	f.collapsed = {false, false}

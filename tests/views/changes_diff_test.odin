@@ -152,7 +152,6 @@ changes_diff_colours_spans_through_tabs :: proc(t: ^testing.T) {
 	g := lay_out(&f, &view, &state)
 	list := render.draw_list_init()
 	defer render.draw_list_destroy(&list)
-	// The pane opens a layer before it draws; the view draws into it.
 	testing.expect_value(t, render.push_layer(&list, g.area), render.Error.None)
 	status, _ := views.changes_draw(&list, &f.text, &f.mono, &theme, g, &view, &state, 1, {-1, -1}, 0)
 	testing.expect_value(t, status, render.Build_Status.Ok)

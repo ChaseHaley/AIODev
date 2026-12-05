@@ -11,7 +11,6 @@ import fixtures "../fixtures"
 import "cosmos:ui"
 import "cosmos:testkit"
 
-// A page drawn into a list, to read the colours of what it drew.
 @(private = "file")
 Page :: struct {
 	fonts:  ^font.System,

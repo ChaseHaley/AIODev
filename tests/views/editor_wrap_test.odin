@@ -12,7 +12,6 @@ LONG_DESCRIPTION :: "Accept commands from the aio command line, which scripts an
 	"tabs and panes, send them text and read their screens. Only programs running as you on this " +
 	"computer can connect."
 
-// Twenty short rows, then the long row, then one more short row, in one group.
 @(private = "file")
 wrap_fixture :: proc(t: ^testing.T, p: ^views.Editor, text: ^ui.Text, fonts: ^font.System) -> bool {
 	if !testing.expect(t, ui.text_init(text, fonts, nil, 13)) {return false}
@@ -42,7 +41,6 @@ item_of :: proc(p: ^views.Editor, key: string) -> int {
 	return -1
 }
 
-// The lines the description takes in its row: wrapped to the space left of the control.
 @(private = "file")
 expected_lines :: proc(text: ^ui.Text, parts: views.Row_Parts, scale: f32) -> []string {
 	small := ui.text_styled(text, .Detail)
@@ -176,8 +174,6 @@ editor_search_matches_words_on_a_wrapped_line :: proc(t: ^testing.T) {
 		l.row_height + f32(len(lines) - 1) * small.line_height))
 }
 
-// The pointer over the first description line of the row at page line `index`, and the tooltip
-// the page offers there.
 @(private = "file")
 description_tooltip_at :: proc(p: ^views.Editor, l: views.Editor_Layout, text: ^ui.Text, index: int) -> string {
 	r := views.editor_row_parts(p, l, index).row

@@ -67,7 +67,6 @@ profile_menu_open :: proc(p: ^views.Editor) -> bool {
 @(private)
 always_exists :: proc(command: string) -> bool {return command != "missing.exe"}
 
-// Takes the page's pending request and checks it names `action` on `id`.
 @(private)
 expect_profile_request :: proc(
 	t: ^testing.T, p: ^views.Editor, action: views.Profile_Action, id: string, loc := #caller_location,
