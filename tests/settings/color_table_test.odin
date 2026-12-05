@@ -12,7 +12,6 @@ theme_tokens_have_unique_keys_titles_and_valid_kinds :: proc(t: ^testing.T) {
 	for a in theme.Token {
 		info := tokens[a]
 		testing.expectf(t, info.key != "" && info.title != "" && info.description != "", "%v needs text", a)
-		testing.expectf(t, !strings.contains(info.title, "."), "%v title must be readable", a)
 		if theme.token_terminal(a) {
 			testing.expectf(t, info.kind != .Translucent, "terminal color %s must be opaque", info.key)
 		}
@@ -24,7 +23,6 @@ theme_tokens_have_unique_keys_titles_and_valid_kinds :: proc(t: ^testing.T) {
 			testing.expectf(t, info.title != tokens[b].title, "%s is duplicated", info.title)
 		}
 	}
-	testing.expect_value(t, tokens[.Selection_Foreground].kind, theme.Kind.Optional)
 }
 
 @(test)

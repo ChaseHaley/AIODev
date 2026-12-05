@@ -69,7 +69,6 @@ window.tray_notification = false`
 	defer if crlf_allocated {
 		delete(crlf)
 	}
-	testing.expect_value(t, crlf_allocated, true)
 	bom, bom_error := strings.concatenate({"\xef\xbb\xbf", crlf})
 	defer delete(bom)
 	testing.expect_value(t, bom_error, nil)

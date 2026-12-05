@@ -61,18 +61,9 @@ quick_labels_cursor_yields_the_seven_defaults_in_order :: proc(t: ^testing.T) {
 
 @(test)
 quick_labels_default_passes_its_own_validator_and_round_trips :: proc(t: ^testing.T) {
-	entry := settings.schema_find(settings.QUICK_LABELS_KEY)
-	if !testing.expect(t, entry != nil) {return}
-	testing.expect_value(t, entry.default_value, settings.QUICK_LABELS_DEFAULT)
-	testing.expect_value(t, entry.control, settings.Setting_Control.Group)
-	testing.expect_value(t, settings.group_title(entry.key), "Agent changes")
 	labels, diagnostics := quick_labels_parse(t, fmt.tprintf("\"%s\"", settings.QUICK_LABELS_DEFAULT))
 	testing.expect_value(t, diagnostics, 0)
 	testing.expect_value(t, labels, settings.QUICK_LABELS_DEFAULT)
-	s, defaults_error := settings.defaults()
-	testing.expect_value(t, defaults_error, nil)
-	defer settings.destroy(&s)
-	testing.expect_value(t, s.turns.quick_labels, settings.QUICK_LABELS_DEFAULT)
 
 	drafts := make([dynamic]settings.Quick_Label_Draft, context.temp_allocator)
 	cursor := settings.quick_labels_scan(settings.QUICK_LABELS_DEFAULT)

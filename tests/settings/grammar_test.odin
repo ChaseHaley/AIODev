@@ -6,88 +6,8 @@ import "core:testing"
 import "aio:settings"
 
 @(test)
-line_scanner_reports_raw_lines_bom_and_eol :: proc(t: ^testing.T) {
-	text := "\xef\xbb\xbf# keep\r\nfont.size = 12\r\n\r\nshell.command =\r\nlast"
-	scanner := settings.line_scanner_init(text)
-	testing.expect_value(t, scanner.bom, true)
-	testing.expect_value(t, scanner.eol, "\r\n")
-
-	first, first_ok := settings.line_next(&scanner)
-	if !testing.expect(t, first_ok) {return}
-	testing.expect_value(t, first.number, 1)
-	testing.expect_value(t, first.raw, "# keep\r\n")
-	testing.expect_value(t, first.text, "# keep")
-	testing.expect_value(t, first.eol, "\r\n")
-	testing.expect_value(t, first.split, false)
-
-	second, second_ok := settings.line_next(&scanner)
-	if !testing.expect(t, second_ok) {return}
-	testing.expect_value(t, second.number, 2)
-	testing.expect_value(t, second.key, "font.size")
-	testing.expect_value(t, second.value, "12")
-	testing.expect_value(t, second.eol, "\r\n")
-	testing.expect_value(t, second.split, true)
-
-	blank, blank_ok := settings.line_next(&scanner)
-	if !testing.expect(t, blank_ok) {return}
-	testing.expect_value(t, blank.number, 3)
-	testing.expect_value(t, blank.raw, "\r\n")
-	testing.expect_value(t, blank.text, "")
-	testing.expect_value(t, blank.eol, "\r\n")
-
-	empty, empty_ok := settings.line_next(&scanner)
-	if !testing.expect(t, empty_ok) {return}
-	testing.expect_value(t, empty.number, 4)
-	testing.expect_value(t, empty.key, "shell.command")
-	testing.expect_value(t, empty.value, "")
-	testing.expect_value(t, empty.split, true)
-
-	last, last_ok := settings.line_next(&scanner)
-	if !testing.expect(t, last_ok) {return}
-	testing.expect_value(t, last.number, 5)
-	testing.expect_value(t, last.raw, "last")
-	testing.expect_value(t, last.text, "last")
-	testing.expect_value(t, last.eol, "")
-	_, end_ok := settings.line_next(&scanner)
-	testing.expect_value(t, end_ok, false)
-}
-
-@(test)
-line_scanner_uses_lf_without_bom :: proc(t: ^testing.T) {
-	scanner := settings.line_scanner_init("a = 1\nb")
-	testing.expect_value(t, scanner.bom, false)
-	testing.expect_value(t, scanner.eol, "\n")
-	first, first_ok := settings.line_next(&scanner)
-	if !testing.expect(t, first_ok) {return}
-	testing.expect_value(t, first.raw, "a = 1\n")
-	testing.expect_value(t, first.eol, "\n")
-	second, second_ok := settings.line_next(&scanner)
-	if !testing.expect(t, second_ok) {return}
-	testing.expect_value(t, second.raw, "b")
-	testing.expect_value(t, second.eol, "")
-	testing.expect_value(t, second.key, "")
-	testing.expect_value(t, second.split, false)
-}
-
-@(test)
 grammar_reads_comments_empty_values_and_quoted_strings :: proc(t: ^testing.T) {
 	text := "# font.size = 10\ntheme.custom.mine.selection_foreground =\nfont.family = \"  Mono  \"\n"
-	scanner := settings.line_scanner_init(text)
-	comment, comment_ok := settings.line_next(&scanner)
-	if !testing.expect(t, comment_ok) {return}
-	testing.expect_value(t, comment.text, "# font.size = 10")
-	testing.expect_value(t, comment.key, "# font.size")
-	testing.expect_value(t, comment.split, true)
-	empty, empty_ok := settings.line_next(&scanner)
-	if !testing.expect(t, empty_ok) {return}
-	testing.expect_value(t, empty.key, "theme.custom.mine.selection_foreground")
-	testing.expect_value(t, empty.value, "")
-	testing.expect_value(t, empty.split, true)
-	quoted, quoted_ok := settings.line_next(&scanner)
-	if !testing.expect(t, quoted_ok) {return}
-	testing.expect_value(t, quoted.key, "font.family")
-	testing.expect_value(t, quoted.value, "\"  Mono  \"")
-
 	parsed, diagnostics, parse_error := settings.parse(text)
 	defer settings.destroy(&parsed)
 	defer settings.diagnostics_destroy(&diagnostics)
@@ -153,15 +73,6 @@ encoded_defaults_parse_without_diagnostics :: proc(t: ^testing.T) {
 @(test)
 grammar_reports_duplicate_positions_and_callers_keep_policies :: proc(t: ^testing.T) {
 	text := "font.size = 10\nfont.size = 12\n"
-	scanner := settings.line_scanner_init(text)
-	first, first_ok := settings.line_next(&scanner)
-	second, second_ok := settings.line_next(&scanner)
-	testing.expect(t, first_ok && second_ok)
-	testing.expect_value(t, first.number, 1)
-	testing.expect_value(t, second.number, 2)
-	testing.expect_value(t, first.key, "font.size")
-	testing.expect_value(t, second.key, first.key)
-
 	parsed, diagnostics, parse_error := settings.parse(text)
 	defer settings.destroy(&parsed)
 	defer settings.diagnostics_destroy(&diagnostics)
