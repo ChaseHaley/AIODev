@@ -590,17 +590,17 @@ control_markdown_open :: proc(
 	return {}
 }
 
-// The window's focused pane when it shows Markdown.
-@(require_results)
-markdown_focused :: proc(app: ^App, w: ^Window) -> ^Markdown_Pane {
-	content, ok := window_focused_content(w)
-	if !ok || content.kind != .Markdown {return nil}
-	return markdown_find(app, content.id)
-}
-
 markdown_active :: proc(w: ^Window) -> bool {
 	content, ok := window_focused_content(w)
 	return ok && content.kind == .Markdown
+}
+
+// The window's focused pane when it shows Markdown.
+@(require_results)
+markdown_focused :: proc(app: ^App, w: ^Window) -> ^Markdown_Pane {
+	if !markdown_active(w) {return nil}
+	content, _ := window_focused_content(w)
+	return markdown_find(app, content.id)
 }
 
 @(private, require_results)

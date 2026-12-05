@@ -24,6 +24,12 @@ content_key :: proc(content: Content) -> u64 {
 	return u64(content.kind) << 32 | u64(content.id)
 }
 
+// The content a key names; the caret's owner adds its own top bit, which this drops.
+@(require_results)
+content_from_key :: proc(key: u64) -> Content {
+	return {kind = Content_Kind(key >> 32 & 0xff), id = u32(key)}
+}
+
 Axis :: enum u8 {
 	Horizontal,
 	Vertical,

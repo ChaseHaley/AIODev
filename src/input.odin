@@ -2,6 +2,7 @@ package main
 
 import "aio:commands"
 import "cosmos:input"
+import "aio:layout"
 import "cosmos:platform"
 import "cosmos:render"
 import "aio:term"
@@ -327,25 +328,25 @@ on_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 		arrange_key(app, w, e, key.logical)
 		return
 	}
-	if settings_active(w) {
-		settings_key(app, w, e)
-		return
-	}
-	if markdown_active(w) {
-		markdown_key(app, w, e)
-		return
-	}
-	if changes_active(w) {
-		changes_key(app, w, e)
-		return
-	}
-	if web_active(w) {
-		web_key(app, w, e)
-		return
-	}
-	if neovim_active(w) {
-		neovim_key(app, w, e)
-		return
+	if content, focused := window_focused_content(w); focused {
+		switch content.kind {
+		case .Settings:
+			settings_key(app, w, e)
+			return
+		case .Markdown:
+			markdown_key(app, w, e)
+			return
+		case .Changes:
+			changes_key(app, w, e)
+			return
+		case .Web:
+			web_key(app, w, e)
+			return
+		case .Neovim:
+			neovim_key(app, w, e)
+			return
+		case .Terminal:
+		}
 	}
 	terminal_key(app, w, e)
 }
@@ -359,7 +360,9 @@ on_text :: proc(app: ^App, w: ^Window, text: string) {
 	}
 	if arrange_active(w) {return}
 	status_inbox_close(w)
-	if settings_active(w) {
+	content, focused := window_focused_content(w)
+	// The settings page keeps text even while the find bar has the keyboard.
+	if focused && content.kind == .Settings {
 		views.editor_text(&w.editor, text)
 		w.dirty = true
 		return
@@ -368,18 +371,21 @@ on_text :: proc(app: ^App, w: ^Window, text: string) {
 		on_find_outcome(app, w, find_target(app, w), ui.find_text(&w.find, text))
 		return
 	}
-	if markdown_active(w) {
-		markdown_text(app, w, text)
-		return
-	}
-	if changes_active(w) && changes_text(app, w, text) {return}
-	if web_active(w) {
-		web_text(app, w, text)
-		return
-	}
-	if neovim_active(w) {
-		neovim_text(app, w, text)
-		return
+	if focused {
+		switch content.kind {
+		case .Markdown:
+			markdown_text(app, w, text)
+			return
+		case .Changes:
+			if changes_text(app, w, text) {return}
+		case .Web:
+			web_text(app, w, text)
+			return
+		case .Neovim:
+			neovim_text(app, w, text)
+			return
+		case .Terminal, .Settings:
+		}
 	}
 	if entry := focused_session(app, w); entry != nil && entry.status == .Running {
 		term.send_text(entry.session, text)
@@ -524,36 +530,50 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 		rail_wheel(app, w, e.delta_y)
 		return
 	}
-	if kind == .None && web_wheel(app, w, e) {return}
-	if kind == .None && neovim_wheel(app, w, e) {return}
+	pointed, shown := layout.hit_test(w.panes[:], f32(e.x), f32(e.y))
+	if kind != .None {
+		rows := wheel_lines(&w.wheel_remainder, e.delta_y)
+		_ = wheel_lines(&w.wheel_remainder_x, e.delta_x)
+		if rows != 0 {overlay_input(app, w, kind, Overlay_Wheel{e.delta_y, rows})}
+		return
+	}
+	// Web and Neovim take the wheel raw, before it becomes whole lines.
+	consumed := false
+	if shown {
+		switch pointed.content.kind {
+		case .Web: consumed = web_wheel(app, w, e)
+		case .Neovim: consumed = neovim_wheel(app, w, e)
+		case .Settings, .Markdown, .Changes, .Terminal:
+		}
+	}
+	if consumed {return}
 	rows := wheel_lines(&w.wheel_remainder, e.delta_y)
 	columns := wheel_lines(&w.wheel_remainder_x, e.delta_x)
 	if rows == 0 {
 		// A sideways wheel alone scrolls the code of an Agent changes pane, and nothing else.
-		if columns != 0 && kind == .None {_ = changes_wheel(app, w, f32(e.x), f32(e.y), 0, columns, e.modifiers)}
+		if columns != 0 && shown && pointed.content.kind == .Changes {
+			_ = changes_wheel(app, w, f32(e.x), f32(e.y), 0, columns, e.modifiers)
+		}
 		return
 	}
-	if kind != .None {
-		overlay_input(app, w, kind, Overlay_Wheel{e.delta_y, rows})
+	if !shown {return}
+	if _, _, header := pane_header_hit(w, f32(e.x), f32(e.y)); header && pointed.content.kind != .Settings {
 		return
 	}
-	if pane, found := settings_pane_under_pointer(w, f32(e.x), f32(e.y)); found {
-		views.editor_wheel(
-			&w.editor,
-			settings_layout_for(w, pane),
-			f32(e.x),
-			f32(e.y),
-			rows,
-		)
+	switch pointed.content.kind {
+	case .Settings:
+		views.editor_wheel(&w.editor, settings_layout_for(w, pointed), f32(e.x), f32(e.y), rows)
 		w.dirty = true
-		return
-	}
-	if _, _, header := pane_header_hit(w, f32(e.x), f32(e.y)); header {return}
-	if markdown_wheel(app, w, f32(e.x), f32(e.y), rows) {return}
-	if changes_wheel(app, w, f32(e.x), f32(e.y), rows, columns, e.modifiers) {return}
-	if entry := pane_at(app, w, e.x, e.y); entry != nil {
-		term.scroll(entry.session, rows, e.modifiers, f32(e.x), f32(e.y))
-		w.dirty = true
+	case .Markdown:
+		_ = markdown_wheel(app, w, f32(e.x), f32(e.y), rows)
+	case .Changes:
+		_ = changes_wheel(app, w, f32(e.x), f32(e.y), rows, columns, e.modifiers)
+	case .Terminal:
+		if entry := pane_at(app, w, e.x, e.y); entry != nil {
+			term.scroll(entry.session, rows, e.modifiers, f32(e.x), f32(e.y))
+			w.dirty = true
+		}
+	case .Web, .Neovim:
 	}
 }
 

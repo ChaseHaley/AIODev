@@ -16,6 +16,15 @@ Content_Policy :: struct {
 	shell:             bool,
 	// The content menu offers it, so a pane header and Swap Pane Neovim reach it.
 	menu:              bool,
+	// The content menu's row for it, or empty when the profiles are its only row.
+	menu_label:        string,
+	// What choosing that row does.
+	menu_action:       Profile_Menu_Action,
+	// The row is checked, and disabled, while the pane shows the kind; one whose row opens a choice
+	// instead (Markdown) stays enabled.
+	menu_checked:      bool,
+	// Sizes a text grid to its pane even while it has no session.
+	grid:              bool,
 	// One page per workspace, so the content id is always 0.
 	one_per_workspace: bool,
 	// May have a linked window.
@@ -43,14 +52,18 @@ CONTENT_POLICY := [layout.Content_Kind]Content_Policy {
 	},
 	.Settings = {one_per_workspace = true, icon = .Settings, display_name = "Settings", word = "settings"},
 	.Markdown = {
-		menu = true, linkable = true, documents = true, file = true, icon = .Markdown,
-		display_name = "Markdown", word = "markdown",
+		menu = true, menu_label = "Markdown file…", menu_action = .Markdown, linkable = true,
+		documents = true, file = true, icon = .Markdown, display_name = "Markdown", word = "markdown",
 	},
 	.Changes = {linkable = true, icon = .Changes, display_name = "Agent changes", word = "changes"},
-	.Web = {menu = true, linkable = true, documents = true, icon = .Globe, display_name = "Web", word = "web"},
+	.Web = {
+		menu = true, menu_label = "Web pane", menu_action = .Web, menu_checked = true, linkable = true,
+		documents = true, icon = .Globe, display_name = "Web", word = "web",
+	},
 	.Neovim = {
-		reports_status = true, shell = true, menu = true, linkable = true, icon = .Code,
-		display_name = "Neovim", word = "neovim",
+		reports_status = true, shell = true, menu = true, menu_label = "Neovim", menu_action = .Neovim,
+		menu_checked = true, grid = true, linkable = true, icon = .Code, display_name = "Neovim",
+		word = "neovim",
 	},
 }
 

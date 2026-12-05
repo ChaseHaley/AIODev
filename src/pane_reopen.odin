@@ -371,29 +371,30 @@ closed_pane_restore :: proc(
 	layout.Node_Id,
 	bool,
 ) {
-	#partial switch record.tab.nodes[0].content {
+	saved := record.tab.nodes[0]
+	switch saved.content {
 	case .Web:
-		saved := record.tab.nodes[0]
 		zoom := saved.web_zoom > 0 ? clamp(saved.web_zoom, 0.25, 5) : 1
 		if created := web_pane_create(app, saved.url, zoom); created != nil {
-			documents_restore(&created.documents, record.tab.nodes[0].documents)
+			documents_restore(&created.documents, saved.documents)
 			node, placed := closed_place(tree, place, record, {.Web, created.id}, join_slot)
 			// A pane that stayed out of the tree is swept by web_tick.
 			if placed {return node, true}
 		}
 	case .Neovim:
-		saved := record.tab.nodes[0]
 		if created := neovim_pane_create(app, saved.path, saved.directory); created != nil {
 			node, placed := closed_place(tree, place, record, {.Neovim, created.id}, join_slot)
 			// A pane that stayed out of the tree is swept by neovim_tick.
 			if placed {return node, true}
 		}
-	case:
-		if id, ok := layout_session_restore(app, &record.tab.nodes[0]); ok {
+	case .Terminal:
+		if id, ok := layout_session_restore(app, &saved); ok {
 			node, placed := closed_place(tree, place, record, {.Terminal, id}, join_slot)
 			if placed {return node, true}
 			session_close(app, id)
 		}
+	case .Settings, .Markdown, .Changes:
+		// closed_remembers keeps only shells, Neovim and navigated web pages.
 	}
 	notify(app, .Error, "Could not reopen the pane.")
 	return layout.INVALID_NODE, false

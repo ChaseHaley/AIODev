@@ -369,16 +369,16 @@ changes_edit_file :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, node: layo
 	neovim_edit_beside(app, w, node, path, max(line, 1))
 }
 
-@(require_results)
-changes_focused :: proc(app: ^App, w: ^Window) -> ^Changes_Pane {
-	content, ok := window_focused_content(w)
-	if !ok || content.kind != .Changes {return nil}
-	return changes_find(app, content.id)
-}
-
 changes_active :: proc(w: ^Window) -> bool {
 	content, ok := window_focused_content(w)
 	return ok && content.kind == .Changes
+}
+
+@(require_results)
+changes_focused :: proc(app: ^App, w: ^Window) -> ^Changes_Pane {
+	if !changes_active(w) {return nil}
+	content, _ := window_focused_content(w)
+	return changes_find(app, content.id)
 }
 
 @(private, require_results)

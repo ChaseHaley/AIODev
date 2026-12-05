@@ -240,7 +240,8 @@ pane_motion_leaves_web :: proc(w: ^Window) -> bool {
 @(private = "file")
 pane_motion_web_id :: proc(key: u64) -> (id: u32, ok: bool) {
 	if key & (PANE_MOTION_FRAME | PANE_MOTION_CHROME | PANE_MOTION_PLACE) != 0 {return 0, false}
-	return u32(key), layout.Content_Kind(key >> 32) == .Web
+	content := layout.content_from_key(key)
+	return content.id, content.kind == .Web
 }
 
 pane_motion_destroy :: proc(w: ^Window) {
@@ -998,7 +999,7 @@ pane_motion_node :: proc(tree: ^layout.Layout, key: u64) -> layout.Node_Id {
 	if tree == nil || key & (PANE_MOTION_FRAME | PANE_MOTION_CHROME | PANE_MOTION_PLACE) != 0 {
 		return layout.INVALID_NODE
 	}
-	return layout.find_content(tree, {layout.Content_Kind(key >> 32), u32(key)})
+	return layout.find_content(tree, layout.content_from_key(key))
 }
 
 // The motion key of `node` of `tree`: a pane's own, or for any other node, such as a place's root, the

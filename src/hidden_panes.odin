@@ -244,7 +244,11 @@ hidden_pane_preview_draw :: proc(
 	_ = render.push_rect(&w.list, {rect = card, color = fill_color})
 	mark := render.draw_mark(&w.list)
 	if render.push_layer(&w.list, body) != .None {return .Ok}
-	page := pane.content.kind == .Web ? web_find(app, pane.content.id) : nil
+	page: ^Web_Pane
+	switch pane.content.kind {
+	case .Web: page = web_find(app, pane.content.id)
+	case .Terminal, .Settings, .Markdown, .Changes, .Neovim:
+	}
 	placement: Web_Placement
 	if page != nil {placement = page.placement}
 	background, result := hidden_pane_content_draw(app, w, pane)
@@ -317,8 +321,13 @@ hidden_panes_previewing :: proc(app: ^App, w: ^Window, content: Maybe(layout.Con
 	if !ok {return false}
 	for placed, i in h.placed {
 		if h.panes[i].shown {continue}
-		if wanted, given := content.?; given ? placed.content == wanted : placed.content.kind == .Web {
-			return true
+		if wanted, given := content.?; given {
+			if placed.content == wanted {return true}
+			continue
+		}
+		switch placed.content.kind {
+		case .Web: return true
+		case .Terminal, .Settings, .Markdown, .Changes, .Neovim:
 		}
 	}
 	return false

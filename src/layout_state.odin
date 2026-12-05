@@ -351,23 +351,21 @@ layout_pane_encode :: proc(
 	processes: []procinfo.Process_Info,
 ) -> Saved_Node {
 	saved := Saved_Node{content = content.kind}
-	if content.kind == .Markdown {
+	switch content.kind {
+	case .Markdown:
 		if pane := markdown_find(app, content.id); pane != nil {
 			saved.path, saved.documents = pane.path, pane.documents[:]
 		}
-	}
-	if content.kind == .Web {
+	case .Web:
 		if pane := web_find(app, content.id); pane != nil {
 			saved.url, saved.documents = pane.url, pane.documents[:]
 			if abs(pane.zoom - 1) >= 0.001 {saved.web_zoom = pane.zoom}
 		}
-	}
-	if content.kind == .Neovim {
+	case .Neovim:
 		if pane := neovim_find(app, content.id); pane != nil {
 			saved.path, saved.directory = neovim_file(pane), neovim_directory(pane)
 		}
-	}
-	if content.kind == .Changes {
+	case .Changes:
 		if pane := changes_find(app, content.id); pane != nil {
 			saved.directory, saved.changes_scope = pane.directory, changes_scope_name(pane.scope)
 			saved.changes_agent_pane, saved.changes_agent_harness = pane.agent.pane_key, pane.agent.harness
@@ -377,6 +375,7 @@ layout_pane_encode :: proc(
 			saved.changes_view = views[view]
 			saved.changes_filter = changes_filter_text(pane)
 		}
+	case .Terminal, .Settings:
 	}
 	if !pane_owns_session(content.kind) {return saved}
 	entry := session_find(app, content.id)

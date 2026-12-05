@@ -1369,8 +1369,8 @@ web_active :: proc(w: ^Window) -> bool {
 }
 
 web_focused_pane :: proc(app: ^App, w: ^Window) -> ^Web_Pane {
-	content, ok := window_focused_content(w)
-	if !ok || content.kind != .Web {return nil}
+	if !web_active(w) {return nil}
+	content, _ := window_focused_content(w)
 	return web_find(app, content.id)
 }
 

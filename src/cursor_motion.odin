@@ -61,7 +61,7 @@ terminal_caret_owner :: proc(content: layout.Content) -> ui.Caret_Owner {
 @(private = "file")
 caret_owner_terminal :: proc(owner: ui.Caret_Owner) -> (layout.Content, bool) {
 	if u64(owner) >> 63 == 0 {return {}, false}
-	return {kind = layout.Content_Kind(u64(owner) >> 32 & 0xff), id = u32(owner)}, true
+	return layout.content_from_key(u64(owner)), true
 }
 
 // Tracking owns the last cursor the completed window frame showed. Pending is the frame a new

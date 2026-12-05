@@ -951,9 +951,7 @@ when AIO_CONTROL {
 		case verify_protocol.Command:
 			command := commands.find(&app.registry, r.name)
 			if command == nil {return .Invalid_Argument}
-			if action, builtin := action_builtin(command.id); builtin && !action_available(app, w, action) {
-				return .Invalid_Argument
-			}
+			if !command_available(app, w, command.id) {return .Invalid_Argument}
 			palette_close(app, w)
 			// Verification stands in for a person at the keyboard, acting on this window's focus, which
 			// reports failures as notices rather than an outcome.

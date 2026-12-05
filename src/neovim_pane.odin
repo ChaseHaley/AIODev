@@ -662,8 +662,8 @@ neovim_active :: proc(w: ^Window) -> bool {
 
 @(require_results)
 neovim_focused :: proc(app: ^App, w: ^Window) -> ^Neovim_Pane {
-	content, ok := window_focused_content(w)
-	if !ok || content.kind != .Neovim {return nil}
+	if !neovim_active(w) {return nil}
+	content, _ := window_focused_content(w)
 	pane := neovim_find(app, content.id)
 	if pane == nil || !pane.started || pane.exited {return nil}
 	return pane

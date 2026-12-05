@@ -1462,12 +1462,30 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 	#partial switch action {
 	case .Copy:
 		if ui.find_has_keyboard(&w.find) {return true}
-		if entry := focused_session(app, w); entry != nil {return term.has_selection(entry.session)}
-		return markdown_selected(app, w) != ""
+		content, focused := window_focused_content(w)
+		if !focused {return false}
+		switch content.kind {
+		case .Terminal:
+			entry := workspace_session_for_content(app, content)
+			return entry != nil && term.has_selection(entry.session)
+		case .Markdown:
+			return markdown_selected(app, w) != ""
+		case .Settings, .Changes, .Web, .Neovim:
+			return false
+		}
+		return false
 	case .Restart_Pane:
 		if ui.find_has_keyboard(&w.find) {return false}
-		entry := focused_session(app, w)
-		return entry != nil && entry.status != .Running
+		content, focused := window_focused_content(w)
+		if !focused {return false}
+		switch content.kind {
+		case .Terminal:
+			entry := workspace_session_for_content(app, content)
+			return entry != nil && entry.status != .Running
+		case .Settings, .Markdown, .Changes, .Web, .Neovim:
+			return false
+		}
+		return false
 	case .Edit_Markdown, .Open_Markdown_Default_App:
 		return markdown_focused(app, w) != nil
 	case .Toggle_Changes_Filters:
@@ -1652,9 +1670,10 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	case .Toggle_Changes_Filters:
 		pane := changes_focused(app, w)
 		if pane == nil {return outcome_failure(.Failed, "the focused pane is not Agent changes")}
-		if !changes_filter_toggle_all(app, w, pane) {
+		if !action_available(app, w, .Toggle_Changes_Filters) {
 			return outcome_failure(.Failed, "the filter has no saved filters to turn on or off")
 		}
+		_ = changes_filter_toggle_all(app, w, pane)
 	case .New_Floating:
 		floating_new(app, w)
 	case .Layout_Apply:
@@ -1736,24 +1755,40 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	case .Copy:
 		if ui.find_has_keyboard(&w.find) {
 			clipboard_copy(app, ui.field_selected_text(&w.find.query))
-		} else if entry != nil {
-			copy_selection(app, entry, true)
-		} else {
+			break
+		}
+		content, focused := window_focused_content(w)
+		if !focused {break}
+		switch content.kind {
+		case .Terminal:
+			if entry != nil {copy_selection(app, entry, true)}
+		case .Markdown:
 			markdown_copy(app, w)
+		case .Settings, .Changes, .Web, .Neovim:
 		}
 	case .Paste:
 		if ui.find_has_keyboard(&w.find) {
 			find_paste(app, w)
-		} else if entry != nil {
-			paste_clipboard(app, w, entry)
-		} else {
+			break
+		}
+		content, focused := window_focused_content(w)
+		if !focused {break}
+		switch content.kind {
+		case .Terminal:
+			if entry != nil {paste_clipboard(app, w, entry)}
+		case .Neovim:
 			neovim_paste(app, w)
+		case .Settings, .Markdown, .Changes, .Web:
 		}
 	case .Select_All:
-		if entry != nil {
-			term.select_all(entry.session)
-		} else {
+		content, focused := window_focused_content(w)
+		if !focused {break}
+		switch content.kind {
+		case .Terminal:
+			if entry != nil {term.select_all(entry.session)}
+		case .Markdown:
 			markdown_select_all(app, w)
+		case .Settings, .Changes, .Web, .Neovim:
 		}
 	case .Find:
 		find := find_target(app, w)
@@ -1762,24 +1797,42 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		pane_header_cancel(w)
 		find_toggle(app, w, find)
 	case .Clear_Scrollback:
-		if entry != nil {
-			term.clear_scrollback(entry.session)
+		content, focused := window_focused_content(w)
+		if !focused {break}
+		switch content.kind {
+		case .Terminal:
+			if entry != nil {term.clear_scrollback(entry.session)}
+		case .Settings, .Markdown, .Changes, .Web, .Neovim:
 		}
 	case .Scroll_Page_Up, .Scroll_Page_Down:
-		if entry != nil {
-			page := max(1, int(term.geometry(entry.session).rows) - 1)
-			term.scroll_viewport(entry.session, action == .Scroll_Page_Up ? -page : page)
-		} else {
-			pane_scroll_pages(app, w, action == .Scroll_Page_Up ? -1 : 1)
+		content, focused := window_focused_content(w)
+		if !focused {break}
+		up := action == .Scroll_Page_Up
+		switch content.kind {
+		case .Terminal:
+			if entry != nil {
+				page := max(1, int(term.geometry(entry.session).rows) - 1)
+				term.scroll_viewport(entry.session, up ? -page : page)
+			}
+		case .Markdown, .Changes:
+			pane_scroll_pages(app, w, up ? -1 : 1)
+		case .Settings, .Web, .Neovim:
 		}
 	case .Scroll_Partial_Up, .Scroll_Partial_Down:
-		if entry != nil {
-			rows := f64(term.geometry(entry.session).rows) * app.settings.terminal.scroll_page_length
-			page := max(1, int(rows + 0.5))
-			term.scroll_viewport(entry.session, action == .Scroll_Partial_Up ? -page : page)
-		} else {
+		content, focused := window_focused_content(w)
+		if !focused {break}
+		down := action == .Scroll_Partial_Down
+		switch content.kind {
+		case .Terminal:
+			if entry != nil {
+				rows := f64(term.geometry(entry.session).rows) * app.settings.terminal.scroll_page_length
+				page := max(1, int(rows + 0.5))
+				term.scroll_viewport(entry.session, down ? page : -page)
+			}
+		case .Markdown, .Changes:
 			length := app.settings.terminal.scroll_page_length
-			pane_scroll_pages(app, w, action == .Scroll_Partial_Up ? -length : length)
+			pane_scroll_pages(app, w, down ? length : -length)
+		case .Settings, .Web, .Neovim:
 		}
 	// A focused web pane zooms its page instead, as a browser would.
 	case .Font_Size_Increase:
@@ -1861,7 +1914,7 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 			session_restart(app, entry)
 		}
 	case .Restart_Pane:
-		if entry != nil && entry.status != .Running {session_restart(app, entry)}
+		if entry != nil && action_available(app, w, .Restart_Pane) {session_restart(app, entry)}
 	case .Tab_Context_Menu:
 		tab_menu_open_at(app, w, tab_index)
 	case .Hide_To_Tray:
