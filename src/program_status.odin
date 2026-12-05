@@ -6,6 +6,7 @@ import "aio:layout"
 import "cosmos:render"
 import "aio:settings"
 import "aio:term"
+import "aio:turns"
 import "aio:views"
 import "core:fmt"
 import "core:log"
@@ -103,6 +104,21 @@ status_find :: proc(app: ^App, id: u32) -> ^Session_Entry {
 	if entry := session_find(app, id); entry != nil {return entry}
 	for pane in app.neovim_panes {if pane.status.id == id {return &pane.status}}
 	return nil
+}
+
+// The record a pane's turn follows: the agent's own, else the most recently updated top-level one, so a
+// subagent's status never ends the main agent's turn. -1 when none is.
+@(require_results)
+status_main_index :: proc(statuses: []term.Program_Status) -> int {
+	best := -1
+	latest: i64
+	for status, i in statuses {
+		if !turns.main_candidate(status.id) {continue}
+		updated := time.to_unix_nanoseconds(status.updated_at) / 1_000_000
+		if best >= 0 && !turns.main_beats(status.id, updated, statuses[best].id, latest) {continue}
+		best, latest = i, updated
+	}
+	return best
 }
 
 // The program status the window's focused pane reports, if any.

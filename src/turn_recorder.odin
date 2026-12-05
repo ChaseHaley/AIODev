@@ -282,22 +282,7 @@ turn_state :: proc(state: term.Program_Status_State) -> turns.Status_State {
 	return .Idle
 }
 
-// The record a pane's turn follows: the agent's own, else the most recently updated top-level one, so a
-// subagent's status never ends the main agent's turn. -1 when none is.
-@(require_results)
-turn_main_index :: proc(statuses: []term.Program_Status) -> int {
-	best := -1
-	latest: i64
-	for status, i in statuses {
-		if !turns.main_candidate(status.id) {continue}
-		updated := turn_unix_ms(status.updated_at)
-		if best >= 0 && !turns.main_beats(status.id, updated, statuses[best].id, latest) {continue}
-		best, latest = i, updated
-	}
-	return best
-}
-
-// The title of the record turn_main_index picks; "" when none.
+// The title of the record status_main_index picks; "" when none.
 @(private, require_results)
 turn_main_title :: proc(statuses: []term.Program_Status, main: int) -> string {
 	if main < 0 {return ""}
@@ -320,7 +305,7 @@ turn_rebegun :: proc(previous, next: []term.Program_Status, before, after: int) 
 turn_recorder_status :: proc(app: ^App, entry: ^Session_Entry, previous, next: []term.Program_Status) {
 	rec := &app.turn_recorder
 	if !rec.recording || entry.key == "" {return}
-	before_index, after_index := turn_main_index(previous), turn_main_index(next)
+	before_index, after_index := status_main_index(previous), status_main_index(next)
 	before, had_before := turns.Status_State{}, before_index >= 0
 	if had_before {before = turn_state(previous[before_index].state)}
 	after, has_after := turns.Status_State{}, after_index >= 0
