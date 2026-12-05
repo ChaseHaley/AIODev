@@ -30,10 +30,11 @@ strip_usable_width :: proc(w: ^Window, left: f32) -> f32 {
 	return max(0, f32(w.width) - window_caption_reserve(w) - left)
 }
 
-// Where a pane dropped in the room after the strip's `bar` goes: a new tab.
+// Where a pane dropped in the room after the strip's `bar` goes: a new tab. The room runs to the caption
+// buttons, so it also takes the margin the strip leaves free for dragging the window.
 @(require_results)
 tab_drop_region :: proc(w: ^Window, bar: views.Tab_Bar) -> render.Rect {
-	return views.tab_drop_region(bar, strip_usable_width(w, bar.x))
+	return views.tab_drop_region(bar, max(0, f32(w.width) - ui.CAPTION_WIDTH * w.scale - bar.x))
 }
 
 // The strip as the tabs will rest, with room for `incoming` tabs a drag offers, by default those it does.
