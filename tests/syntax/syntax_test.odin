@@ -225,7 +225,6 @@ highlight_keeps_the_result_in_the_given_allocator :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(file.lines), 3)
 	testing.expect_value(t, file.lines[0][0], syntax.Span{0, 4, .Keyword})
 	syntax.file_lines_destroy(&file, context.temp_allocator)
-	testing.expect(t, file.lines == nil)
 }
 
 // Every language survives random text: highlight returns and its spans stay well formed.

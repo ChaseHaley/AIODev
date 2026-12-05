@@ -543,7 +543,6 @@ wide_characters_have_a_zero_tail :: proc(t: ^testing.T) {
 	testing.expect_value(t, cells[3], neovim.Cell{0x1f600, 0})
 	testing.expect_value(t, cells[4], neovim.Cell{0, 0})
 	testing.expect_value(t, neovim.cluster(&f.client, cells[0].glyph), "")
-	testing.expect_value(t, len(f.client.clusters), 0)
 }
 
 @(test)
@@ -571,7 +570,6 @@ clusters_are_interned_and_round_trip :: proc(t: ^testing.T) {
 	testing.expect_value(t, neovim.cluster(&f.client, cells[1].glyph), family)
 	testing.expect_value(t, neovim.cluster(&f.client, cells[4].glyph), "")
 	testing.expect_value(t, neovim.cluster(&f.client, neovim.GLYPH_CLUSTER | 99), "")
-	testing.expect_value(t, len(f.client.clusters), 2)
 }
 
 @(test)

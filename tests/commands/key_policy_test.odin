@@ -103,7 +103,6 @@ physical_shortcuts_round_trip_and_unbind_preserves_alternates :: proc(t: ^testin
 		shortcuts = {items = {shortcut, {.T, {.Control}}, {}, {}}, count = 2},
 	}), commands.Error.None)
 	testing.expect(t, commands.unbind(&registry, 1, shortcut))
-	testing.expect_value(t, commands.find(&registry, commands.Command_Id(1)).shortcuts.count, 1)
 	testing.expect_value(t, commands.find_by_shortcut(&registry, {.T, {.Control}}).id, commands.Command_Id(1))
 	testing.expect_value(t, commands.find_by_shortcut(&registry, shortcut), nil)
 	testing.expect(t, !commands.unbind(&registry, 1, shortcut))

@@ -1,7 +1,6 @@
 package commands_test
 
 import "core:testing"
-import "aio:argv"
 import "aio:commands"
 import "aio:layout"
 
@@ -183,12 +182,8 @@ command_file_parse_joins_a_json_array_of_strings :: proc(t: ^testing.T) {
 	// Quotes, backslashes before a quote and at the end, a newline, a tab and non-ASCII text.
 	text := "\uFEFF[\"claude.exe\", \"--resume\", \"1e79\", \"it's \\\"done\\\" C:\\\\dir with space\\\\ " +
 		"a\\\\\\\"b\\nzweite Zeile\\t\\u00e9 \u65e5\u672c\\\\\"]\n"
-	args := [?]string{
-		"claude.exe", "--resume", "1e79",
-		"it's \"done\" C:\\dir with space\\ a\\\"b\nzweite Zeile\t\u00e9 \u65e5\u672c\\",
-	}
-	expected, join_error := argv.join(args[:], context.temp_allocator)
-	testing.expect_value(t, join_error, nil)
+	expected := "claude.exe --resume 1e79 \"it's \\\"done\\\" C:\\dir with space\\ a\\\\\\\"b\n" +
+		"zweite Zeile\té 日本\\\\\""
 	line, advice := commands.command_file_parse(text)
 	defer delete(line)
 	testing.expect_value(t, advice, "")

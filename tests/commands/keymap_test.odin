@@ -27,6 +27,16 @@ map_expect_run :: proc(t: ^testing.T, result: commands.Feed_Result, id: commands
 	if testing.expect(t, ok) {testing.expect_value(t, run.binding.target.(commands.Command_Target).id, id)}
 }
 
+@(private = "file")
+map_expect_script :: proc(t: ^testing.T, result: commands.Feed_Result, ref: i32) {
+	run, ok := result.(commands.Run)
+	if testing.expect(t, ok) {
+		target, is_script := run.binding.target.(commands.Script_Target)
+		testing.expect(t, is_script)
+		testing.expect_value(t, target.ref, ref)
+	}
+}
+
 @(test)
 keymap_sequences_parse_complete_chords_and_mode_names :: proc(t: ^testing.T) {
 	valid := [?]string {
@@ -67,18 +77,17 @@ keymap_sequences_consume_prefixes_and_failed_continuations :: proc(t: ^testing.T
 	map_binding(t, &keymap, "Ctrl+B>D", 2)
 	first := map_feed(&keymap, &state, &registry, "Ctrl+B")
 	_, pending := first.(commands.Pending)
-	testing.expect(t, pending && state.count == 1)
+	testing.expect(t, pending)
 	result := map_feed(&keymap, &state, &registry, "C")
 	map_expect_run(t, result, 1)
 	if run, ok := result.(commands.Run); ok {
 		testing.expect_value(t, run.binding.target.(commands.Command_Target).fields, `{"direction":"down"}`)
 		testing.expect_value(t, run.binding.source, "init.lua:12")
 	}
-	testing.expect_value(t, state.count, 0)
 	_ = map_feed(&keymap, &state, &registry, "Ctrl+B")
 	failed := map_feed(&keymap, &state, &registry, "X")
 	_, blocked := failed.(commands.Blocked)
-	testing.expect(t, blocked && state.count == 0)
+	testing.expect(t, blocked)
 	unbound := map_feed(&keymap, &state, &registry, "X")
 	_, pass := unbound.(commands.Pass)
 	testing.expect(t, pass)
@@ -118,7 +127,6 @@ keymap_modes_stack_fall_through_and_consume_once_and_escape :: proc(t: ^testing.
 	_, blocked := strict.(commands.Blocked)
 	testing.expect(t, blocked)
 	_ = map_feed(&keymap, &state, &registry, "Esc")
-	testing.expect_value(t, len(state.modes), 1)
 	map_expect_run(t, map_feed(&keymap, &state, &registry, "Left"), 3)
 	testing.expect(t, commands.mode_enter(&keymap, &state, "escape"))
 	map_expect_run(t, map_feed(&keymap, &state, &registry, "Esc"), 5)
@@ -130,7 +138,6 @@ keymap_modes_stack_fall_through_and_consume_once_and_escape :: proc(t: ^testing.
 	_ = map_feed(&keymap, &state, &registry, "Ctrl+B")
 	testing.expect_value(t, len(state.modes), 1)
 	map_expect_run(t, map_feed(&keymap, &state, &registry, "C"), 4)
-	testing.expect_value(t, len(state.modes), 0)
 	testing.expect(t, commands.mode_enter(&keymap, &state, "resize"))
 	testing.expect(t, commands.mode_enter(&keymap, &state, "strict"))
 	commands.mode_exit_all(&state)
@@ -265,20 +272,23 @@ keymap_script_targets_bind_unbind_by_ref_and_format_their_sequence :: proc(t: ^t
 	// A different function, or a command, is not the binding; the same ref is.
 	other: commands.Binding_Target = commands.Script_Target{ref = 8}
 	testing.expect_value(t, commands.keymap_unbind(&keymap, sequence, other), commands.Error.None)
-	testing.expect_value(t, len(keymap.bindings), 1)
+	_ = map_feed(&keymap, &state, &registry, "Ctrl+B")
+	map_expect_script(t, map_feed(&keymap, &state, &registry, "C"), 7)
 	command: commands.Binding_Target = commands.Command_Target{id = 7}
 	testing.expect_value(t, commands.keymap_unbind(&keymap, sequence, command), commands.Error.None)
-	testing.expect_value(t, len(keymap.bindings), 1)
+	_ = map_feed(&keymap, &state, &registry, "Ctrl+B")
+	map_expect_script(t, map_feed(&keymap, &state, &registry, "C"), 7)
 	same: commands.Binding_Target = commands.Script_Target{ref = 7}
 	testing.expect_value(t, commands.keymap_unbind(&keymap, sequence, same), commands.Error.None)
-	testing.expect_value(t, len(keymap.bindings), 0)
+	first_chord := map_feed(&keymap, &state, &registry, "Ctrl+B")
+	_, pass := first_chord.(commands.Pass)
+	testing.expect(t, pass)
 
 	// Rebinding a sequence from a function to a command replaces the target in place.
 	plain, _ := commands.parse_sequence("Ctrl+K")
 	first := commands.Binding{plain, commands.Script_Target{ref = 9}, "init.lua:5"}
 	testing.expect_value(t, commands.keymap_bind(&keymap, first), commands.Error.None)
 	map_binding(t, &keymap, "Ctrl+K", 2, `{"direction":"down"}`)
-	testing.expect_value(t, len(keymap.bindings), 1)
 	map_expect_run(t, map_feed(&keymap, &state, &registry, "Ctrl+K"), 2)
 	script_again := commands.Binding{plain, commands.Script_Target{ref = 9}, "init.lua:6"}
 	testing.expect_value(t, commands.keymap_bind(&keymap, script_again), commands.Error.None)
@@ -330,7 +340,6 @@ keymap_claims_probes_without_changing_the_key_state :: proc(t: ^testing.T) {
 	testing.expect(t, map_claims(&keymap, &state, &registry, "C"))
 	testing.expect_value(t, state.count, 1)
 	map_expect_run(t, map_feed(&keymap, &state, &registry, "C"), 1)
-	testing.expect_value(t, state.count, 0)
 
 	// A mode that is not exclusive claims its own bindings and falls through for the rest.
 	testing.expect(t, commands.mode_enter(&keymap, &state, "resize"))

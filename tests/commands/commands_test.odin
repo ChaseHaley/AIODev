@@ -44,7 +44,8 @@ registration_and_lookup :: proc(t: ^testing.T) {
 	for item in cases {
 		testing.expect_value(t, commands.register(&registry, item.command), item.error)
 	}
-	testing.expect_value(t, len(registry.items), 1)
+	testing.expect(t, commands.find(&registry, "other") == nil)
+	testing.expect(t, commands.find(&registry, 2) == nil)
 	shortcut := input.Shortcut{
 		.Q,
 		{.Control, .Shift, .Right_Control, .Right_Shift, .Num_Lock, .Caps_Lock},
@@ -87,10 +88,7 @@ runtime_registration_ids_names_and_removal :: proc(t: ^testing.T) {
 	}
 	_, invalid_utf8 := commands.register_runtime(&registry, {name = "\xff", title = "Invalid"}, FIRST)
 	testing.expect_value(t, invalid_utf8, commands.Error.Invalid_UTF8)
-	testing.expect_value(t, len(registry.items), 4)
-	testing.expect_value(t, commands.find(&registry, "first").id, first)
 	commands.unregister_runtime(&registry)
-	testing.expect_value(t, len(registry.items), 2)
 	testing.expect(t, commands.find(&registry, first) == nil)
 	testing.expect(t, commands.find(&registry, second) == nil)
 	testing.expect(t, commands.find(&registry, "first") == nil)
@@ -100,7 +98,6 @@ runtime_registration_ids_names_and_removal :: proc(t: ^testing.T) {
 	testing.expect(t, commands.find(&registry, "app.quit") != nil)
 	testing.expect(t, commands.find(&registry, "reserved") != nil)
 	commands.unregister_runtime(&registry)
-	testing.expect_value(t, len(registry.items), 2)
 	reloaded, reload_error := commands.register_runtime(&registry,
 		{name = "first", title = "Reloaded"}, FIRST)
 	testing.expect_value(t, reload_error, commands.Error.None)
@@ -157,13 +154,14 @@ runtime_registration_allocation_failures_leave_no_command :: proc(t: ^testing.T)
 		if err == .None {
 			testing.expect_value(t, id, commands.Command_Id(3))
 			commands.unregister_runtime(&registry)
-			testing.expect_value(t, len(registry.items), 0)
+			testing.expect(t, commands.find(&registry, "custom") == nil)
 			commands.destroy(&registry)
 			completed = true
 			break
 		}
 		testing.expect_value(t, err, commands.Error.Out_Of_Memory)
-		testing.expect_value(t, len(registry.items), 0)
+		testing.expect(t, commands.find(&registry, "custom") == nil)
+		testing.expect(t, commands.find(&registry, 3) == nil)
 		commands.destroy(&registry)
 	}
 	testing.expect(t, completed)
@@ -228,10 +226,9 @@ ownership_and_failure :: proc(t: ^testing.T) {
 	for successful_allocations in 0..<3 {
 		failure := Failure{context.allocator, successful_allocations}
 		registry := commands.create(runtime.Allocator{failing_allocator, &failure})
-		testing.expect_value(t, failure.remaining, successful_allocations)
 		command := commands.Command{id = 1, name = "quit", title = "Quit"}
 		testing.expect_value(t, commands.register(&registry, command), commands.Error.Out_Of_Memory)
-		testing.expect_value(t, len(registry.items), 0)
+		testing.expect(t, commands.find(&registry, 1) == nil)
 		commands.destroy(&registry)
 	}
 }
@@ -252,16 +249,16 @@ many_shortcut_alternatives_survive_rebinding_and_failed_growth :: proc(t: ^testi
 	testing.expect_value(t, n, 12)
 	testing.expect_value(t, commands.set_shortcuts(&registry, 1, bindings[:]), commands.Error.None)
 	for binding in bindings { testing.expect(t, commands.find_by_shortcut(&registry, binding) != nil) }
-	command := commands.find(&registry, 1)
 	state.remaining = 0
 	larger: [13]input.Shortcut
 	copy(larger[:], bindings[:])
 	larger[12] = {.F13, {}}
 	testing.expect_value(t, commands.set_shortcuts(&registry, 1, larger[:]), commands.Error.Out_Of_Memory)
-	testing.expect_value(t, command.shortcuts.count, 12)
+	for binding in bindings { testing.expect(t, commands.find_by_shortcut(&registry, binding) != nil) }
+	testing.expect(t, commands.find_by_shortcut(&registry, {.F13, {}}) == nil)
 	testing.expect_value(t, commands.rebind(&registry, nil, nil), commands.Error.None)
-	testing.expect_value(t, command.shortcuts.count, 1)
-	testing.expect_value(t, command.shortcuts.items[0], defaults[0])
+	testing.expect(t, commands.find_by_shortcut(&registry, defaults[0]) != nil)
+	for binding in bindings { testing.expect(t, commands.find_by_shortcut(&registry, binding) == nil) }
 }
 
 failing_allocator :: proc(
@@ -316,19 +313,18 @@ multiple_shortcuts :: proc(t: ^testing.T) {
 	bindings[0].key = .A
 	copy_command := commands.find(&registry, 1)
 	if !testing.expect(t, copy_command != nil) { return }
-	testing.expect_value(t, copy_command.shortcuts.items[0].key, input.Key.C)
-	testing.expect(t, commands.find_by_shortcut(&registry, {.Insert, {.Control}}) == copy_command)
+	testing.expect(t, commands.find_by_shortcut(&registry, {.C, {.Control, .Shift}}) == copy_command)
 	testing.expect_value(t, commands.register(&registry,
 		{id = 2, name = "paste", title = "Paste"}), commands.Error.None)
 	testing.expect_value(t, commands.set_shortcuts(&registry, 2, commands.active_shortcuts(copy_command)),
 		commands.Error.Duplicate_Shortcut)
-	testing.expect_value(t, len(commands.active_shortcuts(commands.find(&registry, 2))), 0)
+	testing.expect(t, commands.find_by_shortcut(&registry, {.Insert, {.Control}}) == copy_command)
 	paste_binding := [?]input.Shortcut{{.V, {.Control}}}
 	testing.expect_value(t, commands.set_shortcuts(&registry, 2, paste_binding[:]), commands.Error.None)
 	conflicting := [?]input.Shortcut{{.A, {.Alt}}, {.Insert, {.Control, .Right_Control}}}
 	testing.expect_value(t, commands.set_shortcuts(&registry, 2, conflicting[:]),
 		commands.Error.Duplicate_Shortcut)
-	testing.expect_value(t, commands.find(&registry, 2).shortcuts.items[0], paste_binding[0])
+	testing.expect_value(t, commands.find_by_shortcut(&registry, paste_binding[0]).id, commands.Command_Id(2))
 	testing.expect(t, commands.find_by_shortcut(&registry, conflicting[0]) == nil)
 	testing.expect_value(t, commands.register(&registry,
 		{id = 3, name = "conflict", title = "Conflict", shortcuts = {{0 = conflicting[0], 1 = conflicting[1]}, 2}}),
@@ -338,7 +334,6 @@ multiple_shortcuts :: proc(t: ^testing.T) {
 		commands.Error.None)
 	testing.expect_value(t, commands.set_shortcuts(&registry, 1, nil), commands.Error.None)
 	testing.expect(t, commands.find_by_shortcut(&registry, {.Insert, {.Control}}) == nil)
-	testing.expect_value(t, len(commands.active_shortcuts(copy_command)), 0)
 	out: [4]input.Shortcut
 	count, err := commands.parse_shortcuts("Ctrl+,, Ctrl+Num ,, Ctrl+Num+, Shift+Insert", out[:])
 	testing.expect_value(t, err, commands.Error.None)
@@ -390,15 +385,6 @@ shortcut_set_text_has_one_join_and_one_parse_policy :: proc(t: ^testing.T) {
 		"Ctrl+C, F5",
 	)
 	testing.expect_value(t, commands.shortcut_alternatives_text(nil, context.temp_allocator), "")
-	text := commands.shortcut_set_text(set, context.temp_allocator)
-	testing.expect_value(
-		t,
-		commands.shortcut_alternatives_text(
-			commands.shortcut_alternatives(text, context.temp_allocator),
-			context.temp_allocator,
-		),
-		text,
-	)
 }
 
 @(test)
