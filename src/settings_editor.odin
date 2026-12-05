@@ -986,7 +986,7 @@ markdown_font_choices :: proc(families: []string, follows: string) -> (choices, 
 settings_theme_choices :: proc(s: ^settings.Settings) -> (choices, labels: []string) {
 	files := make([dynamic]^theme.Layer, 0, len(s.themes), context.temp_allocator)
 	for &theme in s.themes {
-		if theme.external {append(&files, &theme)}
+		if settings.theme_layer_custom(&theme) {append(&files, &theme)}
 	}
 	slice.sort_by(files[:], proc(a, b: ^theme.Layer) -> bool {
 		a_name, b_name := a.name != "" ? a.name : a.id, b.name != "" ? b.name : b.id
@@ -998,8 +998,8 @@ settings_theme_choices :: proc(s: ^settings.Settings) -> (choices, labels: []str
 		append(&ids, theme.id)
 		append(&names, settings.theme_display_name(s, theme.id))
 	}
-	for theme in s.themes {
-		if theme.external {continue}
+	for &theme in s.themes {
+		if settings.theme_layer_custom(&theme) {continue}
 		append(&ids, theme.id)
 		append(&names, settings.theme_display_name(s, theme.id))
 	}

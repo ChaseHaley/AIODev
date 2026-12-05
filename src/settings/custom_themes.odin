@@ -408,7 +408,7 @@ theme_display_name :: proc(s: ^Settings, id: string) -> string {
 	return id
 }
 
-@(private, require_results)
+@(require_results)
 theme_layer_custom :: proc(layer: ^theme_api.Layer) -> bool {
 	return layer != nil && !layer.external
 }
