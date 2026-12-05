@@ -67,21 +67,37 @@ find_after :: proc(text: string, from: int, needle: string) -> int {
 	return len(text) if k < 0 else from + k + len(needle)
 }
 
+// How a language family reads a literal. Text keeps neither an escaped CRLF nor the '\r' before an
+// unescaped line break; a C-family literal keeps an unescaped CR, and an escaped CRLF continues it.
+@(private)
+Quoted_Style :: enum u8 {
+	Text,
+	C_Family,
+}
+
 // The end of a literal opened at `q` by its own quote, an unescaped line break ending it unless
-// `multiline`; a CRLF that ends it leaves out the '\r'.
+// `multiline`.
 @(private, require_results)
-quoted_end :: proc(text: string, q: int, escape: u8, multiline: bool) -> int {
+quoted_end :: proc(
+	text: string,
+	q: int,
+	escape: u8,
+	multiline: bool,
+	style := Quoted_Style.Text,
+) -> int {
 	n := len(text)
 	quote := text[q]
 	i := q + 1
 	for i < n {
 		c := text[i]
 		if c == escape && escape != 0 {
-			i += 2
+			i += 1
+			if style == .C_Family && i + 1 < n && text[i] == '\r' && text[i + 1] == '\n' {i += 1}
+			i += 1
 		} else if c == quote {
 			return i + 1
 		} else if c == '\n' && !multiline {
-			return trim_cr(text, q, i)
+			return style == .C_Family ? i : trim_cr(text, q, i)
 		} else {
 			i += 1
 		}

@@ -215,30 +215,6 @@ lex_c_family :: proc(language: Language, text: string, out: ^[dynamic]Token) -> 
 	return true
 }
 
-// A C-family literal keeps an unescaped CR and consumes an escaped CRLF as one continuation, which
-// no other language's literals do.
-@(private="file", require_results)
-c_quoted_end :: proc(text: string, q: int, escape: u8, multiline: bool) -> int {
-	n := len(text)
-	quote := text[q]
-	i := q + 1
-	for i < n {
-		c := text[i]
-		if c == escape && escape != 0 {
-			i += 1
-			if i + 1 < n && text[i] == '\r' && text[i + 1] == '\n' {i += 1}
-			i += 1
-		} else if c == quote {
-			return i + 1
-		} else if c == '\n' && !multiline {
-			return i
-		} else {
-			i += 1
-		}
-	}
-	return n
-}
-
 // Emits a token that ends a value and returns where scanning goes on.
 @(private="file", require_results)
 token :: proc(l: ^C_Lexer, start, end: int, kind: Token_Kind) -> (int, bool) {
@@ -268,15 +244,15 @@ identifier :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 				}
 			}
 			if after == '"' && (word == "b" || word == "c") {
-				return token(l, start, c_quoted_end(text, end, '\\', true), .String)
+				return token(l, start, quoted_end(text, end, '\\', true, .C_Family), .String)
 			}
 		}
 		if after == '\'' && word == "b" {
-			return token(l, start, c_quoted_end(text, end, '\\', false), .String)
+			return token(l, start, quoted_end(text, end, '\\', false, .C_Family), .String)
 		}
 	case .C, .Cpp:
 		if (after == '"' || after == '\'') && (word == "L" || word == "u" || word == "U" || word == "u8") {
-			return token(l, start, c_quoted_end(text, end, '\\', false), .String)
+			return token(l, start, quoted_end(text, end, '\\', false, .C_Family), .String)
 		}
 		if after == '"' && l.language == .Cpp &&
 		   (word == "R" || word == "LR" || word == "uR" || word == "UR" || word == "u8R") {
@@ -323,11 +299,11 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 		if (l.language == .Java || l.language == .CSharp) && strings.has_prefix(text[start:], `"""`) {
 			return token(l, start, fence_end(text, start + 3, `"""`, l.language == .Java), .String)
 		}
-		end := c_quoted_end(text, start, '\\', l.language == .Rust)
+		end := quoted_end(text, start, '\\', l.language == .Rust, .C_Family)
 		return token(l, start, end, .String)
 	case '\'':
 		if l.language == .Rust {return rust_quote(l, start)}
-		return token(l, start, c_quoted_end(text, start, '\\', false), .String)
+		return token(l, start, quoted_end(text, start, '\\', false, .C_Family), .String)
 	case '`':
 		if l.language == .Odin || l.language == .Go {
 			return token(l, start, fence_end(text, start + 1, "`", false), .String)
@@ -350,7 +326,7 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 				return token(l, start, verbatim_end(text, quote + 2), .String)
 			}
 			if quote < len(text) && text[quote] == '"' {
-				return token(l, start, c_quoted_end(text, quote, '\\', false), .String)
+				return token(l, start, quoted_end(text, quote, '\\', false, .C_Family), .String)
 			}
 			// Skipping the whole run keeps the next '$' from scanning it again.
 			l.value = false
@@ -389,7 +365,7 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 rust_quote :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 	text := l.text
 	if start + 1 < len(text) && text[start + 1] == '\\' {
-		return token(l, start, c_quoted_end(text, start, '\\', false), .String)
+		return token(l, start, quoted_end(text, start, '\\', false, .C_Family), .String)
 	}
 	if start + 1 < len(text) {
 		lead := text[start + 1]
@@ -593,7 +569,7 @@ bracket_end :: proc(text: string, start: int, open, close: u8) -> int {
 	for i < len(text) {
 		c := text[i]
 		if c == '"' {
-			i = c_quoted_end(text, i, '\\', false)
+			i = quoted_end(text, i, '\\', false, .C_Family)
 			continue
 		}
 		if c == open {
