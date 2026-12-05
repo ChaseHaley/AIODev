@@ -1174,3 +1174,110 @@ capture_hold_tick :: proc(w: ^Window, now: time.Tick) {
 	w.capture_hold = nil
 	w.dirty = true
 }
+
+when AIO_CONTROL {
+	WINDOW_ID_KEY :: "window.id"
+	WINDOW_ORIGIN_KEY :: "window.origin"
+	WINDOW_SIZE_KEY :: "window.size"
+	WINDOW_DPI_KEY :: "window.dpi"
+	WINDOW_FOCUSED_KEY :: "window.focused"
+	GLASS_BACKDROP_KEY :: "glass.backdrop"
+
+	// Every window's inventory row: where it is, what it shows and whether it is linked.
+	verify_windows_report :: proc(r: ^State_Report, app: ^App) {
+		for window, i in app.windows {
+			n := i + 1
+			x, y, err := platform.window_to_screen(&app.platform, window.id, 0, 0)
+			if err != .None {state_fail(r, .System); return}
+			state_value(r, state_key("window.%d.id", n), window.id)
+			state_valuef(r, state_key("window.%d.origin", n), "%d,%d", x, y)
+			state_valuef(r, state_key("window.%d.size", n), "%dx%d", window.width, window.height)
+			state_value(r, state_key("window.%d.workspace_index", n), verify_workspace_index(app, window))
+			state_value(r, state_key("window.%d.preparing", n), window.phase == .Preparing)
+			state_value(r, state_key("window.%d.linked", n), window_linked(window))
+			state_value(r, state_key("window.%d.link_shown", n), window_linked(window) && window.phase == .Shown)
+		}
+	}
+
+	// The verified window's own keys: placement, scale, focus, pointer and grid metrics.
+	verify_window_report :: proc(r: ^State_Report, app: ^App, w: ^Window, entry: ^Session_Entry) {
+		x, y, err := platform.window_to_screen(&app.platform, w.id, 0, 0)
+		if err != .None {state_fail(r, .System); return}
+		left, top, right, bottom, area_error := platform.window_work_area(&app.platform, w.id)
+		if area_error != .None {state_fail(r, .System); return}
+		state_value(r, WINDOW_ID_KEY, w.id)
+		state_valuef(r, WINDOW_ORIGIN_KEY, "%d,%d", x, y)
+		state_valuef(r, "window.work_area", "%d,%d,%d,%d", left, top, right, bottom)
+		state_valuef(r, "window.pointer", "%g,%g", w.pointer.x, w.pointer.y)
+		state_valuef(r, "theme.hover_lift", "%g", app.theme.hover_lift)
+		state_valuef(r, "theme.hover_gloss", "%g", app.theme.hover_gloss)
+		state_value(r, "window.workspace_index", verify_workspace_index(app, w))
+		state_word(r, "overlay", overlay_kind(app, w))
+		backdrop := "none"
+		if w.backdrop.loaded {
+			backdrop = w.backdrop.has_image ? "image" : "solid"
+		}
+		state_text(r, GLASS_BACKDROP_KEY, backdrop)
+		state_value(r, "arrange", arrange_active(w))
+		state_value(r, "arrange.card", ui.presence_is_open(w.arrange.presence))
+		state_value(r, "leader.pending", leader_armed(w))
+		state_text(r, "leader.indicator", leader_armed(w) ? "pane-status-line" : "none")
+		state_valuef(r, WINDOW_SIZE_KEY, "%dx%d", w.width, w.height)
+		state_value(r, WINDOW_DPI_KEY, u32(w.scale * 96))
+		state_valuef(r, "window.scale", "%g", w.scale)
+		state_value(r, WINDOW_FOCUSED_KEY, w.focused)
+		state_value(r, "window.maximized", w.maximized)
+		state_value(r, "window.pane_view", pane_view_current(w))
+		view_tree := window_tree(w)
+		filled := view_tree != nil && layout.fill_floating(view_tree) != layout.INVALID_NODE
+		state_value(r, "window.pane_view_floating", filled)
+		if camera, flying := workspace_overview_camera(w); flying {
+			state_valuef(r, "workspace.overview", "%g,%g", camera.scale, camera.card)
+			state_value(r, "workspace.overview_shown", workspace_overview_shown_card(w))
+		} else {
+			state_text(r, "workspace.overview", "none")
+			state_text(r, "workspace.overview_shown", "none")
+		}
+		if dust, slide, deleting := workspace_overview_deletion(w); deleting {
+			state_valuef(r, "workspace.overview_delete", "%g,%g", dust, slide)
+		} else {
+			state_text(r, "workspace.overview_delete", "none")
+		}
+		state_value(r, "window.preparing", w.phase == .Preparing)
+		state_word(r, "pointer.shape", w.pointer_shape)
+		state_value(r, "pointer.updates", app.verify.pointer_updates)
+		state_valuef(r, "grid.cell", "%gx%g", w.metrics.cell_width, w.metrics.cell_height)
+		state_valuef(r, "grid.padding", "%g", pane_padding(app, w.scale, entry))
+		process := entry != nil ? string(entry.padding_leaf[:entry.padding_leaf_length]) : ""
+		state_text(r, "session.process", process)
+	}
+
+	// The verified window's tiled panes and the views it keeps.
+	verify_panes_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
+		state_value(r, "panes.count", len(window_tiled_rects(w)))
+		state_value(r, "panes.focused", window_tree(w).focus)
+		state_valuef(r, "panes.gap", "%g", window_gap(app, w))
+		state_valuef(r, "panes.header_height", "%g", pane_header_height(w.scale))
+		state_value(r, "panes.moving", pane_motion_animating(w))
+		for view in w.pane_views {
+			if !pane_owns_session(view.content.kind) {continue}
+			state_value(r, state_key("session.%d.builds", view.content.id), view.builds)
+		}
+		for pane in w.panes {
+			p := pane.rect
+			state_valuef(r, state_key("pane.%d.rect", pane.node), "%g,%g,%g,%g", p.x, p.y, p.width, p.height)
+			// Where the last frame drew it; the rect while a split or close motion moves it.
+			d := pane_motion_rect(w, pane)
+			state_valuef(r, state_key("pane.%d.shown", pane.node), "%g,%g,%g,%g", d.x, d.y, d.width, d.height)
+			// How many tabs its place holds, and where its tab stands among them.
+			tree := window_tree(w)
+			state_value(r, state_key("pane.%d.tabs", pane.node), layout.stack_count(tree, pane.node))
+			state_value(r, state_key("pane.%d.tab_index", pane.node), layout.stack_index(tree, pane.node))
+			// Where each header button it can show sits, as a narrow header drops some; journeys click these.
+			for rect, button in pane_header_layout(w, pane).buttons {
+				if rect.width <= 0 {continue}
+				state_rect(r, state_key("pane.%d.button.%v", pane.node, button), rect)
+			}
+		}
+	}
+}

@@ -3,7 +3,9 @@ package main
 import "aio:events"
 import "aio:layout"
 import "cosmos:platform"
+import "cosmos:render"
 import "aio:settings"
+import "aio:term"
 import "aio:views"
 import "core:fmt"
 import "core:log"
@@ -11,6 +13,10 @@ import "core:math/rand"
 import "core:slice"
 import "core:strings"
 import "cosmos:ui"
+
+// render and term are used only when AIO_CONTROL is set.
+_ :: render
+_ :: term
 
 Tab :: struct {
 	id: u32,
@@ -417,5 +423,99 @@ window_update_title :: proc(app: ^App, w: ^Window) {
 	if !app.platform_ready {return}
 	if platform.window_set_title(&app.platform, w.id, title) != .None {
 		log.error("setting the window title failed")
+	}
+}
+
+when AIO_CONTROL {
+	// The shown workspace's tabs, or the first workspace's while every window is hidden.
+	verify_tabs_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
+		empty: Workspace
+		workspace := &empty
+		if w != nil {
+			workspace = w.workspace
+		} else if len(app.workspaces) > 0 {
+			workspace = app.workspaces[0]
+		}
+		state_value(r, "tabs.count", len(workspace.tabs))
+		state_value(r, "tabs.selected", len(workspace.tabs) == 0 ? 0 : workspace.selected + 1)
+		state_value(r, "sessions.count", len(app.sessions))
+		// The tab under the pointer and the tab drawn pressed, by tab id; 0 is none.
+		hovered, pressed: Tab_Chrome_Tab
+		if w != nil {
+			hovered, _ = w.tab_hover.(Tab_Chrome_Tab)
+			pressed, _ = gesture_tab_pressed(w).(Tab_Chrome_Tab)
+		}
+		state_value(r, "tabs.hover", hovered.id)
+		state_value(r, "tabs.pressed", pressed.id)
+		for tab, i in workspace.tabs {
+			n := i + 1
+			row_index := -1
+			row_rect, close_rect, strip_rect, strip_close: render.Rect
+			position, hover, turn := f32(i), f32(0), f32(1)
+			toward: [2]f32
+			if w != nil {
+				row_index, row_rect, close_rect = rail_tab_report_rects(w, i)
+				position = tab_position(w, i)
+				hover = tab_motion(w, i).hover.value
+				strip_rect = window_tab_rect(app, w, i)
+				strip_close = window_tab_close_rect(app, w, i)
+				if label := tab_label_find(w, tab.id); label != nil && ui.motion_active(label.turn) {
+					turn, toward = label.turn.value, label.toward
+				}
+			}
+			state_value(r, state_key("tab.%d.id", n), tab.id)
+			state_valuef(r, state_key("tab.%d.hover", n), "%g", hover)
+			// WORK-483: the label's turn to another pane, 1 at rest, and the side the new title enters from.
+			state_valuef(r, state_key("tab.%d.turn", n), "%g", turn)
+			state_valuef(r, state_key("tab.%d.turn_toward", n), "%g,%g", toward.x, toward.y)
+			state_value(r, state_key("tab.%d.marked", n), tab.marked)
+			state_value(r, state_key("tab.%d.group", n), tab.group)
+			state_value(r, state_key("tab.%d.shown", n), tab_shown(workspace, i))
+			state_valuef(r, state_key("tab.%d.position", n), "%g", position)
+			state_value(r, state_key("tab.%d.rail_row", n), row_index)
+			state_rect(r, state_key("tab.%d.rect", n), row_rect)
+			state_rect(r, state_key("tab.%d.close", n), close_rect)
+			state_rect(r, state_key("tab.%d.strip_rect", n), strip_rect)
+			state_rect(r, state_key("tab.%d.strip_close", n), strip_close)
+			state_value(r, state_key("tab.%d.focus", n), tab.tree.focus)
+			state_text(r, state_key("tab.%d.title", n), tab.title)
+			state_value(r, state_key("tab.%d.zoomed", n), tab.tree.zoom != .None)
+			state_word(r, state_key("tab.%d.zoom", n), tab.tree.zoom)
+			count := 0
+			for _, id in tab.tree.nodes {
+				content, ok := layout.pane_content(&tab.tree, layout.Node_Id(id))
+				if !ok {continue}
+				count += 1
+				if session := workspace_session_for_content(app, content); session != nil {
+					g := term.geometry(session.session)
+					state_valuef(r, state_key("tab.%d.pane.%d.grid", n, id), "%dx%d", g.columns, g.rows)
+					state_value(r, state_key("tab.%d.pane.%d.keep_open", n, id), session.keep_open)
+				}
+				state_value(r, state_key("tab.%d.pane.%d.session", n, id), content.id)
+				state_word(r, state_key("tab.%d.pane.%d.kind", n, id), content.kind)
+				hidden := layout.pane_hidden(&tab.tree, layout.Node_Id(id))
+				state_value(r, state_key("tab.%d.pane.%d.hidden", n, id), hidden)
+				if floating, floated := layout.float_of(&tab.tree, layout.Node_Id(id)); floated {
+					b := floating.bounds
+					float_key := state_key("tab.%d.pane.%d.float", n, id)
+					state_valuef(r, float_key, "%g,%g,%g,%g", b.x, b.y, b.width, b.height)
+					state_value(r, state_key("tab.%d.pane.%d.minimized", n, id), floating.minimized)
+					state_value(r, state_key("tab.%d.pane.%d.zoomed", n, id), floating.zoom != .None)
+					state_word(r, state_key("tab.%d.pane.%d.zoom", n, id), floating.zoom)
+				}
+			}
+			shown_floats, minimized_floats := layout.float_counts(&tab.tree)
+			state_value(r, state_key("tab.%d.panes", n), count)
+			state_value(r, state_key("tab.%d.floating", n), shown_floats)
+			state_value(r, state_key("tab.%d.minimized", n), minimized_floats)
+		}
+		if w != nil {tab_groups_state_report(r, app, w)}
+	}
+
+	verify_workspace_index :: proc(app: ^App, w: ^Window) -> int {
+		for workspace, i in app.workspaces {
+			if workspace == w.workspace {return i + 1}
+		}
+		return 0
 	}
 }

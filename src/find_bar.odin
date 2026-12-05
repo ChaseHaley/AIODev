@@ -201,6 +201,10 @@ find_controls :: proc(w: ^Window, target: Find_Target) -> (l: ui.Find_Layout, en
 }
 
 when AIO_CONTROL {
+	FIND_OPEN_KEY :: "find.open"
+	FIND_QUERY_KEY :: "find.query"
+	FIND_MATCHES_KEY :: "find.matches"
+
 	// The find bar's keys. find.count is the bar's own label; find.matches keeps the earlier wording
 	// ("1 match", "N matches") that live journeys check, from the same summary.
 	find_bar_state_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
@@ -217,12 +221,12 @@ when AIO_CONTROL {
 			}
 		}
 		open := ui.find_is_open(&w.find)
-		state_value(r, "find.open", open)
+		state_value(r, FIND_OPEN_KEY, open)
 		state_value(r, "find.focused", ui.find_has_keyboard(&w.find))
 		state_value(r, "find.case_sensitive", w.find.options.case_sensitive)
 		state_value(r, "find.regex", w.find.options.regex)
-		state_text(r, "find.query", ui.field_string(&w.find.query))
-		state_text(r, "find.matches", matches)
+		state_text(r, FIND_QUERY_KEY, ui.field_string(&w.find.query))
+		state_text(r, FIND_MATCHES_KEY, matches)
 		state_text(r, "find.count", label)
 		if open {
 			controls, _ := find_controls(w, target)

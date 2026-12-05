@@ -17,13 +17,6 @@ import "cosmos:host"
 @(private)
 WHEEL_LINES :: 3
 
-when AIO_CONTROL {
-	// The wheel delta that scrolls `lines` lines, for synthetic input that names lines, not notches.
-	wheel_delta_for_lines :: proc(lines: int) -> f32 {
-		return f32(lines) / WHEEL_LINES
-	}
-}
-
 handle_event :: proc(app: ^App, event: platform.Event) {
 	switch e in event {
 	case input.Key_Event:

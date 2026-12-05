@@ -1,5 +1,6 @@
 package main
 
+import "aio:cli_protocol"
 import "aio:commands"
 import app_events "aio:events"
 import "cosmos:font"
@@ -15,6 +16,7 @@ import "aio:term"
 import "aio:views"
 import "core:fmt"
 import "core:log"
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:time"
@@ -22,6 +24,10 @@ import "core:time"
 @(require) import "cosmos:test_fonts"
 import "cosmos:ui"
 import "cosmos:host"
+
+// cli_protocol and math are used only when AIO_CONTROL is set.
+_ :: cli_protocol
+_ :: math
 
 @(private)
 FALLBACK_FONT_FAMILIES :: [?]string{"Cascadia Mono", "Consolas"}
@@ -722,4 +728,73 @@ set_font_points :: proc(app: ^App, points: f32) {
 
 apply_text_gamma :: proc(app: ^App) {
 	render.set_text_gamma(app.device, font.text_gamma(app.fonts))
+}
+
+when AIO_CONTROL {
+	WINDOW_VISIBLE_KEY :: "window.visible"
+	WINDOWS_COUNT_KEY :: "windows.count"
+	GLASS_ON_KEY :: "glass.on"
+
+	// The application's identity and the settings it shows. App composes the features, so these keys
+	// belong to no feature.
+	verify_app_report :: proc(r: ^State_Report, app: ^App) {
+		state_value(r, "app.pid", os.get_pid())
+		state_text(r, "app.app", app.app_id)
+		state_text(r, "app.build", cli_protocol.BUILD_ID)
+		state_text(r, "app.build_kind", cli_protocol.BUILD_KIND)
+		state_text(r, "app.data", app.options.data_dir == "" ? "default" : app.options.data_dir)
+		state_text(r, "app.settings", app.settings_path)
+		state_text(r, "app.log", app.log_path)
+		state_value(r, WINDOW_VISIBLE_KEY, !app_tray_only(app))
+		state_value(r, WINDOWS_COUNT_KEY, len(app.windows))
+		state_value(r, "frames.presented", app.verify.frames)
+		state_text(r, "theme.name", settings.value_text(&app.settings, settings.schema_find("theme.name")^))
+		glass := app.theme.glass
+		state_value(r, GLASS_ON_KEY, glass.on)
+		state_value(r, "glass.frost", glass_percent(glass.frost))
+		state_value(r, "glass.brightness", glass_percent(glass.brightness))
+		state_value(r, "glass.softness", glass_percent(glass.softness))
+		state_text(r, "terminal.foreground", settings.color_hex(app.settings.colors.foreground))
+		state_text(r, "terminal.background", settings.color_hex(app.settings.colors.background))
+		state_value(r, "ui.animations", app.animations)
+		state_valuef(r, "ui.font_points", "%g", app.settings.interface.font_size)
+		state_text(r, "ui.font_family", app.settings.interface.font_family)
+		state_text(r, "terminal.font_family", app.settings.font.family)
+		state_value(r, "shell.icon.loaded", shell_icon_find(app, settings.PROFILE_DEFAULT_ID) != nil)
+		state_value(r, "ui.animating", motion_active(app))
+		if app.device != nil {
+			state_word(r, "render.driver", render.device_driver(app.device))
+			state_text(r, "render.adapter", render.device_adapter(app.device))
+		}
+		state_value(r, "leader.enabled", app.leader != nil)
+		state_value(r, "workspaces.count", len(app.workspaces))
+	}
+
+	// A glass strength from the theme's fraction, as the settings' percentage.
+	glass_percent :: proc(fraction: f32) -> int {
+		return int(math.round(fraction * 100))
+	}
+
+	verify_notices_report :: proc(r: ^State_Report, app: ^App) {
+		state_value(r, "notices.window", app.notice_window)
+		// The pointer is over the deck: it is open and every countdown stands still.
+		state_value(r, "notices.paused", app.notices.over)
+		holder := window_find(app, app.notice_window)
+		clock := ui.notices_clock(&app.notices, host.clock_now(&app.clock))
+		live := ui.notices_live(&app.notices)
+		for n, i in live {
+			left := "sticky"
+			if expires, timed := ui.notice_expiry(n).?; timed {
+				remaining := max(i64(0), i64(time.tick_diff(clock, expires) / time.Millisecond))
+				left = fmt.tprintf("%dms", remaining)
+			}
+			key, identity := verify_notice_entry(live, i)
+			state_valuef(r, key, "%s%s)", identity, left)
+			if n.action != "" && holder != nil {
+				rect := ui.notices_action_rect(&app.notices, &holder.ui_text, f32(holder.width), f32(holder.height),
+				                               holder.scale, n.id)
+				state_rect(r, state_key("%s.action", key), rect)
+			}
+		}
+	}
 }

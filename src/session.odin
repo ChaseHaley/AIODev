@@ -14,7 +14,11 @@ import "core:log"
 import "core:os"
 import "core:strings"
 import "core:time"
+import "core:unicode/utf8"
 import "cosmos:host"
+
+// utf8 is used only when AIO_CONTROL is set.
+_ :: utf8
 
 // The terminal session registry: opening, finding, restarting and closing the sessions panes show,
 // and the record of how closed sessions ended. app.next_session_id is this file's allocation state;
@@ -493,4 +497,68 @@ session_message :: proc(app: ^App, profile_id: string, status: term.Status) -> s
 		)
 	}
 	return ""
+}
+
+when AIO_CONTROL {
+	GRID_SIZE_KEY :: "grid.size"
+	SESSION_VIEWPORT_KEY :: "session.viewport"
+	SESSION_SELECTION_KEY :: "session.selection"
+
+	// The focused session, or the first workspace's while every window is hidden.
+	verify_session_report :: proc(r: ^State_Report, app: ^App, w: ^Window, entry: ^Session_Entry) {
+		s := entry.session
+		g := term.geometry(s)
+		status := term.status(s)
+		bar, bar_ok := term.scrollbar(s)
+		if !bar_ok {state_fail(r, .System); return}
+		up := bar.total - min(bar.total, bar.offset + bar.len)
+		selection := "none"
+		if term.has_selection(s) {
+			text, ok := term.selection_text(s, context.temp_allocator)
+			if !ok {state_fail(r, .System); return}
+			end, count := 0, 0
+			for _, offset in text {
+				if count == 80 {break}
+				_, width := utf8.decode_rune_in_string(text[offset:])
+				end, count = offset + width, count + 1
+			}
+			selection = text[:end]
+		}
+		program: Program_Adopted
+		if adopted := program_adopted(entry); adopted != nil {program = adopted^}
+		state_value(r, "session.id", entry.id)
+		state_text(r, "session.message", session_message(app, entry.profile_id, status))
+		state_valuef(r, GRID_SIZE_KEY, "%dx%d", g.columns, g.rows)
+		state_word(r, "session.status", status.kind)
+		state_valuef(r, "session.exit", "%d", status.exit_code)
+		state_text(r, "session.title", term.title(s, context.temp_allocator))
+		state_text(r, "session.header.title", pane_header_title(&entry.header))
+		state_text(r, "session.profile", entry.profile_id)
+		state_text(r, "session.name", entry.name)
+		state_text(r, "session.command", program.command)
+		state_text(r, "session.program", program.path)
+		state_text(r, "session.program.name", program.name)
+		program_icon_state_report(r, app, entry)
+		state_text(r, "session.header.directory", entry.header.directory)
+		// The shell source pane_icon draws: the profile's Icon as written, the launched executable once
+		// its icon is ready at any size, otherwise the badge text.
+		icon := entry.header.icon
+		image, executable := pane_badge_source(app, entry)
+		executable_icon := Program_Icon_Want{source = .Executable, path = executable}
+		if image != nil {
+			icon = image.path
+		} else if program_icon_find(&app.program_icons, executable_icon, 0, {.Ready}) != nil {
+			icon = executable
+		}
+		state_text(r, "session.header.icon", icon)
+		state_valuef(r, "grid.origin", "%d,%d", g.padding_left, g.padding_top)
+		state_text(r, SESSION_VIEWPORT_KEY, up == 0 ? "bottom" : fmt.tprintf("up:%d", up))
+		state_text(r, SESSION_SELECTION_KEY, selection)
+		state_value(r, "session.mouse", term.mouse_tracking(s))
+		state_value(r, "session.generation", term.generation(s))
+		if w == nil {
+			state_valuef(r, "grid.cell", "%dx%d", g.cell_width, g.cell_height)
+			state_valuef(r, "grid.padding", "%d", g.padding_left)
+		}
+	}
 }

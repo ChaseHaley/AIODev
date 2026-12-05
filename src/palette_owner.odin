@@ -146,6 +146,11 @@ palette_settings_init :: proc(app: ^App) -> bool {
 }
 
 when AIO_CONTROL {
+	PALETTE_OPEN_KEY :: "palette.open"
+	PALETTE_QUERY_KEY :: "palette.query"
+	PALETTE_SELECTED_KEY :: "palette.selected"
+	PALETTE_ITEM_KEY :: "palette.item"
+
 	// The palette's verification keys. Only the window that owns the palette reports its contents.
 	palette_state_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
 		owner := palette_owner_id(app)
@@ -185,13 +190,13 @@ when AIO_CONTROL {
 		state_rect(r, "palette.keys.button", layout.keys)
 		state_valuef(r, "palette.assign", "%s", assign)
 		state_value(r, "palette.window", owner)
-		state_value(r, "palette.open", palette_active(app, w))
-		state_text(r, "palette.query", owns ? views.palette_query(p) : "")
+		state_value(r, PALETTE_OPEN_KEY, palette_active(app, w))
+		state_text(r, PALETTE_QUERY_KEY, owns ? views.palette_query(p) : "")
 		state_text(r, "palette.mode", owns ? views.palette_mode_word(p.mode) : "all")
 		state_text(r, "palette.prefix", owns ? views.palette_mode_prefix(p.mode) : "")
-		state_value(r, "palette.selected", owns ? p.selected : 0)
+		state_value(r, PALETTE_SELECTED_KEY, owns ? p.selected : 0)
 		state_value(r, "palette.items", owns ? len(p.results) : 0)
-		state_text(r, "palette.item", item)
+		state_text(r, PALETTE_ITEM_KEY, item)
 		state_value(r, "palette.scroll", owns ? p.scroll : 0)
 		state_value(r, "palette.edit", edit)
 		state_valuef(r, "palette.value", "%s", value)

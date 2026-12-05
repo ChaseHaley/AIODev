@@ -56,25 +56,25 @@ when AIO_CONTROL {
 	}
 
 	CHANGED_KEYS :: [?]Changed_Key {
-		{key = "window.visible", became_true = "window shown", became_false = "window hidden"},
-		{key = "windows.count"},
-		{key = "window.id"},
-		{key = "window.origin"},
-		{key = "window.size"},
-		{key = "window.dpi"},
-		{key = "window.focused"},
-		{key = "grid.size"},
-		{key = "palette.open", became_true = "palette opened", became_false = "palette closed"},
-		{key = "palette.query"},
-		{key = "palette.item"},
-		{key = "palette.selected"},
-		{key = "find.open", became_true = "find opened", became_false = "find closed"},
-		{key = "find.query"},
-		{key = "find.matches"},
-		{key = "session.viewport"},
-		{key = "session.selection"},
-		{key = "glass.on"},
-		{key = "glass.backdrop"},
+		{key = WINDOW_VISIBLE_KEY, became_true = "window shown", became_false = "window hidden"},
+		{key = WINDOWS_COUNT_KEY},
+		{key = WINDOW_ID_KEY},
+		{key = WINDOW_ORIGIN_KEY},
+		{key = WINDOW_SIZE_KEY},
+		{key = WINDOW_DPI_KEY},
+		{key = WINDOW_FOCUSED_KEY},
+		{key = GRID_SIZE_KEY},
+		{key = PALETTE_OPEN_KEY, became_true = "palette opened", became_false = "palette closed"},
+		{key = PALETTE_QUERY_KEY},
+		{key = PALETTE_ITEM_KEY},
+		{key = PALETTE_SELECTED_KEY},
+		{key = FIND_OPEN_KEY, became_true = "find opened", became_false = "find closed"},
+		{key = FIND_QUERY_KEY},
+		{key = FIND_MATCHES_KEY},
+		{key = SESSION_VIEWPORT_KEY},
+		{key = SESSION_SELECTION_KEY},
+		{key = GLASS_ON_KEY},
+		{key = GLASS_BACKDROP_KEY},
 	}
 
 	// Server-side timings. A read or drive waits this long for the window to present before it starts.
@@ -436,11 +436,6 @@ when AIO_CONTROL {
 		state_text(r, key, strings.to_lower(fmt.tprintf("%v", value), context.temp_allocator))
 	}
 
-	// A glass strength from the theme's fraction, as the settings' percentage.
-	glass_percent :: proc(fraction: f32) -> int {
-		return int(math.round(fraction * 100))
-	}
-
 	state_rect :: proc(r: ^State_Report, key: string, rect: render.Rect) {
 		state_valuef(r, key, "%g,%g,%g,%g", rect.x, rect.y, rect.width, rect.height)
 	}
@@ -462,6 +457,8 @@ when AIO_CONTROL {
 		}
 		w := verify_window(app)
 		verify_app_report(&r, app)
+		verify_windows_report(&r, app)
+		when platform.HEADLESS {verify_os_report(&r, app)}
 		turns_state_report(&r, app)
 		palette_state_report(&r, app, w)
 		entry: ^Session_Entry
@@ -490,13 +487,13 @@ when AIO_CONTROL {
 			command_menu_state_report(&r, w)
 			find_bar_state_report(&r, app, w)
 		} else {
-			state_text(&r, "window.id", "0")
-			state_text(&r, "window.origin", "0,0")
+			state_text(&r, WINDOW_ID_KEY, "0")
+			state_text(&r, WINDOW_ORIGIN_KEY, "0,0")
 			state_text(&r, "window.workspace_index", "0")
-			state_text(&r, "window.size", "0x0")
-			state_text(&r, "window.dpi", "0")
+			state_text(&r, WINDOW_SIZE_KEY, "0x0")
+			state_text(&r, WINDOW_DPI_KEY, "0")
 			state_text(&r, "window.scale", "0")
-			state_text(&r, "window.focused", "false")
+			state_text(&r, WINDOW_FOCUSED_KEY, "false")
 			if len(app.workspaces) > 0 {
 				if tab := selected_tab(app.workspaces[0]); tab != nil {
 					content, _ := layout.focused_content(&tab.tree)
@@ -516,54 +513,6 @@ when AIO_CONTROL {
 		if entry != nil {verify_session_report(&r, app, w, entry)}
 		verify_notices_report(&r, app)
 		return r.entries[:], r.error
-	}
-
-	// The application's identity, the settings it shows and its window inventory. App and Window
-	// compose the features, so these keys belong to no feature.
-	verify_app_report :: proc(r: ^State_Report, app: ^App) {
-		state_value(r, "app.pid", os.get_pid())
-		state_text(r, "app.app", app.app_id)
-		state_text(r, "app.build", cli_protocol.BUILD_ID)
-		state_text(r, "app.build_kind", cli_protocol.BUILD_KIND)
-		state_text(r, "app.data", app.options.data_dir == "" ? "default" : app.options.data_dir)
-		state_text(r, "app.settings", app.settings_path)
-		state_text(r, "app.log", app.log_path)
-		state_value(r, "window.visible", !app_tray_only(app))
-		state_value(r, "windows.count", len(app.windows))
-		state_value(r, "frames.presented", app.verify.frames)
-		state_text(r, "theme.name", settings.value_text(&app.settings, settings.schema_find("theme.name")^))
-		glass := app.theme.glass
-		state_value(r, "glass.on", glass.on)
-		state_value(r, "glass.frost", glass_percent(glass.frost))
-		state_value(r, "glass.brightness", glass_percent(glass.brightness))
-		state_value(r, "glass.softness", glass_percent(glass.softness))
-		state_text(r, "terminal.foreground", settings.color_hex(app.settings.colors.foreground))
-		state_text(r, "terminal.background", settings.color_hex(app.settings.colors.background))
-		state_value(r, "ui.animations", app.animations)
-		state_valuef(r, "ui.font_points", "%g", app.settings.interface.font_size)
-		state_text(r, "ui.font_family", app.settings.interface.font_family)
-		state_text(r, "terminal.font_family", app.settings.font.family)
-		state_value(r, "shell.icon.loaded", shell_icon_find(app, settings.PROFILE_DEFAULT_ID) != nil)
-		state_value(r, "ui.animating", motion_active(app))
-		if app.device != nil {
-			state_word(r, "render.driver", render.device_driver(app.device))
-			state_text(r, "render.adapter", render.device_adapter(app.device))
-		}
-		state_value(r, "leader.enabled", app.leader != nil)
-		state_value(r, "workspaces.count", len(app.workspaces))
-		for window, i in app.windows {
-			n := i + 1
-			x, y, err := platform.window_to_screen(&app.platform, window.id, 0, 0)
-			if err != .None {state_fail(r, .System); return}
-			state_value(r, state_key("window.%d.id", n), window.id)
-			state_valuef(r, state_key("window.%d.origin", n), "%d,%d", x, y)
-			state_valuef(r, state_key("window.%d.size", n), "%dx%d", window.width, window.height)
-			state_value(r, state_key("window.%d.workspace_index", n), verify_workspace_index(app, window))
-			state_value(r, state_key("window.%d.preparing", n), window.phase == .Preparing)
-			state_value(r, state_key("window.%d.linked", n), window_linked(window))
-			state_value(r, state_key("window.%d.link_shown", n), window_linked(window) && window.phase == .Shown)
-		}
-		when platform.HEADLESS {verify_os_report(r, app)}
 	}
 
 	when platform.HEADLESS {
@@ -608,261 +557,6 @@ when AIO_CONTROL {
 				state_text(r, state_key("os.file_pick.%d.path", i + 1), len(pick.paths) > 0 ? pick.paths[0] : "")
 			}
 		}
-	}
-
-	// The verified window's own keys: placement, scale, focus, pointer and grid metrics.
-	verify_window_report :: proc(r: ^State_Report, app: ^App, w: ^Window, entry: ^Session_Entry) {
-		x, y, err := platform.window_to_screen(&app.platform, w.id, 0, 0)
-		if err != .None {state_fail(r, .System); return}
-		left, top, right, bottom, area_error := platform.window_work_area(&app.platform, w.id)
-		if area_error != .None {state_fail(r, .System); return}
-		state_value(r, "window.id", w.id)
-		state_valuef(r, "window.origin", "%d,%d", x, y)
-		state_valuef(r, "window.work_area", "%d,%d,%d,%d", left, top, right, bottom)
-		state_valuef(r, "window.pointer", "%g,%g", w.pointer.x, w.pointer.y)
-		state_valuef(r, "theme.hover_lift", "%g", app.theme.hover_lift)
-		state_valuef(r, "theme.hover_gloss", "%g", app.theme.hover_gloss)
-		state_value(r, "window.workspace_index", verify_workspace_index(app, w))
-		state_word(r, "overlay", overlay_kind(app, w))
-		backdrop := "none"
-		if w.backdrop.loaded {
-			backdrop = w.backdrop.has_image ? "image" : "solid"
-		}
-		state_text(r, "glass.backdrop", backdrop)
-		state_value(r, "arrange", arrange_active(w))
-		state_value(r, "arrange.card", ui.presence_is_open(w.arrange.presence))
-		state_value(r, "leader.pending", leader_armed(w))
-		state_text(r, "leader.indicator", leader_armed(w) ? "pane-status-line" : "none")
-		state_valuef(r, "window.size", "%dx%d", w.width, w.height)
-		state_value(r, "window.dpi", u32(w.scale * 96))
-		state_valuef(r, "window.scale", "%g", w.scale)
-		state_value(r, "window.focused", w.focused)
-		state_value(r, "window.maximized", w.maximized)
-		state_value(r, "window.pane_view", pane_view_current(w))
-		view_tree := window_tree(w)
-		filled := view_tree != nil && layout.fill_floating(view_tree) != layout.INVALID_NODE
-		state_value(r, "window.pane_view_floating", filled)
-		if camera, flying := workspace_overview_camera(w); flying {
-			state_valuef(r, "workspace.overview", "%g,%g", camera.scale, camera.card)
-			state_value(r, "workspace.overview_shown", workspace_overview_shown_card(w))
-		} else {
-			state_text(r, "workspace.overview", "none")
-			state_text(r, "workspace.overview_shown", "none")
-		}
-		if dust, slide, deleting := workspace_overview_deletion(w); deleting {
-			state_valuef(r, "workspace.overview_delete", "%g,%g", dust, slide)
-		} else {
-			state_text(r, "workspace.overview_delete", "none")
-		}
-		state_value(r, "window.preparing", w.phase == .Preparing)
-		state_word(r, "pointer.shape", w.pointer_shape)
-		state_value(r, "pointer.updates", app.verify.pointer_updates)
-		state_valuef(r, "grid.cell", "%gx%g", w.metrics.cell_width, w.metrics.cell_height)
-		state_valuef(r, "grid.padding", "%g", pane_padding(app, w.scale, entry))
-		process := entry != nil ? string(entry.padding_leaf[:entry.padding_leaf_length]) : ""
-		state_text(r, "session.process", process)
-	}
-
-	// The shown workspace's tabs, or the first workspace's while every window is hidden.
-	verify_tabs_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
-		empty: Workspace
-		workspace := &empty
-		if w != nil {
-			workspace = w.workspace
-		} else if len(app.workspaces) > 0 {
-			workspace = app.workspaces[0]
-		}
-		state_value(r, "tabs.count", len(workspace.tabs))
-		state_value(r, "tabs.selected", len(workspace.tabs) == 0 ? 0 : workspace.selected + 1)
-		state_value(r, "sessions.count", len(app.sessions))
-		// The tab under the pointer and the tab drawn pressed, by tab id; 0 is none.
-		hovered, pressed: Tab_Chrome_Tab
-		if w != nil {
-			hovered, _ = w.tab_hover.(Tab_Chrome_Tab)
-			pressed, _ = gesture_tab_pressed(w).(Tab_Chrome_Tab)
-		}
-		state_value(r, "tabs.hover", hovered.id)
-		state_value(r, "tabs.pressed", pressed.id)
-		for tab, i in workspace.tabs {
-			n := i + 1
-			row_index := -1
-			row_rect, close_rect, strip_rect, strip_close: render.Rect
-			position, hover, turn := f32(i), f32(0), f32(1)
-			toward: [2]f32
-			if w != nil {
-				row_index, row_rect, close_rect = rail_tab_report_rects(w, i)
-				position = tab_position(w, i)
-				hover = tab_motion(w, i).hover.value
-				strip_rect = window_tab_rect(app, w, i)
-				strip_close = window_tab_close_rect(app, w, i)
-				if label := tab_label_find(w, tab.id); label != nil && ui.motion_active(label.turn) {
-					turn, toward = label.turn.value, label.toward
-				}
-			}
-			state_value(r, state_key("tab.%d.id", n), tab.id)
-			state_valuef(r, state_key("tab.%d.hover", n), "%g", hover)
-			// WORK-483: the label's turn to another pane, 1 at rest, and the side the new title enters from.
-			state_valuef(r, state_key("tab.%d.turn", n), "%g", turn)
-			state_valuef(r, state_key("tab.%d.turn_toward", n), "%g,%g", toward.x, toward.y)
-			state_value(r, state_key("tab.%d.marked", n), tab.marked)
-			state_value(r, state_key("tab.%d.group", n), tab.group)
-			state_value(r, state_key("tab.%d.shown", n), tab_shown(workspace, i))
-			state_valuef(r, state_key("tab.%d.position", n), "%g", position)
-			state_value(r, state_key("tab.%d.rail_row", n), row_index)
-			state_rect(r, state_key("tab.%d.rect", n), row_rect)
-			state_rect(r, state_key("tab.%d.close", n), close_rect)
-			state_rect(r, state_key("tab.%d.strip_rect", n), strip_rect)
-			state_rect(r, state_key("tab.%d.strip_close", n), strip_close)
-			state_value(r, state_key("tab.%d.focus", n), tab.tree.focus)
-			state_text(r, state_key("tab.%d.title", n), tab.title)
-			state_value(r, state_key("tab.%d.zoomed", n), tab.tree.zoom != .None)
-			state_word(r, state_key("tab.%d.zoom", n), tab.tree.zoom)
-			count := 0
-			for _, id in tab.tree.nodes {
-				content, ok := layout.pane_content(&tab.tree, layout.Node_Id(id))
-				if !ok {continue}
-				count += 1
-				if session := workspace_session_for_content(app, content); session != nil {
-					g := term.geometry(session.session)
-					state_valuef(r, state_key("tab.%d.pane.%d.grid", n, id), "%dx%d", g.columns, g.rows)
-					state_value(r, state_key("tab.%d.pane.%d.keep_open", n, id), session.keep_open)
-				}
-				state_value(r, state_key("tab.%d.pane.%d.session", n, id), content.id)
-				state_word(r, state_key("tab.%d.pane.%d.kind", n, id), content.kind)
-				hidden := layout.pane_hidden(&tab.tree, layout.Node_Id(id))
-				state_value(r, state_key("tab.%d.pane.%d.hidden", n, id), hidden)
-				if floating, floated := layout.float_of(&tab.tree, layout.Node_Id(id)); floated {
-					b := floating.bounds
-					float_key := state_key("tab.%d.pane.%d.float", n, id)
-					state_valuef(r, float_key, "%g,%g,%g,%g", b.x, b.y, b.width, b.height)
-					state_value(r, state_key("tab.%d.pane.%d.minimized", n, id), floating.minimized)
-					state_value(r, state_key("tab.%d.pane.%d.zoomed", n, id), floating.zoom != .None)
-					state_word(r, state_key("tab.%d.pane.%d.zoom", n, id), floating.zoom)
-				}
-			}
-			shown_floats, minimized_floats := layout.float_counts(&tab.tree)
-			state_value(r, state_key("tab.%d.panes", n), count)
-			state_value(r, state_key("tab.%d.floating", n), shown_floats)
-			state_value(r, state_key("tab.%d.minimized", n), minimized_floats)
-		}
-		if w != nil {tab_groups_state_report(r, app, w)}
-	}
-
-	// The verified window's tiled panes and the views it keeps.
-	verify_panes_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
-		state_value(r, "panes.count", len(window_tiled_rects(w)))
-		state_value(r, "panes.focused", window_tree(w).focus)
-		state_valuef(r, "panes.gap", "%g", window_gap(app, w))
-		state_valuef(r, "panes.header_height", "%g", pane_header_height(w.scale))
-		state_value(r, "panes.moving", pane_motion_animating(w))
-		for view in w.pane_views {
-			if !pane_owns_session(view.content.kind) {continue}
-			state_value(r, state_key("session.%d.builds", view.content.id), view.builds)
-		}
-		for pane in w.panes {
-			p := pane.rect
-			state_valuef(r, state_key("pane.%d.rect", pane.node), "%g,%g,%g,%g", p.x, p.y, p.width, p.height)
-			// Where the last frame drew it; the rect while a split or close motion moves it.
-			d := pane_motion_rect(w, pane)
-			state_valuef(r, state_key("pane.%d.shown", pane.node), "%g,%g,%g,%g", d.x, d.y, d.width, d.height)
-			// How many tabs its place holds, and where its tab stands among them.
-			tree := window_tree(w)
-			state_value(r, state_key("pane.%d.tabs", pane.node), layout.stack_count(tree, pane.node))
-			state_value(r, state_key("pane.%d.tab_index", pane.node), layout.stack_index(tree, pane.node))
-			// Where each header button it can show sits, as a narrow header drops some; journeys click these.
-			for rect, button in pane_header_layout(w, pane).buttons {
-				if rect.width <= 0 {continue}
-				state_rect(r, state_key("pane.%d.button.%v", pane.node, button), rect)
-			}
-		}
-	}
-
-	// The focused session, or the first workspace's while every window is hidden.
-	verify_session_report :: proc(r: ^State_Report, app: ^App, w: ^Window, entry: ^Session_Entry) {
-		s := entry.session
-		g := term.geometry(s)
-		status := term.status(s)
-		bar, bar_ok := term.scrollbar(s)
-		if !bar_ok {state_fail(r, .System); return}
-		up := bar.total - min(bar.total, bar.offset + bar.len)
-		selection := "none"
-		if term.has_selection(s) {
-			text, ok := term.selection_text(s, context.temp_allocator)
-			if !ok {state_fail(r, .System); return}
-			end, count := 0, 0
-			for _, offset in text {
-				if count == 80 {break}
-				_, width := utf8.decode_rune_in_string(text[offset:])
-				end, count = offset + width, count + 1
-			}
-			selection = text[:end]
-		}
-		program: Program_Adopted
-		if adopted := program_adopted(entry); adopted != nil {program = adopted^}
-		state_value(r, "session.id", entry.id)
-		state_text(r, "session.message", session_message(app, entry.profile_id, status))
-		state_valuef(r, "grid.size", "%dx%d", g.columns, g.rows)
-		state_word(r, "session.status", status.kind)
-		state_valuef(r, "session.exit", "%d", status.exit_code)
-		state_text(r, "session.title", term.title(s, context.temp_allocator))
-		state_text(r, "session.header.title", pane_header_title(&entry.header))
-		state_text(r, "session.profile", entry.profile_id)
-		state_text(r, "session.name", entry.name)
-		state_text(r, "session.command", program.command)
-		state_text(r, "session.program", program.path)
-		state_text(r, "session.program.name", program.name)
-		program_icon_state_report(r, app, entry)
-		state_text(r, "session.header.directory", entry.header.directory)
-		// The shell source pane_icon draws: the profile's Icon as written, the launched executable once
-		// its icon is ready at any size, otherwise the badge text.
-		icon := entry.header.icon
-		image, executable := pane_badge_source(app, entry)
-		executable_icon := Program_Icon_Want{source = .Executable, path = executable}
-		if image != nil {
-			icon = image.path
-		} else if program_icon_find(&app.program_icons, executable_icon, 0, {.Ready}) != nil {
-			icon = executable
-		}
-		state_text(r, "session.header.icon", icon)
-		state_valuef(r, "grid.origin", "%d,%d", g.padding_left, g.padding_top)
-		state_text(r, "session.viewport", up == 0 ? "bottom" : fmt.tprintf("up:%d", up))
-		state_text(r, "session.selection", selection)
-		state_value(r, "session.mouse", term.mouse_tracking(s))
-		state_value(r, "session.generation", term.generation(s))
-		if w == nil {
-			state_valuef(r, "grid.cell", "%dx%d", g.cell_width, g.cell_height)
-			state_valuef(r, "grid.padding", "%d", g.padding_left)
-		}
-	}
-
-	verify_notices_report :: proc(r: ^State_Report, app: ^App) {
-		state_value(r, "notices.window", app.notice_window)
-		// The pointer is over the deck: it is open and every countdown stands still.
-		state_value(r, "notices.paused", app.notices.over)
-		holder := window_find(app, app.notice_window)
-		clock := ui.notices_clock(&app.notices, host.clock_now(&app.clock))
-		live := ui.notices_live(&app.notices)
-		for n, i in live {
-			left := "sticky"
-			if expires, timed := ui.notice_expiry(n).?; timed {
-				remaining := max(i64(0), i64(time.tick_diff(clock, expires) / time.Millisecond))
-				left = fmt.tprintf("%dms", remaining)
-			}
-			key, identity := verify_notice_entry(live, i)
-			state_valuef(r, key, "%s%s)", identity, left)
-			if n.action != "" && holder != nil {
-				rect := ui.notices_action_rect(&app.notices, &holder.ui_text, f32(holder.width), f32(holder.height),
-				                               holder.scale, n.id)
-				state_rect(r, state_key("%s.action", key), rect)
-			}
-		}
-	}
-
-	verify_workspace_index :: proc(app: ^App, w: ^Window) -> int {
-		for workspace, i in app.workspaces {
-			if workspace == w.workspace {return i + 1}
-		}
-		return 0
 	}
 
 	verify_error :: proc(app: ^App, err: verify_protocol.Error) {
@@ -1005,6 +699,11 @@ when AIO_CONTROL {
 			int(math.round(box.origin.x + f32(column) * w.metrics.cell_width)),
 			int(math.round(box.origin.y + f32(row) * w.metrics.cell_height)),
 		}
+	}
+
+	// The wheel delta that scrolls `lines` lines, for synthetic input that names lines, not notches.
+	wheel_delta_for_lines :: proc(lines: int) -> f32 {
+		return f32(lines) / WHEEL_LINES
 	}
 
 	@(require_results)
@@ -1541,7 +1240,7 @@ when AIO_CONTROL {
 		entries, state_error := verify_state(app)
 		if state_error != .None {verify_error(app, state_error); return}
 		if r, resize := d.message.request.(verify_protocol.Resize); resize {
-			if verify_value(entries, "grid.size") != fmt.tprintf("%dx%d", r.columns, r.rows) {
+			if verify_value(entries, GRID_SIZE_KEY) != fmt.tprintf("%dx%d", r.columns, r.rows) {
 				if elapsed < timeout_ms {return}
 				verify_reply(app, false, "error: resize timed out; use state to inspect grid.size")
 				return
