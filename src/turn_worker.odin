@@ -1,5 +1,6 @@
 package main
 
+import "aio:atomicfile"
 import "aio:agent"
 import platform_api "cosmos:platform"
 import "aio:syntax"
@@ -1589,15 +1590,8 @@ tw_segment_write :: proc(state: ^Tw_State, store: ^Tw_Store, segment: turns.Segm
 		log.warn("a segment's path cannot be named")
 		return .Failed
 	}
-	partial := strings.concatenate({path, ".tmp"}, temp)
-	if write_error := os.write_entire_file(partial, text); write_error != nil {
-		log.errorf("could not write %q: %v", partial, write_error)
-		return .Failed
-	}
-	// The file appears whole or not at all, so a crash never leaves half a segment to be skipped.
-	if rename_error := os.rename(partial, path); rename_error != nil {
-		log.errorf("could not rename %q: %v", partial, rename_error)
-		_ = os.remove(partial)
+	if _, replace_error := atomicfile.replace(path, text); replace_error != nil {
+		log.errorf("could not write %q: %v", path, replace_error)
 		return .Failed
 	}
 	// Past the rename the segment exists whatever happens to the cache, so nothing here fails the save.

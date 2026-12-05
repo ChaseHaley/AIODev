@@ -1,5 +1,6 @@
 package main
 
+import "aio:atomicfile"
 import "aio:argv"
 import "aio:layout"
 import "aio:procinfo"
@@ -394,33 +395,10 @@ layout_pane_encode :: proc(
 	return saved
 }
 
-// Replaces the file atomically so a crash mid-write leaves the previous contents intact.
 @(private, require_results)
 file_replace :: proc(path, text: string) -> bool {
-	f, err := os.create_temp_file(os.dir(path), ".aiodev-*")
-	if err != nil {log.errorf("creating a temporary file for %s failed: %v", path, err); return false}
-	name := strings.clone(os.name(f), context.temp_allocator)
-	defer if cleanup_error := os.remove(name);
-	   cleanup_error != nil && cleanup_error != .Not_Exist {
-		log.errorf("removing the temporary file %s failed: %v", name, cleanup_error)
-	}
-	n, write_error := os.write(f, transmute([]u8)text)
-	sync_error := os.sync(f)
-	close_error := os.close(f)
-	if write_error != nil || n != len(text) || sync_error != nil || close_error != nil {
-		log.errorf(
-			"writing %s failed: %v, %v, %v (%d/%d bytes)",
-			path,
-			write_error,
-			sync_error,
-			close_error,
-			n,
-			len(text),
-		)
-		return false
-	}
-	if rename_error := os.rename(name, path); rename_error != nil {
-		log.errorf("replacing %s failed: %v", path, rename_error)
+	if _, err := atomicfile.replace(path, text); err != nil {
+		log.errorf("replacing %s failed: %v", path, err)
 		return false
 	}
 	return true
