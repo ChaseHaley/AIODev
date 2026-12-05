@@ -29,7 +29,6 @@ window_linked :: proc(w: ^Window) -> bool {
 	return w.link != nil
 }
 
-// 0 for a window that is not linked.
 window_link_workspace :: proc(w: ^Window) -> u32 {
 	link, linked := w.link.?
 	return linked ? link.workspace : 0

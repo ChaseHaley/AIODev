@@ -99,7 +99,6 @@ selected_tab :: proc(workspace: ^Workspace) -> ^Tab {
 	return workspace.tabs[workspace.selected]
 }
 
-// Opens a tab holding one new terminal session and returns that session's id.
 @(require_results)
 tab_create :: proc(
 	app: ^App,
@@ -157,7 +156,6 @@ tab_select :: proc(app: ^App, w: ^Window, index: int, mode := Tab_Selection_Mode
 	focus_enter(app, w)
 }
 
-// Shows a tab a person chose, as tab_select, and puts away the rail overlay that may have shown it.
 tab_show :: proc(app: ^App, w: ^Window, index: int) {
 	tab_select(app, w, index)
 	rail_overlay_dismiss(app, w)
@@ -196,7 +194,6 @@ tab_new_profile :: proc(app: ^App, w: ^Window, index: int) {
 	tab_new_profile_id(app, w, app.settings.profiles.items[indices[index]].id)
 }
 
-// Opens a tab running the profile `profile_id` names, which must still have a shell to launch.
 tab_new_profile_id :: proc(app: ^App, w: ^Window, profile_id: string) {
 	if !pane_minimum_single(app, w) {return}
 	if _, requested := settings.profile_resolve(&app.settings, profile_id); !requested {
@@ -210,8 +207,6 @@ tab_new_profile_id :: proc(app: ^App, w: ^Window, profile_id: string) {
 	tab_show(app, w, len(w.workspace.tabs) - 1)
 }
 
-// Whether a close of tab `index`, which must exist, covers tab `i`: the whole marked group when `index` is
-// marked, otherwise that tab alone.
 @(private)
 tab_close_covers :: proc(workspace: ^Workspace, index, i: int) -> bool {
 	return workspace.tabs[index].marked ? workspace.tabs[i].marked : i == index
@@ -230,7 +225,6 @@ tab_close :: proc(app: ^App, w: ^Window, index: int) {
 			workspace_close_tab(app, workspace, current)
 		}
 	}
-	// The last tab leaves nothing for the workspace to show; it retires with it.
 	if len(workspace.tabs) == 0 {
 		workspace_close_empty(app, workspace)
 		return
@@ -238,7 +232,6 @@ tab_close :: proc(app: ^App, w: ^Window, index: int) {
 	if several {workspace_tab_choose(workspace, workspace.selected)}
 }
 
-// The tabs a close of `index` affects, its whole selected group when marked, and their panes.
 @(private)
 tab_close_scope :: proc(workspace: ^Workspace, index: int) -> (tabs, panes: int, split: bool) {
 	if index < 0 || index >= len(workspace.tabs) {return}
@@ -264,7 +257,6 @@ tab_close_has_work :: proc(app: ^App, workspace: ^Workspace, index: int) -> bool
 	return false
 }
 
-// Whether `status`, a pane's program status or nil, reports running or blocked work.
 status_has_work :: proc(status: ^Session_Entry) -> bool {
 	if status == nil {return false}
 	for record in status.statuses {
@@ -273,7 +265,6 @@ status_has_work :: proc(status: ^Session_Entry) -> bool {
 	return false
 }
 
-// Whether a close of tab `index` covers a Neovim with unsaved buffers.
 tab_close_has_unsaved :: proc(app: ^App, workspace: ^Workspace, index: int) -> bool {
 	if index < 0 || index >= len(workspace.tabs) {return false}
 	for tab, i in workspace.tabs {
@@ -429,7 +420,6 @@ window_update_title :: proc(app: ^App, w: ^Window) {
 }
 
 when AIO_CONTROL {
-	// The shown workspace's tabs, or the first workspace's while every window is hidden.
 	verify_tabs_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
 		empty: Workspace
 		workspace := &empty
@@ -441,7 +431,6 @@ when AIO_CONTROL {
 		state_value(r, "tabs.count", len(workspace.tabs))
 		state_value(r, "tabs.selected", len(workspace.tabs) == 0 ? 0 : workspace.selected + 1)
 		state_value(r, "sessions.count", len(app.sessions))
-		// The tab under the pointer and the tab drawn pressed, by tab id; 0 is none.
 		hovered, pressed: Tab_Chrome_Tab
 		if w != nil {
 			hovered, _ = w.tab_hover.(Tab_Chrome_Tab)

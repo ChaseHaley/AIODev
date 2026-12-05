@@ -436,7 +436,6 @@ when AIO_CONTROL {
 		}
 	}
 
-	// A boolean, integer or enum name as fmt's %v writes it.
 	state_value :: proc(r: ^State_Report, key: string, value: any) {
 		state_text(r, key, fmt.tprintf("%v", value))
 	}
@@ -445,7 +444,6 @@ when AIO_CONTROL {
 		state_text(r, key, fmt.tprintf(format, ..args))
 	}
 
-	// An enum or other name, in lower case.
 	state_word :: proc(r: ^State_Report, key: string, value: any) {
 		state_text(r, key, strings.to_lower(fmt.tprintf("%v", value), context.temp_allocator))
 	}
@@ -454,7 +452,6 @@ when AIO_CONTROL {
 		state_valuef(r, key, "%g,%g,%g,%g", rect.x, rect.y, rect.width, rect.height)
 	}
 
-	// A key carrying an index or name, such as rail.row.2.title.
 	state_key :: proc(format: string, args: ..any) -> string {
 		return fmt.tprintf(format, ..args)
 	}
@@ -1103,7 +1100,6 @@ when AIO_CONTROL {
 		return fmt.tprintf("ok; %s", strings.join(parts[:], "; ", context.temp_allocator)), .None
 	}
 
-	// The state key a ping field reads: the one the app report writes for it.
 	verify_ping_key :: proc(field: verify_protocol.Ping_Field) -> string {
 		switch field {
 		case .Pid:
@@ -1395,7 +1391,6 @@ when AIO_CONTROL {
 		}
 	}
 
-	// Answers a request whose arguments do not parse, without entering a state.
 	verify_reject :: proc(v: ^Verify, transport: ^control.Message, e: verify_protocol.Parse_Error) {
 		defer control.message_destroy(transport)
 		out := strings.builder_make(context.temp_allocator)

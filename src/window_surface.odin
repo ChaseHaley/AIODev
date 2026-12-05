@@ -62,7 +62,6 @@ window_surface_settle :: proc(app: ^App, w: ^Window) {
 	if settled {w.dirty = true}
 }
 
-// Presents w's draw list.
 window_surface_present :: proc(
 	app: ^App,
 	w: ^Window,

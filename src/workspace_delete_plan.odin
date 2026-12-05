@@ -38,8 +38,7 @@ workspace_delete_plan :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Del
 	return plan
 }
 
-// Reports whether the live plan still names the subject, owner and destination the question
-// showed. Counts, names, freshness and the first-tab need may change while it stays open.
+// Counts, names, freshness and the first-tab need may change while it stays open.
 @(require_results)
 workspace_delete_plan_same :: proc(a, b: Workspace_Delete_Plan) -> bool {
 	return a.workspace == b.workspace && a.owner == b.owner && a.destination == b.destination

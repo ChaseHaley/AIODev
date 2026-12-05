@@ -2,7 +2,6 @@ package main
 
 import "aio:layout"
 
-// One pane reached by walking a workspace's tabs and their layout nodes.
 Workspace_Pane :: struct {
 	tab:     int,
 	node:    layout.Node_Id,
@@ -13,7 +12,6 @@ Workspace_Pane :: struct {
 	status:  ^Session_Entry,
 }
 
-// Every pane a workspace shows, and the subset that owns a runtime.
 Workspace_Pane_Counts :: struct {
 	tabs, panes, sessions: int,
 }
@@ -28,8 +26,6 @@ Workspace_Pane_Scope :: enum {
 	Status,
 }
 
-// Walks a workspace's tabs in order, then each tab's nodes in order. A walk over one tab has
-// no workspace and starts at its tree.
 Workspace_Pane_Walk :: struct {
 	app:       ^App,
 	workspace: ^Workspace,
@@ -54,38 +50,31 @@ pane_scope_includes :: proc(scope: Workspace_Pane_Scope, kind: layout.Content_Ki
 	return false
 }
 
-// The live runtime behind content, or nil when the content owns no session.
 workspace_session_for_content :: proc(app: ^App, content: layout.Content) -> ^Session_Entry {
 	if app == nil || !pane_owns_session(content.kind) {return nil}
 	return session_find(app, content.id)
 }
 
-// Every pane in the workspace, in tab order.
 workspace_panes :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Pane_Walk {
 	return {app = app, workspace = workspace, scope = .All}
 }
 
-// Every Terminal pane, the content that owns a runtime.
 workspace_session_panes :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Pane_Walk {
 	return {app = app, workspace = workspace, scope = .Sessions}
 }
 
-// Every pane that reports program status, in tab order.
 workspace_status_panes :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Pane_Walk {
 	return {app = app, workspace = workspace, scope = .Status}
 }
 
-// Every pane that is not Terminal, in tab order.
 workspace_other_panes :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Pane_Walk {
 	return {app = app, workspace = workspace, scope = .Other}
 }
 
-// Every pane in one tab tree that reports program status.
 tab_status_panes :: proc(app: ^App, tree: ^layout.Layout, tab: int) -> Workspace_Pane_Walk {
 	return {app = app, tree = tree, tab = tab, scope = .Status}
 }
 
-// Every Terminal pane in one tab tree.
 tab_session_panes :: proc(
 	app: ^App,
 	tree: ^layout.Layout,
@@ -94,7 +83,6 @@ tab_session_panes :: proc(
 	return {app = app, tree = tree, tab = tab, scope = .Sessions}
 }
 
-// Every pane in one tab tree, including the panes that own no session.
 workspace_tab_panes :: proc(
 	app: ^App,
 	tree: ^layout.Layout,
@@ -103,7 +91,6 @@ workspace_tab_panes :: proc(
 	return {app = app, tree = tree, tab = tab, scope = .All}
 }
 
-// Every pane in one tab tree that is not Terminal.
 tab_other_panes :: proc(
 	app: ^App,
 	tree: ^layout.Layout,
@@ -112,7 +99,6 @@ tab_other_panes :: proc(
 	return {app = app, tree = tree, tab = tab, scope = .Other}
 }
 
-// Advances to the next pane the walk's scope yields. Returns false when no tab or node remains.
 @(require_results)
 workspace_pane_next :: proc(walk: ^Workspace_Pane_Walk) -> (pane: Workspace_Pane, ok: bool) {
 	for {
@@ -141,7 +127,6 @@ workspace_pane_next :: proc(walk: ^Workspace_Pane_Walk) -> (pane: Workspace_Pane
 	}
 }
 
-// Counts every pane as a pane, and only Terminal panes as sessions.
 @(require_results)
 workspace_pane_counts :: proc(workspace: ^Workspace) -> Workspace_Pane_Counts {
 	counts := Workspace_Pane_Counts{tabs = len(workspace.tabs)}
@@ -153,13 +138,11 @@ workspace_pane_counts :: proc(workspace: ^Workspace) -> Workspace_Pane_Counts {
 	return counts
 }
 
-// Every pane in one tab, including the panes that own no session.
 @(require_results)
 tab_pane_count :: proc(tab: ^Tab) -> int {
 	return layout.pane_count(&tab.tree)
 }
 
-// The first Terminal pane carrying `session`, with the tab and node identity mutation needs.
 @(require_results)
 workspace_first_session :: proc(
 	app: ^App,
@@ -173,7 +156,6 @@ workspace_first_session :: proc(
 	return {}, false
 }
 
-// The pane at a tab's node, whatever content it shows.
 @(require_results)
 workspace_pane_at :: proc(
 	app: ^App,
@@ -194,7 +176,6 @@ workspace_pane_at :: proc(
 	}, true
 }
 
-// The Terminal pane at a tab's node, when that node is content that owns a session.
 @(require_results)
 workspace_session_pane_at :: proc(
 	app: ^App,
@@ -207,7 +188,6 @@ workspace_session_pane_at :: proc(
 	return pane, true
 }
 
-// Whether any pane in the workspace shows `content`.
 @(require_results)
 workspace_has_content :: proc(workspace: ^Workspace, content: layout.Content) -> bool {
 	return workspace_content_search(workspace, content, nil)
@@ -224,7 +204,6 @@ workspace_content_outside_tab :: proc(
 	return workspace_content_search(workspace, content, excluded)
 }
 
-// Whether a pane in any tab but `excluded` shows `content`; a nil `excluded` searches every tab.
 @(private = "file", require_results)
 workspace_content_search :: proc(workspace: ^Workspace, content: layout.Content, excluded: ^Tab) -> bool {
 	if workspace == nil {return false}
@@ -235,7 +214,6 @@ workspace_content_search :: proc(workspace: ^Workspace, content: layout.Content,
 	return false
 }
 
-// The Terminal pane a tab focuses, or false when the focus is not session content.
 @(require_results)
 workspace_focused_session_pane :: proc(
 	app: ^App,

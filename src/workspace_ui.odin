@@ -91,7 +91,6 @@ Workspace_Create_Outcome :: enum {
 	Tab_Failed,
 }
 
-// Gives `workspace` the tab it starts with, discarding the workspace when the tab cannot start.
 @(require_results)
 workspace_first_tab :: proc(
 	app: ^App,
@@ -105,7 +104,6 @@ workspace_first_tab :: proc(
 	return
 }
 
-// A workspace holding one new tab, which every path that opens AIODev with a shell starts from.
 @(require_results)
 workspace_create_with_tab :: proc(app: ^App) -> (workspace: ^Workspace, session: u32,
 	outcome: Workspace_Create_Outcome) {
@@ -128,7 +126,6 @@ workspace_publish :: proc(app: ^App, workspace: ^Workspace, name: string) {
 	}
 }
 
-// Gives a workspace the tab it needs to show, when it has none.
 @(require_results)
 workspace_ensure_tab :: proc(app: ^App, workspace: ^Workspace) -> bool {
 	if len(workspace.tabs) != 0 {return true}
@@ -141,7 +138,6 @@ workspace_find :: proc(app: ^App, id: u32) -> ^Workspace {
 	return nil
 }
 
-// The workspace whose tab list holds `source`, or nil.
 pane_source_workspace :: proc(app: ^App, source: ^Tab) -> ^Workspace {
 	for workspace in app.workspaces {
 		for tab in workspace.tabs {if tab == source {return workspace}}
@@ -336,7 +332,6 @@ workspace_picker_filter :: proc(app: ^App, w: ^Window) {
 	w.dirty = true
 }
 
-// Filters as a new or edited query does, with the cursor and scroll at the first target.
 workspace_picker_filter_reset :: proc(app: ^App, w: ^Window) {
 	w.workspace_picker.selected, w.workspace_picker.scroll = 0, 0
 	workspace_picker_filter(app, w)
@@ -764,7 +759,6 @@ workspace_picker_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	return workspace_row_menu_draw(app, w)
 }
 
-// Workspace button pointer surface
 
 @(private)
 workspace_button_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

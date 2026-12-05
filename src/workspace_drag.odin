@@ -16,27 +16,23 @@ Workspace_Drag_Drop :: union {
 	Workspace_Drop_New_Window,
 }
 
-// An existing workspace's row.
 Workspace_Drop_Row :: struct {
 	request: Workspace_Move_Request,
 	id:      u32,
 }
 
-// The row that moves the content into a new workspace.
 Workspace_Drop_New_Workspace :: struct {
 	request: Workspace_Move_Request,
 }
 
 Workspace_Drop_New_Window :: struct {}
 
-// The window whose dropdown the drag holds open, or nil.
 workspace_drag_picker :: proc(app: ^App, d: Drop_Workspace_Dropdown) -> ^Window {
 	w := window_find(app, d.window)
 	if w == nil || !workspace_picker_held(&w.workspace_picker) {return nil}
 	return w
 }
 
-// Closes the dropdown the drag held, when it is still open for it.
 workspace_picker_drag_leave :: proc(app: ^App, d: Drop_Workspace_Dropdown) {
 	if picker := workspace_drag_picker(app, d); picker != nil {workspace_picker_cancel(picker)}
 }
@@ -86,7 +82,6 @@ workspace_picker_drag_hover :: proc(
 	return {window = w.id, pointer = {x, y}, row = row}, true
 }
 
-// Scrolls the dropdown the drag holds open, returning its window so the caller can track the rows that moved.
 @(require_results)
 workspace_picker_drag_scroll :: proc(app: ^App, d: Drop_Workspace_Dropdown, delta: f32) -> ^Window {
 	w := workspace_drag_picker(app, d)
@@ -95,7 +90,6 @@ workspace_picker_drag_scroll :: proc(app: ^App, d: Drop_Workspace_Dropdown, delt
 	return w
 }
 
-// Reads the row under a drop and closes the dropdown the drag holds.
 workspace_picker_drag_drop :: proc(app: ^App, d: Drop_Workspace_Dropdown) -> (drop: Workspace_Drag_Drop) {
 	defer workspace_picker_drag_leave(app, d)
 	w := workspace_drag_picker(app, d)
@@ -109,8 +103,6 @@ workspace_picker_drag_drop :: proc(app: ^App, d: Drop_Workspace_Dropdown) -> (dr
 	return
 }
 
-// Scrolls a dropdown a drag holds and follows the rows under the still pointer; whether the wheel was the
-// drag's.
 drag_wheel :: proc(app: ^App, w: ^Window, delta: f32) -> bool {
 	a := drag_active(w)
 	if a == nil {return false}

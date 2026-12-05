@@ -41,7 +41,6 @@ workspace_row_menu_title :: proc(app: ^App, item: Workspace_Row_Menu_Item, id: u
 	return item.title
 }
 
-// Whether `action` can run on row `id` from window `w`: what the menu shows and what choosing it does.
 workspace_row_action_enabled :: proc(app: ^App, w: ^Window, id: u32, action: Workspace_Row_Action) -> bool {
 	if workspace_row_target(app, id) == nil {return false}
 	switch action {
@@ -166,7 +165,6 @@ workspace_row_rename_error_set :: proc(w: ^Window, error: bool) {
 	}
 }
 
-// The rename field eases open below its row while the rename lasts; true when it moved this frame.
 workspace_row_rename_animate :: proc(w: ^Window, enabled: bool, frame: ui.Frame_Time) -> bool {
 	p := &w.workspace_picker
 	if _, renaming := p.state.(Workspace_Picker_Rename); !renaming {return false}

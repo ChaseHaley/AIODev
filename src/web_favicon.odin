@@ -56,7 +56,6 @@ web_favicon_destroy :: proc(favicon: ^Web_Favicon) {
 	favicon^ = {}
 }
 
-// The atlas rectangle of the favicon, uploading it when it is not resident; empty when there is none.
 @(require_results)
 web_favicon_atlas :: proc(app: ^App, favicon: ^Web_Favicon) -> (render.Rect, render.Build_Status) {
 	if favicon.width < 1 {return {}, .Ok}

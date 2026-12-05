@@ -11,7 +11,6 @@ Workspace_Move_Request :: struct {
 	group: u32,
 }
 
-// Where moved content goes: a workspace that exists, or one the move creates.
 Workspace_Move_Destination :: union {
 	Workspace_Move_Existing,
 	Workspace_Move_New,
@@ -36,7 +35,6 @@ Workspace_Tab_Transfer :: struct {
 	replacing:           ^Tab,
 }
 
-// What a workspace operation changed, for workspace_mutation_finish.
 Workspace_Change :: enum {
 	// Tabs or panes joined or left the workspace.
 	Structure,
@@ -56,7 +54,6 @@ Tab_Move_Result :: enum {
 	Moved_Window_Closed,
 }
 
-// A move of `tab`'s whole record, or of the pane at `node` in it, out of `workspace`.
 workspace_move_request :: proc(
 	workspace: ^Workspace,
 	tab: ^Tab,
@@ -72,7 +69,6 @@ workspace_move_open :: proc(app: ^App, w: ^Window, whole_tab: bool, index: int) 
 	workspace_move_picker_open(app, w, request)
 }
 
-// Moves every tab of group `id` together, as one.
 workspace_move_group_request :: proc(w: ^Window, id: u32) -> Workspace_Move_Request {
 	return {workspace = w.workspace.id, whole_tab = true, group = id}
 }
@@ -90,7 +86,6 @@ workspace_move_new :: proc(app: ^App, w: ^Window, whole_tab: bool, index: int) {
 	workspace_move_choose(app, w, request, Workspace_Move_New{})
 }
 
-// Moves the pane a keyboard move names into a window of its own, the picker's New window row.
 workspace_move_new_window :: proc(app: ^App, w: ^Window, request: Workspace_Move_Request) {
 	workspace := workspace_find(app, request.workspace)
 	if workspace == nil {return}
@@ -115,7 +110,6 @@ workspace_move_choose :: proc(
 	if !moved {notify(app, .Error, "Could not move the content. The source was preserved.")}
 }
 
-// The workspace a move goes to, creating the one a Workspace_Move_New asks for; nil when it is unavailable.
 @(require_results)
 workspace_move_destination :: proc(
 	app: ^App,
@@ -259,7 +253,6 @@ workspace_tabs_move :: proc(
 	return window_find(app, id) == w ? .Moved : .Moved_Window_Closed
 }
 
-// The tab that stays shown as `tabs` leave: the nearest that stays, preferring the right as a close does.
 @(private, require_results)
 tab_kept_index :: proc(workspace: ^Workspace, tabs: []u32) -> int {
 	for i in workspace.selected ..< len(workspace.tabs) {
@@ -336,9 +329,6 @@ workspace_tabs_transfer :: proc(app: ^App, transfer: Workspace_Tab_Transfer) {
 	tab_record_free(transfer.replacing)
 }
 
-// Completes a workspace operation once its focus has settled, calling each known follow-up directly: the
-// workspace's Settings page follows its pane, open pickers show the changed rows (keeping their scroll when
-// only the order changed), the layout is saved and every window redraws.
 workspace_mutation_finish :: proc(app: ^App, workspace: ^Workspace, changes: bit_set[Workspace_Change]) {
 	if .Structure in changes {
 		tab_groups_tidy(workspace)

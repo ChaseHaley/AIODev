@@ -47,8 +47,6 @@ workspace_delete_commit :: proc(app: ^App, plan: Workspace_Delete_Plan, actor: ^
 	return true
 }
 
-// Deletes the workspace when the plan the question presented still holds, and asks again with the
-// current plan when it does not.
 workspace_delete_accept :: proc(app: ^App, w: ^Window, presented: Workspace_Delete_Plan) {
 	workspace := workspace_find(app, presented.workspace)
 	if workspace == nil {return}

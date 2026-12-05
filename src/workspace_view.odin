@@ -14,8 +14,6 @@ Workspace_View_Resources :: struct {
 	stacks: [dynamic]layout.Stack_Rect,
 }
 
-// The layout the view shows: always its workspace's selected tab, so it follows selection and membership.
-// Nil while the workspace has no tab to show.
 workspace_view_tree :: proc(resources: ^Workspace_View_Resources) -> ^layout.Layout {
 	workspace := resources.workspace
 	if workspace == nil || workspace.selected < 0 || workspace.selected >= len(workspace.tabs) {return nil}

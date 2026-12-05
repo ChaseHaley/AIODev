@@ -12,7 +12,6 @@ when AIO_CONTROL {
 		}
 	}
 
-	// One pane's keys under `prefix`; a nil pane reports a blank one.
 	@(private = "file")
 	web_pane_state :: proc(r: ^State_Report, app: ^App, prefix: string, pane: ^Web_Pane) {
 		blank := web_pane_defaults(app)

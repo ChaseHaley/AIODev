@@ -113,7 +113,6 @@ workspace_overview_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) 
 	return changed
 }
 
-// Where the overview looks now; false when no switch is playing.
 workspace_overview_camera :: proc(w: ^Window) -> (Overview_Camera, bool) {
 	o := &w.overview
 	if !workspace_overview_animating(w) || o.leg_count == 0 {return {}, false}
@@ -132,7 +131,6 @@ workspace_overview_camera :: proc(w: ^Window) -> (Overview_Camera, bool) {
 	return o.legs[o.leg_count - 1].to, true
 }
 
-// The card the shown workspace draws live in, by column index; -1 when the column does not list it.
 workspace_overview_shown_card :: proc(w: ^Window) -> int {
 	return overview_index(&w.overview, w.overview.shown)
 }
@@ -176,8 +174,6 @@ workspace_overview_placed :: proc(app: ^App, w: ^Window) {
 	overview_flight_start(app, o, total)
 }
 
-// Starts the planned legs, whose shares total `total` switch units: they become shares of the whole
-// flight, which lasts the Switch Workspace duration in proportion to a switch to a neighbour.
 @(private)
 overview_flight_start :: proc(app: ^App, o: ^Workspace_Overview, total: f32) {
 	motion := settings.motion_resolve(&app.settings, .Workspace)
@@ -218,14 +214,12 @@ overview_column_rebuild :: proc(app: ^App, o: ^Workspace_Overview, card: f32) ->
 	return index >= 0 ? f32(index) + card - f32(nearest) : -1
 }
 
-// The workspace's place in the column; -1 when it has none.
 @(private)
 overview_index :: proc(o: ^Workspace_Overview, id: u32) -> int {
 	for listed, index in o.column {if listed == id {return index}}
 	return -1
 }
 
-// Keeps what the last frame drew at full size of workspace `id` as its card.
 @(private = "file")
 overview_frame_keep :: proc(app: ^App, w: ^Window, id: u32) {
 	o := &w.overview
@@ -244,7 +238,6 @@ overview_frame_keep :: proc(app: ^App, w: ^Window, id: u32) {
 	frame.atlas = render.atlas_generation(app.device)
 }
 
-// Forgets the frames of workspaces the column no longer lists.
 @(private = "file")
 overview_frames_prune :: proc(o: ^Workspace_Overview) {
 	for i := len(o.frames) - 1; i >= 0; i -= 1 {
@@ -254,7 +247,6 @@ overview_frames_prune :: proc(o: ^Workspace_Overview) {
 	}
 }
 
-// The rectangle the card at `slot`, a column index or a place between two, takes on screen under `camera`.
 @(private = "file")
 overview_card :: proc(w: ^Window, camera: Overview_Camera, slot: f32) -> render.Rect {
 	width, height := f32(w.width), f32(w.height)
@@ -265,7 +257,6 @@ overview_card :: proc(w: ^Window, camera: Overview_Camera, slot: f32) -> render.
 	return {x, y, width * s, height * s}
 }
 
-// How far the overview has zoomed out, from 0 at full size to 1 at the column.
 @(private = "file")
 overview_out :: proc(camera: Overview_Camera) -> f32 {
 	return clamp((1 - camera.scale) / (1 - OVERVIEW_SCALE), 0, 1)
@@ -276,8 +267,6 @@ overview_visible :: proc(w: ^Window, r: render.Rect) -> bool {
 	return r.y < f32(w.height) && r.y + r.height > 0
 }
 
-// Starts a frame: while a switch plays, the desk beneath the column and each card's shadow, then the
-// chosen workspace's card background, which its content draws over. Returns where the content starts.
 workspace_overview_frame_begin :: proc(app: ^App, w: ^Window) -> render.Draw_Mark {
 	camera, flying := workspace_overview_camera(w)
 	if !flying {return render.draw_mark(&w.list)}
@@ -335,7 +324,6 @@ workspace_overview_frame_end :: proc(
 	return overview_marks_draw(app, w, camera, target)
 }
 
-// Draws the last frame this window kept of workspace `id`, or an empty card, shrunk by `scale` into `r`.
 @(private)
 overview_card_content_draw :: proc(
 	app: ^App,
@@ -458,7 +446,6 @@ Overview_Label_Style :: enum {
 	Deleted,
 }
 
-// One card's label: the workspace's icon and name, and how many tabs and panes it holds.
 @(private)
 overview_label_draw :: proc(
 	app: ^App,

@@ -97,24 +97,20 @@ Workspace_Picker_Target :: union {
 	Picker_Tint_Back,
 }
 
-// A workspace row: switch to it, or move content into it.
 Picker_Workspace :: struct {
 	id: u32,
 }
 
-// A browse list's command row, one of WORKSPACE_ACTIONS.
 Picker_Action :: struct {
 	action: Action,
 }
 
-// A move's destination row that creates a workspace for the content.
 Picker_New_Workspace :: struct {}
 
 // A move's destination row that tears the content off into a new window, which a drag and a pane's keyboard
 // move offer.
 Picker_New_Window :: struct {}
 
-// A preset icon cell, by its index in WORKSPACE_ICONS.
 Picker_Icon :: struct {
 	preset: int,
 }
@@ -126,7 +122,6 @@ Picker_Emoji_Apply :: struct {}
 // The icon grid's colour button, which opens the tint grid.
 Picker_Tint_Open :: struct {}
 
-// A preset colour cell, by its index in WORKSPACE_ICON_COLORS.
 Picker_Tint :: struct {
 	tint: int,
 }
@@ -144,8 +139,6 @@ workspace_picker_active :: proc(p: ^Workspace_Picker) -> bool {
 	return p.state != nil
 }
 
-// Advances the picker's motion: rows settling after a reorder, the rename field and the hovered row's
-// menu button. True when the window must draw again.
 workspace_picker_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
 	p := &w.workspace_picker
 	changed := workspace_order_animate(w, app.animations, frame)
@@ -154,14 +147,12 @@ workspace_picker_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) ->
 	return ui.control_update(&p.menu_motion, hovered, false, app.animations, frame) || changed
 }
 
-// Only a shown picker keeps the loop awake for its motion.
 workspace_picker_animating :: proc(w: ^Window) -> bool {
 	p := &w.workspace_picker
 	if !workspace_picker_active(p) {return false}
 	return workspace_order_animating(p) || ui.motion_active(p.rename_motion) || ui.control_active(p.menu_motion)
 }
 
-// The grid the picker lays out; each lays out its presets, then the cells after them.
 Workspace_Picker_Grid :: enum {
 	None,
 	Icons,
@@ -177,24 +168,20 @@ workspace_picker_grid :: proc(p: ^Workspace_Picker) -> Workspace_Picker_Grid {
 	return .None
 }
 
-// The icon grid or the tint grid it opens shows.
 workspace_picker_icons :: proc(p: ^Workspace_Picker) -> bool {
 	return workspace_picker_grid(p) != .None
 }
 
-// The workspace whose row menu shows, or 0.
 workspace_picker_menu_id :: proc(p: ^Workspace_Picker) -> u32 {
 	menu, _ := p.state.(Workspace_Picker_Menu)
 	return menu.id
 }
 
-// The workspace the row editor renames, or 0.
 workspace_picker_rename_id :: proc(p: ^Workspace_Picker) -> u32 {
 	rename, _ := p.state.(Workspace_Picker_Rename)
 	return rename.id
 }
 
-// The workspace whose icon the icon or tint grid edits, or 0.
 workspace_picker_icon_id :: proc(p: ^Workspace_Picker) -> u32 {
 	#partial switch s in p.state {
 	case Workspace_Picker_Icons: return s.id
@@ -208,19 +195,16 @@ workspace_picker_move :: proc(p: ^Workspace_Picker) -> (move: Workspace_Move_Tar
 	return list.sub.(Workspace_Move_Target)
 }
 
-// Whether a pane or tab drag holds the list open as its drop target.
 workspace_picker_held :: proc(p: ^Workspace_Picker) -> bool {
 	move, moving := workspace_picker_move(p)
 	return moving && move.drag
 }
 
-// Whether a move offers a new window: every drag does, and a pane's keyboard move.
 @(private)
 workspace_move_offers_window :: proc(move: Workspace_Move_Target) -> bool {
 	return move.drag || (!move.request.whole_tab && move.request.group == 0)
 }
 
-// The list shows workspaces to switch to: rows offer their menu and a press may reorder them.
 workspace_picker_browsing :: proc(p: ^Workspace_Picker) -> bool {
 	list, listing := p.state.(Workspace_Picker_List)
 	_, moving := list.sub.(Workspace_Move_Target)
@@ -232,7 +216,6 @@ workspace_picker_rename_error :: proc(p: ^Workspace_Picker) -> bool {
 	return renaming && rename.error
 }
 
-// How many preset cells a grid lays out before the cells after them.
 @(private, require_results)
 workspace_picker_grid_presets :: proc(grid: Workspace_Picker_Grid) -> int {
 	presets := 0
@@ -244,7 +227,6 @@ workspace_picker_grid_presets :: proc(grid: Workspace_Picker_Grid) -> int {
 	return presets
 }
 
-// How many cells the icon or tint grid lays out, and whether one is open.
 @(private, require_results)
 workspace_picker_grid_count :: proc(p: ^Workspace_Picker) -> (cells: int, open: bool) {
 	switch grid := workspace_picker_grid(p); grid {
@@ -255,8 +237,6 @@ workspace_picker_grid_count :: proc(p: ^Workspace_Picker) -> (cells: int, open: 
 	return
 }
 
-// The cell at `index` of a grid: its presets, then the cells after them; nil past the last cell. The one
-// order each grid's cells are laid out in.
 @(private, require_results)
 workspace_picker_grid_target :: proc(grid: Workspace_Picker_Grid, index: int) -> Workspace_Picker_Target {
 	presets := workspace_picker_grid_presets(grid)
@@ -278,7 +258,6 @@ workspace_picker_grid_target :: proc(grid: Workspace_Picker_Grid, index: int) ->
 	return nil
 }
 
-// The target after the workspace rows: a move's destinations or the browse actions, in their one order.
 @(private, require_results)
 workspace_picker_tail_at :: proc(p: ^Workspace_Picker, index: int) -> Workspace_Picker_Target {
 	if move, moving := workspace_picker_move(p); moving {
@@ -294,8 +273,6 @@ workspace_picker_tail_at :: proc(p: ^Workspace_Picker, index: int) -> Workspace_
 	return Picker_Action{actions[index]}
 }
 
-// How many targets the current part of the picker lays out: one ordered list, whose end is the nil
-// workspace_picker_target_at reports past it.
 workspace_picker_count :: proc(w: ^Window) -> int {
 	p := &w.workspace_picker
 	if cells, open := workspace_picker_grid_count(p); open {return cells}
@@ -304,8 +281,6 @@ workspace_picker_count :: proc(w: ^Window) -> int {
 	return len(p.rows) + tail
 }
 
-// The target at a cursor position: the picker's one ordered target list of workspace rows, a move's
-// destinations or a grid's cells. Nil past the last target.
 workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_Target {
 	p := &w.workspace_picker
 	if index < 0 {return nil}
@@ -314,7 +289,6 @@ workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_T
 	return workspace_picker_tail_at(p, index - len(p.rows))
 }
 
-// The cursor position of a target, and whether the current part of the picker shows it.
 workspace_picker_target_index :: proc(w: ^Window, target: Workspace_Picker_Target) -> (int, bool) {
 	if target == nil {return -1, false}
 	for index := 0; ; index += 1 {
@@ -324,12 +298,10 @@ workspace_picker_target_index :: proc(w: ^Window, target: Workspace_Picker_Targe
 	}
 }
 
-// The target under the cursor.
 workspace_picker_selection :: proc(w: ^Window) -> Workspace_Picker_Target {
 	return workspace_picker_target_at(w, w.workspace_picker.selected)
 }
 
-// Moves the cursor onto a target the current part of the picker shows; any other target leaves it.
 workspace_picker_select_target :: proc(w: ^Window, target: Workspace_Picker_Target) {
 	if index, shown := workspace_picker_target_index(w, target); shown {
 		w.workspace_picker.selected, w.dirty = index, true
@@ -542,7 +514,6 @@ when AIO_CONTROL {
 	}
 }
 
-// Workspace picker pointer surface
 
 @(private)
 workspace_picker_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

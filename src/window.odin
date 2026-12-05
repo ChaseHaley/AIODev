@@ -322,7 +322,6 @@ window_for_workspace :: proc(app: ^App, workspace: ^Workspace) -> ^Window {
 	return nil
 }
 
-// The layout w shows, derived from its workspace's selected tab; nil while it has no tab to show.
 window_tree :: proc(w: ^Window) -> ^layout.Layout {
 	return w == nil ? nil : workspace_view_tree(&w.resources)
 }
@@ -485,7 +484,6 @@ window_resize :: proc(app: ^App, w: ^Window, width, height: i32) {
 	window_relayout(app, w)
 }
 
-// Recomputes pane rectangles and resizes every session to the grid that fits its pane.
 window_relayout :: proc(app: ^App, w: ^Window) {
 	pane_view_sync(app, w)
 	w.dirty = true
@@ -602,7 +600,6 @@ window_hidden_tabs_fit :: proc(app: ^App, w: ^Window, floating_only: bool) {
 	}
 }
 
-// Releases the views of content the window no longer shows.
 @(private)
 window_views_prune :: proc(w: ^Window) {
 	for i := len(w.pane_views) - 1; i >= 0; i -= 1 {
@@ -614,7 +611,6 @@ window_views_prune :: proc(w: ^Window) {
 	}
 }
 
-// Sizes a pane's terminal to its rectangle and makes sure the window keeps a view for it.
 @(private)
 pane_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	terminal := pane_grid_fit(app, w, pane)
@@ -637,7 +633,6 @@ pane_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	}
 }
 
-// Sizes the terminal or Neovim grid of the pane's content to its rectangle; true when it has a terminal.
 @(private)
 pane_grid_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> bool {
 	entry := workspace_session_for_content(app, pane.content)
@@ -666,7 +661,6 @@ pane_grid_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> bool {
 	return true
 }
 
-// The one lookup of the state a window keeps for the pane showing `content`; nil when it has none.
 @(private)
 pane_view :: proc(w: ^Window, content: layout.Content) -> ^Pane_View {
 	for &pane in w.pane_views {
@@ -699,7 +693,6 @@ pane_view_destroy :: proc(pane: ^Pane_View) {
 	term.link_map_destroy(&pane.links)
 }
 
-// The focused pane's content and the session behind it, nil for content that runs none.
 @(require_results)
 focused_content_session :: proc(
 	app: ^App,
@@ -714,7 +707,6 @@ focused_content_session :: proc(
 	return content, workspace_session_for_content(app, content), true
 }
 
-// The session shown in the focused pane, which receives keyboard input.
 focused_session :: proc(app: ^App, w: ^Window) -> ^Session_Entry {
 	_, entry, _ := focused_content_session(app, w)
 	return entry
@@ -1053,7 +1045,6 @@ pane_draw :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect, blinking: ^bool
 	return .Ok
 }
 
-// A terminal's screen, laid out at the pane's layout rectangle.
 @(private = "file")
 terminal_pane_draw :: proc(
 	app: ^App,
@@ -1074,7 +1065,6 @@ terminal_pane_draw :: proc(
 	return frame, .Ok
 }
 
-// How a terminal pane draws its screen: the theme's terminal colours and the cursor as its focus has it.
 @(private)
 terminal_style :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> term_view.Style {
 	c := app.settings.colors

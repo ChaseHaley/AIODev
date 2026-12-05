@@ -169,7 +169,6 @@ web_window_destroy :: proc(app: ^App, w: ^Window) {
 	w.web.host_failed = false
 }
 
-// Rebuilds every window's DirectComposition host after a D3D11 device reset.
 web_device_lost :: proc(app: ^App) {
 	for w in app.windows {web_window_destroy(app, w)}
 }
@@ -179,7 +178,6 @@ web_poll_deadline :: proc(app: ^App) -> (next: time.Tick, pending: bool) {
 	return app.web_deadline, true
 }
 
-// The host of an http(s) address: "github.com" for "https://github.com/odin-lang".
 @(require_results)
 web_host_from_url :: proc(url: string) -> string {
 	rest := url
@@ -209,8 +207,6 @@ web_pane_set_url_text :: proc(pane: ^Web_Pane, url: string) {
 	}
 }
 
-// Enters the address field: the navigator shows, the field holds the page's address selected, so typing
-// replaces it.
 web_url_edit_begin :: proc(pane: ^Web_Pane) {
 	pane.nav_bar = true
 	pane.url_editing = true
@@ -218,7 +214,6 @@ web_url_edit_begin :: proc(pane: ^Web_Pane) {
 	ui.field_select_all(&pane.url_field)
 }
 
-// Leaves the address field; the box shows the page's address again.
 @(private)
 web_url_edit_end :: proc(pane: ^Web_Pane) {
 	if !pane.url_editing {return}
@@ -338,7 +333,6 @@ web_host_ensure :: proc(app: ^App, w: ^Window) -> platform.Webview_Host {
 	return host
 }
 
-// The defaults a new web pane starts from, which a report of no pane shows too.
 @(require_results)
 web_pane_defaults :: proc(app: ^App, zoom := f64(1)) -> Web_Pane {
 	return {
@@ -367,9 +361,6 @@ web_pane_create :: proc(app: ^App, url: string, zoom := f64(1)) -> ^Web_Pane {
 	return pane
 }
 
-// Opens `url` in a new web pane beside the focused pane, toward its longer side: in a float when
-// pane.web_floating is on, or inside the focused pane's float. Returns false only if the pane could not be
-// placed.
 @(require_results)
 web_open_focused :: proc(app: ^App, w: ^Window, url: string) -> bool {
 	if w == nil {return false}
@@ -379,7 +370,6 @@ web_open_focused :: proc(app: ^App, w: ^Window, url: string) -> bool {
 	return web_open_placed(app, w, tree.focus, url, floating ? .Float : .Split_Auto) != nil
 }
 
-// Opens `url` in a new web pane beside `node` of w at `placement`; nil when the pane could not be placed.
 @(require_results)
 web_open_placed :: proc(
 	app: ^App,
@@ -401,7 +391,6 @@ web_open_placed :: proc(
 	return pane
 }
 
-// Opens a new empty web pane with its URL bar focused so the user can type an address immediately.
 web_open_blank :: proc(app: ^App, w: ^Window) {
 	if w == nil {return}
 	tree := window_tree(w)
@@ -463,7 +452,6 @@ web_browser_lost :: proc(app: ^App) {
 	mark_all_dirty(app)
 }
 
-// Reloads a crashed page; a page whose browser process exited gets a new view.
 @(private = "file")
 web_recover :: proc(app: ^App, w: ^Window, pane: ^Web_Pane) {
 	switch pane.crashed {
@@ -500,7 +488,6 @@ WEB_PERMISSION_NAMES := [platform.Webview_Permission]string {
 	.Persistent_Storage             = "persistent storage",
 }
 
-// Reports a download or a blocked permission as a notice.
 @(private = "file")
 web_note_show :: proc(app: ^App, pane: ^Web_Pane, note: platform.Webview_Note) {
 	name := filepath.base(note.text)
@@ -522,7 +509,6 @@ web_note_show :: proc(app: ^App, pane: ^Web_Pane, note: platform.Webview_Note) {
 	}
 }
 
-// Polls WebView2 state updates and dispatches any queued accelerator shortcuts.
 web_events_process :: proc(app: ^App) {
 	browser_lost := false
 	// Opening a user-triggered popup can append to the pane list and move its storage.
@@ -646,7 +632,6 @@ web_theme_apply :: proc(app: ^App) {
 	}
 }
 
-// --- Find, through the window's find bar ---
 
 web_find_set :: proc(pane: ^Web_Pane, needle: string, options: search.Options) {
 	if needle == "" {pane.find_count, pane.find_index = 0, -1}
@@ -666,13 +651,11 @@ web_find_summary :: proc(pane: ^Web_Pane) -> search.Summary {
 	return {progress = .Complete, total = int(pane.find_count), selected = selected, order = .Document_Order}
 }
 
-// --- Zoom ---
 
 // Chrome's zoom steps, so the buttons, Ctrl+wheel and Ctrl+= agree on where 100% is.
 @(private = "file", rodata)
 WEB_ZOOM_STEPS := [?]f64{0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5}
 
-// The zoom one step in from `zoom` (`direction` 1 larger, -1 smaller, 0 back to 100%).
 @(require_results)
 web_zoom_step :: proc(zoom: f64, direction: int) -> f64 {
 	if direction == 0 {return 1}
@@ -701,7 +684,6 @@ web_zoom_label :: proc(pane: ^Web_Pane) -> string {
 	return fmt.tprintf("%d%%", int(math.round(pane.zoom * 100)))
 }
 
-// --- Geometry for header, URL navigator bar, and WebView2 body ---
 
 Web_Nav_Layout :: struct {
 	bar:           render.Rect,
@@ -777,7 +759,6 @@ web_body_rect :: proc(app: ^App, w: ^Window, pane: ^Web_Pane, card: layout.Rect)
 	}
 }
 
-// What the body shows while no page is drawn over it, and whether it offers Reload.
 @(private = "file")
 web_body_message :: proc(app: ^App, pane: ^Web_Pane) -> (message: string, recover: bool) {
 	switch {
@@ -815,7 +796,6 @@ web_recover_rect :: proc(w: ^Window, body: render.Rect) -> render.Rect {
 	}
 }
 
-// --- Drawing (nav bar + status fallback when initializing / unsupported) ---
 
 web_pane_draw :: proc(app: ^App, w: ^Window, pane_rect: layout.Pane_Rect) -> render.Build_Status {
 	pane := web_find(app, pane_rect.content.id)
@@ -982,7 +962,6 @@ web_nav_draw :: proc(
 	return .Ok
 }
 
-// --- DirectComposition levels and split-layer presentation ---
 
 // Starts a frame: whether this window may show a page, so build_frame splits its draw list around the
 // web views, and no page placed by it yet. A page shows while its pane draws in the window, while it
@@ -1005,8 +984,6 @@ web_window_has_visible :: proc(w: ^Window) -> bool {
 	return w.web.shown
 }
 
-// Starts the next overlay at the end of the draw list. build_frame calls it once the tiled panes and
-// chrome are drawn, and web_float_group_end after each floating group that shows a web pane.
 web_overlay_split :: proc(w: ^Window) {
 	if !w.web.shown || w.web.split_count == WEB_LEVELS_MAX {return}
 	w.web.splits[w.web.split_count] = len(w.list.layers)
@@ -1015,21 +992,16 @@ web_overlay_split :: proc(w: ^Window) {
 	_ = render.push_layer(&w.list, {0, 0, f32(w.width), f32(w.height)})
 }
 
-// Starts the next overlay when a page sits at the current level, so what draws next covers it, as a
-// pane growing over the others does. Without a page beneath, the window needs no further overlay.
 web_overlay_split_over_pages :: proc(w: ^Window) {
 	if w.web.level_pages {web_overlay_split(w)}
 }
 
-// Ends a floating group: one that showed a web pane starts a new overlay above it.
 web_float_group_end :: proc(w: ^Window) {
 	if !w.web.group_web {return}
 	w.web.group_web = false
 	web_overlay_split(w)
 }
 
-// Records the page of `pane` placed this frame of w: a page at the current level needs the next
-// overlay above it before anything covers it, and one in a floating group ends the group with one.
 @(private = "file")
 web_place :: proc(w: ^Window, pane: ^Web_Pane, placement: Web_Placement, floating: bool) {
 	pane.placement = placement
@@ -1084,8 +1056,6 @@ web_placement_shrink :: proc(p: ^Web_Placement, scale: f32, origin: [2]f32) {
 	p.scale *= scale
 }
 
-// While the workspace overview plays, the window's own content shrinks by `scale` toward `origin`, and so
-// do the pages it placed.
 web_window_scale_pages :: proc(app: ^App, w: ^Window, scale: f32, origin: [2]f32) {
 	for pane in app.web_panes {
 		if pane.placement.window != w.id || !pane.placement.visible {continue}
@@ -1093,8 +1063,6 @@ web_window_scale_pages :: proc(app: ^App, w: ^Window, scale: f32, origin: [2]f32
 	}
 }
 
-// Shrinks the page of web pane `id`, placed by w this frame, by `scale` toward `origin`, as the hidden panes
-// map shrinks the pane into its card.
 web_page_shrink :: proc(app: ^App, w: ^Window, id: u32, scale: f32, origin: [2]f32) {
 	pane := web_find(app, id)
 	if pane == nil || pane.placement.window != w.id || !pane.placement.visible {return}
@@ -1116,8 +1084,6 @@ web_snapshot_request :: proc(app: ^App, id: u32, size: [2]i32) {
 	platform.webview_capture(pane.view, size.x, size.y)
 }
 
-// Draws the last snapshot of web pane `id`'s page where its page shows with the pane at `rect`, in the draw
-// list's current layer; nothing before the first snapshot arrives.
 web_snapshot_draw :: proc(app: ^App, w: ^Window, id: u32, rect: layout.Rect) {
 	pane := web_find(app, id)
 	if pane == nil || pane.snapshot_size.x <= 0 || app.device == nil {return}
@@ -1127,7 +1093,6 @@ web_snapshot_draw :: proc(app: ^App, w: ^Window, id: u32, rect: layout.Rect) {
 	_ = render.push_image(&w.list, {rect = body, uv = {0, 0, 1, 1}, key = key})
 }
 
-// The size in pixels of the page web pane `id` shows with the pane at `rect`, shrunk by `scale`.
 web_page_size :: proc(app: ^App, w: ^Window, id: u32, rect: layout.Rect, scale: f32) -> [2]i32 {
 	pane := web_find(app, id)
 	if pane == nil {return {}}
@@ -1149,13 +1114,11 @@ web_kept_place :: proc(app: ^App, w: ^Window, kept: []Web_Kept_Page, scale: f32,
 	}
 }
 
-// A page a window showed, kept with its last frame of a workspace for that workspace's overview card.
 Web_Kept_Page :: struct {
 	id:        u32,
 	placement: Web_Placement,
 }
 
-// Keeps the pages window w's last frame showed, replacing `kept`.
 web_pages_keep :: proc(app: ^App, w: ^Window, kept: ^[dynamic]Web_Kept_Page) {
 	clear(kept)
 	for pane in app.web_panes {
@@ -1235,7 +1198,6 @@ web_window_hide_all_visuals :: proc(app: ^App, w: ^Window) {
 	}
 }
 
-// A rectangle in a window's client pixels.
 Web_Pixel_Rect :: struct {
 	x, y, width, height: i32,
 }
@@ -1313,8 +1275,6 @@ web_placement_at :: proc(
 	}
 }
 
-// Gives each page this window placed its place, creating the view of a pane it shows for the first time,
-// and hides the pages it showed last that it no longer does.
 @(private = "file")
 web_window_sync_visuals :: proc(app: ^App, w: ^Window, host: platform.Webview_Host) {
 	env_ready := web_env_ensure(app)
@@ -1360,7 +1320,6 @@ web_window_sync_visuals :: proc(app: ^App, w: ^Window, host: platform.Webview_Ho
 	}
 }
 
-// --- Focus, Pointer, Wheel, and Keyboard Routing ---
 
 @(private = "file")
 web_is_focused_pane :: proc(w: ^Window, id: u32) -> bool {
@@ -1444,7 +1403,6 @@ web_nav_hit :: proc(nav: Web_Nav_Layout, x, y: f32) -> Web_Nav_Button {
 	return .None
 }
 
-// The nav bar button, or the body's Reload on a crashed page, under (x, y).
 @(private = "file")
 web_button_at :: proc(
 	app: ^App,
@@ -1604,7 +1562,6 @@ web_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	platform.webview_mouse(pane.view, kind, {e.button}, e.modifiers, 0, lx, ly)
 }
 
-// Runs a nav bar or body button released over the button it was pressed on.
 @(private = "file")
 web_button_run :: proc(app: ^App, w: ^Window, pane: ^Web_Pane, button: Web_Nav_Button) {
 	if !web_button_enabled(pane, button) {return}

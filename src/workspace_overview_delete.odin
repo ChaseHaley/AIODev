@@ -41,7 +41,6 @@ Overview_Deletion_Phase :: enum {
 	Playing,
 }
 
-// What a card's label shows: the workspace's icon, its name, and how many tabs and panes it holds.
 Overview_Label :: struct {
 	icon:         Workspace_Icon,
 	name:         string,
@@ -92,7 +91,6 @@ workspace_overview_deleted :: proc(app: ^App, workspace: ^Workspace, actor: ^Win
 	overview_deletion_start(app, actor, workspace, camera, from, to)
 }
 
-// Plans and starts w's deletion flight of `workspace`, card `from`, landing on card `to`.
 @(private = "file")
 overview_deletion_start :: proc(
 	app: ^App,
@@ -123,7 +121,6 @@ overview_deletion_end :: proc(o: ^Workspace_Overview) {
 	o.deletion = {}
 }
 
-// Where the dust and the slide stand now, each from 0 to 1; false when no deletion is playing.
 workspace_overview_deletion :: proc(w: ^Window) -> (dust, slide: f32, playing: bool) {
 	d := &w.overview.deletion
 	if d.phase != .Playing || !workspace_overview_animating(w) {return 0, 0, false}
@@ -176,8 +173,6 @@ overview_deletion_plan :: proc(
 	return total
 }
 
-// Where card `index` lies in the column now: its index, less the share of the gap a deletion has closed
-// for the cards below the deleted one.
 @(private)
 overview_slot :: proc(w: ^Window, index: int) -> f32 {
 	d := &w.overview.deletion
@@ -187,7 +182,6 @@ overview_slot :: proc(w: ^Window, index: int) -> f32 {
 	return f32(index) - motion.ease(d.slide_curve, slide)
 }
 
-// Whether the deleted card draws as dust now rather than as a card.
 @(private)
 overview_deletion_crumbling :: proc(w: ^Window, index: int) -> bool {
 	d := &w.overview.deletion
@@ -196,7 +190,6 @@ overview_deletion_crumbling :: proc(w: ^Window, index: int) -> bool {
 	return playing && dust > 0
 }
 
-// The deleted card's marks at `r`: its outline, the ring in the error colour and its struck-through label.
 @(private)
 overview_deletion_marks_draw :: proc(app: ^App, w: ^Window, r: render.Rect) -> render.Build_Status {
 	s := w.scale
@@ -249,7 +242,6 @@ overview_deletion_dust_draw :: proc(app: ^App, w: ^Window, r: render.Rect) -> re
 	return .Ok
 }
 
-// The deleted card at `r` with its marks, as the dust starts from.
 @(private = "file")
 overview_deletion_card_draw :: proc(app: ^App, w: ^Window, r: render.Rect) -> render.Build_Status {
 	window := render.Rect{0, 0, f32(w.width), f32(w.height)}

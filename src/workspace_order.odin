@@ -67,7 +67,6 @@ Workspace_Order_Position :: struct {
 	position: ui.Motion,
 }
 
-// Ends any settle with the rows standing where they are listed.
 workspace_order_stop :: proc(p: ^Workspace_Picker) {
 	p.order_settle = nil
 	clear(&p.order_positions)
@@ -92,7 +91,6 @@ workspace_order_lift :: proc(p: ^Workspace_Picker) -> ^Workspace_Order_Lifted {
 	return lift
 }
 
-// The row pressed or lifted, or 0.
 workspace_order_grabbed :: proc(p: ^Workspace_Picker) -> u32 {
 	if pressed := workspace_order_pressed(p); pressed != nil {return pressed.id}
 	if lift := workspace_order_lift(p); lift != nil {return lift.id}
@@ -109,7 +107,6 @@ workspace_order_end :: proc(w: ^Window) {
 	if workspace_order_grabbed(&w.workspace_picker) != 0 {workspace_picker_list_set(w, nil)}
 }
 
-// Ends a press or a lift with no settle, so the rows stand where they are listed.
 workspace_order_reset :: proc(w: ^Window) {
 	workspace_order_end(w)
 	workspace_order_stop(&w.workspace_picker)
@@ -173,7 +170,6 @@ workspace_order_animating :: proc(p: ^Workspace_Picker) -> bool {
 	return workspace_order_settling(p)
 }
 
-// Whether the row at index is drawn on top, lifted or settling after a lift.
 workspace_order_lifted :: proc(p: ^Workspace_Picker, index: int) -> bool {
 	if index < 0 || index >= len(p.rows) {return false}
 	id := p.rows[index].id
