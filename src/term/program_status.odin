@@ -334,21 +334,19 @@ program_status_read_count :: proc(s: ^Session) -> (count: int) {
 	return
 }
 
-// Removes finished records the user has read; with `ended_only`, only those whose program has ended.
 program_status_dismiss_read :: proc(s: ^Session, ended_only: bool) {
 	sync.mutex_lock(&s.mutex)
 	defer sync.mutex_unlock(&s.mutex)
 	clear_program_status(s, ended_only ? .Read_Ended : .Read)
 }
 
-// Removes every done and error record.
 program_status_dismiss_finished :: proc(s: ^Session) {
 	sync.mutex_lock(&s.mutex)
 	defer sync.mutex_unlock(&s.mutex)
 	clear_program_status(s, .Finished)
 }
 
-// Removes one done or error record. Running and blocked records belong to the program, not the user.
+// Running and blocked records belong to the program, not the user.
 program_status_dismiss :: proc(s: ^Session, id: string) {
 	sync.mutex_lock(&s.mutex)
 	defer sync.mutex_unlock(&s.mutex)

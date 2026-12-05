@@ -125,8 +125,6 @@ selection_autoscroll :: proc(s: ^Session) -> Autoscroll {
 	return .None
 }
 
-// Scrolls history one row in the drag's autoscroll direction and extends the selection to
-// the pointer's column.
 selection_autoscroll_tick :: proc(s: ^Session, x, y: f32) {
 	direction := selection_autoscroll(s)
 	if direction == .None {
@@ -215,7 +213,6 @@ format_selection :: proc(
 	return
 }
 
-// Returns the selected text with soft-wrapped lines joined, or false when nothing is selected.
 selection_text :: proc(s: ^Session, allocator := context.allocator) -> (string, bool) {
 	text: [^]u8
 	length: uint

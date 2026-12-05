@@ -213,7 +213,6 @@ hook_clone :: proc(text: string, allocator := context.allocator) -> (string, boo
 	return text_copy, err == nil
 }
 
-// Frees what hook_event_decode allocated; accepts a partly built event.
 hook_event_destroy :: proc(e: ^Hook_Event, allocator := context.allocator) {
 	delete(e.pane_key, allocator)
 	delete(e.harness, allocator)

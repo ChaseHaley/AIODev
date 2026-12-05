@@ -278,7 +278,6 @@ screen_row_ref :: proc(terminal: ghostty.Terminal, y: int) -> (ghostty.Grid_Ref,
 	return ref, ok
 }
 
-// Copies the next rows' text under the lock, one entry per byte in chunk_cells. Done at the end.
 @(private, require_results)
 pattern_read :: proc(s: ^Session) -> (done: bool, err: runtime.Allocator_Error) {
 	p := &s.pattern
@@ -336,7 +335,6 @@ read_cell :: proc(
 	return nil
 }
 
-// Joins soft-wrapped rows into logical lines and matches each finished line into `into`.
 @(private, require_results)
 pattern_process :: proc(
 	p: ^Pattern_Search,
@@ -445,7 +443,7 @@ pattern_select :: proc(s: ^Session, older: bool) -> bool {
 	return true
 }
 
-// Appends the viewport's matches, the selected match last. The caller holds the mutex.
+// The caller holds the mutex.
 @(private)
 pattern_highlights :: proc(s: ^Session, out: ^[dynamic]Highlight) {
 	p := &s.pattern

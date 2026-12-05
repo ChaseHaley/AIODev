@@ -24,7 +24,6 @@ ERROR_PREFIX :: "error: "
 PASS_PREFIX :: "PASS "
 FAIL_PREFIX :: "FAIL "
 
-// Writes the client-facing explanation of a failed evidence request and returns err.
 @(require_results)
 explain :: proc(out: ^strings.Builder, text: string, err := Error.Invalid_Argument) -> Error {
 	strings.write_string(out, ERROR_PREFIX)

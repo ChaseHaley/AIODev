@@ -118,7 +118,7 @@ watch_set_take :: proc(
 	return
 }
 
-// The watch named `id`, or nil. The set's mutex is held.
+// The set's mutex is held.
 @(private)
 watch_find :: proc(set: ^Watch_Set, id: Watch_Id) -> ^Watch_Directory {
 	if id == 0 {return nil}
@@ -128,8 +128,7 @@ watch_find :: proc(set: ^Watch_Set, id: Watch_Id) -> ^Watch_Directory {
 	return nil
 }
 
-// Adds a path the owner has not taken yet. Reports whether the owner has something new to take. The
-// set's mutex is held.
+// Reports whether the owner has something new to take. The set's mutex is held.
 @(private)
 watch_record :: proc(set: ^Watch_Set, watch: ^Watch_Directory, path: string) -> bool {
 	if path in watch.pending {return false}
@@ -151,7 +150,7 @@ watch_record :: proc(set: ^Watch_Set, watch: ^Watch_Directory, path: string) -> 
 	return inserted
 }
 
-// Calls the owner's wake, if it gave one. The set's mutex is not held.
+// The set's mutex is not held.
 @(private)
 watch_notify :: proc(set: ^Watch_Set) {
 	host.wake(set.wake)
@@ -163,7 +162,6 @@ watch_ignored :: proc(path: string) -> bool {
 	return path == ".git" || strings.has_prefix(path, ".git/")
 }
 
-// Frees the paths nobody took.
 @(private)
 watch_release :: proc(set: ^Watch_Set, watch: ^Watch_Directory) {
 	for path, _ in watch.pending {delete(path, set.allocator)}

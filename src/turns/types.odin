@@ -47,7 +47,6 @@ Segment_Kind :: enum u8 {
 	Between,
 }
 
-// How a turn ended.
 End_State :: enum u8 {
 	Unknown,
 	Done,

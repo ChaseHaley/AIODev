@@ -99,7 +99,6 @@ contains_slash :: proc(s: string) -> bool {
 	return false
 }
 
-// The signal for a change of the main status between two snapshots, or ok = false for none.
 @(require_results)
 status_signal :: proc(
 	before: Status_State,

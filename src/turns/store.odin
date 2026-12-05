@@ -116,7 +116,6 @@ store_directory :: proc(turns_directory, key: string, allocator := context.alloc
 	return git_join_path(allocator, turns_directory, key)
 }
 
-// The bare repository inside a store directory.
 @(require_results)
 store_git_dir :: proc(directory: string, allocator := context.allocator) -> (string, Error) {
 	return git_join_path(allocator, directory, STORE_NAME)
@@ -191,7 +190,6 @@ store_make_directory :: proc(path: string) -> bool {
 	return true
 }
 
-// Leaves the file alone when it already says `text`.
 @(private = "file", require_results)
 store_write_text :: proc(path, text: string, allocator: runtime.Allocator) -> Error {
 	current, read_error := os.read_entire_file(path, allocator)
@@ -1004,7 +1002,6 @@ worktrees_list :: proc(
 	return found[:], .None
 }
 
-// Moves a finished entry into the list; one without a path is nothing.
 @(private = "file", require_results)
 worktree_flush :: proc(found: ^[dynamic]Worktree, current: ^Worktree) -> Error {
 	if current.path == "" {return .None}

@@ -21,7 +21,6 @@ Mode_Scanner :: struct {
 	targets_mode: bool,
 }
 
-// Returns the last win32-input-mode state set within data, and whether data set it at all.
 scan_win32_input_mode :: proc(s: ^Mode_Scanner, data: []u8) -> (enabled, changed: bool) {
 	for i := 0; i < len(data); i += 1 {
 		b := data[i]
@@ -180,7 +179,6 @@ Shell_Mode_Scanner :: struct {
 	osc: Osc_Scanner(64),
 }
 
-// Returns the last shell mode reported within data, and whether data reported one at all.
 scan_shell_mode :: proc(s: ^Shell_Mode_Scanner, data: []u8) -> (mode: Shell_Mode, changed: bool) {
 	offset := 0
 	for {

@@ -311,7 +311,6 @@ screen_rows :: proc(s: ^Session, allocator := context.allocator) -> ([]string, E
 	return rows[:used], .None
 }
 
-// Which rows screen_text reads and how it lays them out.
 Text_Options :: struct {
 	// Reads the retained history above the screen too, up to the last max_rows rows.
 	scrollback: bool,

@@ -76,7 +76,6 @@ Row_Cache_Key :: struct {
 	atlas:            u64,
 }
 
-// The rows this view drew from its row cache rather than afresh.
 row_cache_replays :: proc(v: ^View) -> u64 {
 	return v.row_cache.replays
 }
@@ -159,7 +158,6 @@ row_cache_unindex :: proc(c: ^Row_Cache, id: ghostty.Render_State_Row_Id, row: C
 	}
 }
 
-// The row's id when its drawing can come from the cache.
 @(private)
 row_cache_id :: proc(v: ^View, b: ^Builder, y: int) -> (id: ghostty.Render_State_Row_Id, ok: bool) {
 	if !b.row_cache {return}
@@ -174,7 +172,6 @@ row_cache_id :: proc(v: ^View, b: ^Builder, y: int) -> (id: ghostty.Render_State
 	return id, true
 }
 
-// Whether the row has a selection or search marks.
 @(private)
 row_marked :: proc(v: ^View, y: int) -> bool {
 	selection := ghostty.sized(ghostty.Render_State_Row_Selection)

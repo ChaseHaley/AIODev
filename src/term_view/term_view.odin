@@ -440,7 +440,7 @@ block_cursor_at :: proc(b: ^Builder, x, y: int) -> bool {
 	)
 }
 
-// Fills v.paints from the row iterator's current row. A failure stays on the list.
+// A failure stays on the list.
 @(private)
 row_paints :: proc(v: ^View, b: ^Builder, y: int) {
 	selection := ghostty.sized(ghostty.Render_State_Row_Selection)
@@ -527,7 +527,6 @@ build_row :: proc(v: ^View, b: ^Builder, y: int) -> render.Build_Status {
 	return result
 }
 
-// Draws the row whose paints row_paints prepared.
 @(private)
 build_row_draw :: proc(v: ^View, b: ^Builder, y: int, top: f32) -> render.Build_Status {
 	m := b.metrics

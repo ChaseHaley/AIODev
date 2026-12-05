@@ -165,7 +165,6 @@ git_wake :: proc "contextless" (data: rawptr) {
 	sync.sema_post((^sync.Sema)(data))
 }
 
-// Logs a git run that exited non-zero where success was expected.
 @(private)
 git_failure :: proc(args: []string, output: Git_Output) -> Error {
 	log.warnf("git %v exited with %d: %s", args, output.code, strings.trim_space(output.stderr))
@@ -200,7 +199,6 @@ git_clone :: proc(text: string, allocator: runtime.Allocator) -> (string, Error)
 	return cloned, .None
 }
 
-// Appends every part, false when memory ran out.
 @(private, require_results)
 git_text_add :: proc(buffer: ^[dynamic]u8, parts: ..string) -> bool {
 	for part in parts {
@@ -225,7 +223,6 @@ git_join_path :: proc(allocator: runtime.Allocator, parts: ..string) -> (string,
 	return joined, .None
 }
 
-// The next NUL-terminated record of `text`, which moves past it.
 @(private)
 git_take_record :: proc(text: ^string) -> string {
 	end := strings.index_byte(text^, 0)

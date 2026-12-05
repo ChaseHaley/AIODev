@@ -416,7 +416,7 @@ watch_set_main :: proc(t: ^thread.Thread) {
 	}
 }
 
-// Whether no watch has a read in flight. The set's mutex is held.
+// The set's mutex is held.
 @(private)
 watch_set_idle :: proc(set: ^Watch_Set) -> bool {
 	for watch in set.watches {

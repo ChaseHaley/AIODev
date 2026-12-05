@@ -361,7 +361,6 @@ hex_id :: proc(text: string) -> (id: u64, ok: bool) {
 	return id, true
 }
 
-// Frees what segment_decode allocated; accepts a partly filled segment.
 segment_destroy :: proc(s: ^Segment, allocator := context.allocator) {
 	delete(s.session.pane_key, allocator)
 	delete(s.session.harness, allocator)

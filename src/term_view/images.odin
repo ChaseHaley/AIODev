@@ -26,7 +26,6 @@ images_present :: proc(v: ^View, layer: term.Image_Layer) -> bool {
 	return false
 }
 
-// Pushes one z layer's placements, in z order, into the draw list's current layer.
 @(private)
 images_draw :: proc(v: ^View, b: ^Builder, layer: term.Image_Layer) {
 	m := b.metrics

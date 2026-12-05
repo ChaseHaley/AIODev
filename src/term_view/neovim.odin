@@ -194,7 +194,6 @@ Neovim_Paint :: struct {
 	wide:                            bool,
 }
 
-// What one grid draws with: where its cells start, and how opaque its backgrounds are.
 @(private)
 Neovim_Grid_Draw :: struct {
 	origin:   [2]f32,
@@ -226,7 +225,6 @@ neovim_scroll_destroy :: proc(scroll: ^Neovim_Scroll) {
 	delete(scroll.filled)
 }
 
-// Advances the cursor's motion to `frame`; true when the cursor's pose changed.
 neovim_cursor_animate :: proc(v: ^Neovim_View, frame: render.Frame_Time, enabled: bool) -> bool {
 	return caret.motion_animate(&v.cursor.motion, frame, enabled)
 }
@@ -627,7 +625,6 @@ neovim_float_run_end :: proc(grids: []neovim.Grid_View, first: int) -> int {
 	return end
 }
 
-// Where a grid is drawn this frame, a slide included.
 @(private)
 neovim_grid_rect :: proc(
 	v: ^Neovim_View,
@@ -641,7 +638,6 @@ neovim_grid_rect :: proc(
 	return {at.x, at.y, f32(grid.columns) * metrics.cell_width, f32(grid.rows) * metrics.cell_height}
 }
 
-// Whether any of a float's backgrounds lets what is under it show through.
 @(private)
 neovim_see_through :: proc(s: ^neovim.Screen, grid: ^neovim.Grid_View, opacity: f32) -> bool {
 	if opacity < 1 {return true}
@@ -1141,7 +1137,6 @@ neovim_append_rune :: proc(v: ^Neovim_View, r: rune, x: int) -> bool {
 	return rune_error == nil && column_error == nil
 }
 
-// The runes of a cluster, each standing in column x.
 @(private, require_results)
 neovim_append_cluster :: proc(v: ^Neovim_View, text: string, x: int) -> bool {
 	for r in text {

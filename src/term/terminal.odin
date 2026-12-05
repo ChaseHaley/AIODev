@@ -21,13 +21,10 @@ Colors :: struct {
 	light:                          bool,
 }
 
-// color_from_ghostty converts libghostty's RGB struct to the opaque colour value every caller
-// shares.
 color_from_ghostty :: proc(rgb: ghostty.Color_Rgb) -> Color {
 	return {rgb.r, rgb.g, rgb.b}
 }
 
-// ghostty_from_color is the inverse of color_from_ghostty.
 ghostty_from_color :: proc(c: Color) -> ghostty.Color_Rgb {
 	return {c.r, c.g, c.b}
 }
@@ -39,13 +36,11 @@ Geometry :: struct {
 	padding_left, padding_top:     u32,
 }
 
-// Zero while a starter thread is still starting the process.
 process_id :: proc(s: ^Session) -> u32 {
 	if !process_started(s) {return 0}
 	return pty.process_id(&s.pty)
 }
 
-// Empty while a starter thread is still starting the process.
 process_image :: proc(s: ^Session, allocator := context.allocator) -> string {
 	if !process_started(s) {return ""}
 	return pty.process_image(&s.pty, allocator)
@@ -58,7 +53,6 @@ output_bytes :: proc(s: ^Session) -> u64 {
 	return pty.output_bytes(&s.pty)
 }
 
-// Clears that delivered total for a diagnostics reset.
 reset_output_bytes :: proc(s: ^Session) {
 	if !process_started(s) {return}
 	pty.reset_output_bytes(&s.pty)
@@ -173,7 +167,6 @@ Error :: enum {
 	Terminal_Failed,
 }
 
-// Record_Start_Error reports why a capture could not begin.
 Record_Start_Error :: enum {
 	None,
 	Already_Recording,
@@ -549,7 +542,6 @@ starter_main :: proc(s: ^Session) {
 	notify(s)
 }
 
-// Starts the process and the threads that serve it.
 @(private)
 start_process :: proc(s: ^Session, options: pty.Spawn_Options) {
 	process, err := pty.spawn(options, s.allocator)
@@ -1240,7 +1232,6 @@ Cursor_Style :: enum u8 {
 	Underline,
 }
 
-// Applies settings that a running session can change to a live session.
 configure :: proc(s: ^Session, options: Options) {
 	sync.mutex_lock(&s.mutex)
 	_ = options_install(s, options)
