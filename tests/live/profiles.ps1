@@ -192,8 +192,6 @@ try {
     Assert-Value $orderedRows[2].id 'alpha' 'saved order keeps Alpha third'
 
     Jump-Profiles
-    $state = Read-State
-    Assert-Value $state['settings.profile.detected_header'] '' 'no separate detected header'
     # Remove through the row confirmation.
     Invoke-Aio key Esc | Out-Null
     Jump-Profiles

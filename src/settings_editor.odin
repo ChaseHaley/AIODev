@@ -1458,8 +1458,6 @@ when AIO_CONTROL {
 		state_value(r, "settings.process.confirm_option", process_remove && question.dialog.show_option)
 		state_text(r, "settings.profile.expanded", p.expanded)
 		state_text(r, "settings.profile.default", app.settings.profiles.default_id)
-		// The page no longer has a detected-profile section; its keys keep their empty values.
-		state_text(r, "settings.profile.detected_open", "false")
 		removing_asked := ui.confirmation_asking(&w.confirmation, Profile_Remove) != nil
 		state_text(r, "settings.profile.removing", removing_asked ? removing.id : "")
 		remove_title := removing != nil ? editor_profile_remove_text(removing^).title : "Delete profile?"
@@ -1473,8 +1471,6 @@ when AIO_CONTROL {
 		columns := views.profile_columns(page.list, page.scale)
 		state_value(r, "settings.profile.directory_shown", columns.directory_shown)
 		state_text(r, "settings.profile.rows", settings_page_row_rects(p, page, .Profile))
-		state_text(r, "settings.profile.detected_rows", "")
-		state_text(r, "settings.profile.detected_header", "")
 		state_value(r, "settings.profile.app_count", len(app.settings.profiles.items))
 		state_value(r, "settings.profile.app_detected", detected)
 		state_value(r, "settings.profile.group", profile_group)
