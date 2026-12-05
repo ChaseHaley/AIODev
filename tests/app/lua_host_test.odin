@@ -218,6 +218,15 @@ lua_host_actions_events_timers_budget_and_reload_without_processes :: proc(t: ^t
 	invalid_key := `other.lua:3: cannot parse key \"Ctrl+Nope\"`
 	testing.expect(t, strings.contains(checked, invalid_key), checked)
 	testing.expect(t, commands.find(&state.registry, "one") == nil, "a check registers nothing")
+	// A key naming the file's own action resolves to that action, so a conflict names it, not the
+	// first command of the built-in catalogue.
+	conflict := "aio.action{name = 'one', title = 'One', run = function() end}\n" +
+		"aio.bind('Ctrl+Shift+R', 'one')\n"
+	if !testing.expect_value(t, os.write_entire_file(other, conflict), nil) {return}
+	checked = lua_host_run(&state, "settings.check_lua", other_fields)
+	testing.expect(t, strings.contains(checked, `"ok":false`), checked)
+	testing.expect(t, strings.contains(checked, "wins over pane.reopen_closed"), checked)
+	testing.expect(t, !strings.contains(checked, "app.command_palette"), checked)
 	clean := "aio.action{name = 'one', title = 'One', run = function() end}\n"
 	if !testing.expect_value(t, os.write_entire_file(other, clean), nil) {return}
 	checked = lua_host_run(&state, "settings.check_lua", other_fields)

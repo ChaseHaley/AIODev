@@ -323,22 +323,10 @@ lua_host_load :: proc(app: ^App) {
 lua_actions_register :: proc(app: ^App, instance: ^Lua_Instance) {
 	actions := instance.decls.actions
 	resize(&instance.ids, len(actions))
-	outer: for action, i in actions {
+	for action, i in actions {
 		instance.ids[i] = 0
-		// A later declaration of the same name wins.
-		for later in actions[i + 1:] {
-			if later.name == action.name {continue outer}
-		}
-		category := action.category != "" ? action.category : "Actions"
-		source := fmt.tprintf("%s:%d", lua_file_name(instance.root, action.file), action.line)
-		command := commands.Command {
-			name     = action.name,
-			title    = action.title,
-			category = category,
-			keywords = action.keywords,
-			source   = source,
-			summary  = action.description,
-		}
+		command, wins := lua_action_command(instance.root, actions, i)
+		if !wins {continue}
 		id, err := commands.register_runtime(&app.registry, command, RUNTIME_COMMAND_FIRST)
 		if err != .None {
 			message := fmt.tprintf("action %s could not be registered: %v", action.name, err)
@@ -347,6 +335,32 @@ lua_actions_register :: proc(app: ^App, instance: ^Lua_Instance) {
 		}
 		instance.ids[i] = id
 	}
+}
+
+// The command a declared action registers as; a later declaration of the same name wins.
+@(private = "file", require_results)
+lua_action_command :: proc(
+	root: string,
+	actions: []scripting.Action_Decl,
+	index: int,
+) -> (
+	command: commands.Command,
+	wins: bool,
+) {
+	action := actions[index]
+	for later in actions[index + 1:] {
+		if later.name == action.name {return {}, false}
+	}
+	category := action.category != "" ? action.category : "Actions"
+	source := fmt.tprintf("%s:%d", lua_file_name(root, action.file), action.line)
+	return {
+		name = action.name,
+		title = action.title,
+		category = category,
+		keywords = action.keywords,
+		source = source,
+		summary = action.description,
+	}, true
 }
 
 // The second half of every settings revision, after the settings shortcuts apply: puts a new load in
@@ -638,8 +652,9 @@ lua_check :: proc(app: ^App, file: string) -> Outcome {
 		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, err.file, err.line, err.message))
 		problems += 1
 	}
-	// The load's own declaration checks run against a scratch keymap and only the built-in commands,
-	// so nothing here is installed and the running init.lua's actions and keys cannot answer.
+	// The load's own declaration checks run against a scratch keymap and a scratch registry, so
+	// nothing here is installed and the running init.lua's keys cannot answer. The checked file's
+	// actions are declared as a load declares them, so a key that names one resolves to it.
 	keymap: commands.Keymap
 	commands.keymap_init(&keymap, context.temp_allocator)
 	defer commands.keymap_destroy(&keymap)
@@ -650,6 +665,16 @@ lua_check :: proc(app: ^App, file: string) -> Outcome {
 	}
 	diagnostics := make([dynamic]settings.Diagnostic, context.temp_allocator)
 	defer settings.diagnostics_destroy(&diagnostics)
+	for action, i in decls.actions {
+		command, wins := lua_action_command(instance.root, decls.actions, i)
+		if !wins {continue}
+		if _, err := commands.register_runtime(&registry, command, RUNTIME_COMMAND_FIRST); err != .None {
+			message := fmt.tprintf("action %s could not be registered: %v", action.name, err)
+			_ = settings.diagnostic_append(
+				&diagnostics, action.line, "", message, .Invalid_Value, "", action.file,
+			)
+		}
+	}
 	lua_keys_declare(&registry, &keymap, decls, &diagnostics)
 	for d in diagnostics {
 		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, d.file, d.line, d.message))

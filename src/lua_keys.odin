@@ -14,8 +14,8 @@ lua_keys_apply :: proc(app: ^App, decls: scripting.Declarations, diagnostics: ^[
 }
 
 // Validates each declaration and installs the ones that pass into keymap. `registry` is the commands a
-// key may name: the live one for a load, or the built-in commands beside this file's declarations for
-// settings.check_lua, which passes a scratch keymap so nothing is installed.
+// key may name: the live one for a load, or the built-in commands with the checked file's own actions
+// for settings.check_lua, which passes a scratch keymap so nothing is installed.
 @(private)
 lua_keys_declare :: proc(
 	registry: ^commands.Registry,
@@ -39,7 +39,7 @@ lua_keys_declare :: proc(
 		}
 		target: commands.Binding_Target
 		if decl.command != "" {
-			id, runtime, known := lua_keys_command(registry, decls, decl.command)
+			id, runtime, known := lua_keys_command(registry, decl.command)
 			if !known {
 				lua_keys_problem(diagnostics, decl.file, decl.line, fmt.tprintf(
 					"unknown command \"%s\" for key \"%s\"", decl.command, decl.key))
@@ -121,20 +121,16 @@ lua_keys_file :: proc(file: string) -> string {
 	return file != "" ? file : "init.lua"
 }
 
-// The command a key names: a registry command, or an action this same file declares, which a load
-// registers before it applies keys (a check registers nothing). An action takes free-form fields.
+// The command a key names: a registry command, including the actions the file itself declares, which
+// a load and a check register before they apply keys. An action takes free-form fields.
 @(private = "file", require_results)
 lua_keys_command :: proc(
 	registry: ^commands.Registry,
-	decls: scripting.Declarations,
 	name: string,
 ) -> (id: commands.Command_Id, runtime, known: bool) {
-	if command := commands.find(registry, name); command != nil {return command.id, command.runtime, true}
-	if !commands.runtime_name_valid(name) {return 0, false, false}
-	for action in decls.actions {
-		if action.name == name {return 0, true, true}
-	}
-	return 0, false, false
+	command := commands.find(registry, name)
+	if command == nil {return 0, false, false}
+	return command.id, command.runtime, true
 }
 
 @(private = "file", require_results)
