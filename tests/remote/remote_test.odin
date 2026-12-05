@@ -342,7 +342,6 @@ push_worker_delivers_over_http_and_prunes_410 :: proc(t: ^testing.T) {
 	if pw == nil {return}
 	defer remote.push_worker_destroy(pw)
 
-	// Generate valid receiver keys.
 	_, ua_pub_b64, k_ok := remote.vapid_generate(context.temp_allocator)
 	testing.expect(t, k_ok)
 	sub := remote.Push_Subscription {

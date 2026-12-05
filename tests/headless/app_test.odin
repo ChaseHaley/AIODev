@@ -60,7 +60,6 @@ app_runs_splits_and_draws_without_a_desktop_window :: proc(t: ^testing.T) {
 	testing.expectf(t, len(windows) == 0, "the test process owns desktop windows: %v", windows)
 }
 
-// The class names of every top-level window this process owns.
 @(private = "file")
 process_windows :: proc() -> []string {
 	found := make([dynamic]string, context.temp_allocator)

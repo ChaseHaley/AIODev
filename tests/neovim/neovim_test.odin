@@ -13,7 +13,6 @@ import "core:time"
 import w "core:sys/windows"
 import "cosmos:host"
 
-// ---- msgpack -------------------------------------------------------------------------------------
 
 Writer :: neovim.Msgpack_Writer
 
@@ -303,7 +302,6 @@ msgpack_skip_survives_hostile_depth :: proc(t: ^testing.T) {
 	testing.expect_value(t, neovim.msgpack_skip(&huge), neovim.Msgpack_Error.Short)
 }
 
-// ---- building redraw messages --------------------------------------------------------------------
 
 begin_notification :: proc(w: ^Writer, method: string, params: int) {
 	clear(&w.bytes)
@@ -360,7 +358,6 @@ write_string_event :: proc(w: ^Writer, name, text: string) {
 	neovim.msgpack_write_str(w, text)
 }
 
-// One redraw notification holding a single event with one args tuple, for tests that need little.
 single :: proc(w: ^Writer, name: string, values: ..i64) {
 	begin_redraw(w, 1)
 	begin_event(w, name, 1)
@@ -416,7 +413,6 @@ fixture_destroy :: proc(f: ^Fixture) {
 	delete(f.writer.bytes)
 }
 
-// ---- redraw model --------------------------------------------------------------------------------
 
 @(test)
 redraw_publishes_once_at_flush_even_byte_by_byte :: proc(t: ^testing.T) {
@@ -990,7 +986,6 @@ unknown_and_malformed_events_are_skipped :: proc(t: ^testing.T) {
 
 BLANK_CELL :: neovim.Cell{glyph = ' '}
 
-// ---- multigrid -----------------------------------------------------------------------------------
 
 write_resize :: proc(w: ^Writer, grid, columns, rows: i64) {
 	begin_event(w, "grid_resize", 1)
@@ -1715,7 +1710,6 @@ steady_flushes_reuse_their_buffers :: proc(t: ^testing.T) {
 	testing.expect_value(t, f.client.screen.grids[1].cells[0].glyph, u32('s'))
 }
 
-// ---- RPC -----------------------------------------------------------------------------------------
 
 Capture :: struct {
 	count: int,
@@ -1934,7 +1928,6 @@ random_bytes_and_mutations_never_crash :: proc(t: ^testing.T) {
 	}
 }
 
-// ---- outgoing requests ---------------------------------------------------------------------------
 
 @(test)
 input_is_a_notification :: proc(t: ^testing.T) {
@@ -2058,7 +2051,6 @@ zero_and_failed_clients_destroy_cleanly :: proc(t: ^testing.T) {
 	neovim.destroy(&none)
 }
 
-// ---- a real Neovim -------------------------------------------------------------------------------
 
 wait_for :: proc(c: ^neovim.Client, check: proc(c: ^neovim.Client) -> bool) -> bool {
 	began := time.tick_now()
@@ -2642,7 +2634,6 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 	want_normal := neovim.Markdown_Mode.Normal
 	testing.expect(t, wait_until(&c, &want_normal, md_mode_is), "return to normal mode not reported")
 
-	// Wait briefly for InsertLeave autosave.
 	saved := false
 	began := time.tick_now()
 	for time.tick_since(began) < 3 * time.Second && !saved {
@@ -2708,7 +2699,6 @@ real_neovim_markdown_sync_modes_toggle_search_task_and_autosave :: proc(t: ^test
 
 	// Opening a non-Markdown vsplit keeps only the Markdown window in c.markdown.windows.
 	testing.expect_value(t, neovim.input(&c, fmt.tprintf(":vsplit %s<CR>", txt_path)), neovim.Error.None)
-	// Wait for the split to become current_win (different from the markdown window).
 	md_win := c.markdown.windows[0].window
 	split_active := false
 	began = time.tick_now()

@@ -171,7 +171,6 @@ write_highlight :: proc(w: ^neovim.Msgpack_Writer, id, background, blend: i64) {
 	neovim.msgpack_write_int(w, blend)
 }
 
-// A grid row of `count` blank cells in one highlight.
 @(private = "file")
 write_blank_line :: proc(w: ^neovim.Msgpack_Writer, grid, row, highlight, count: i64) {
 	redraw_event(w, "grid_line", 4)
@@ -555,7 +554,6 @@ neovim_glass_frosts_the_base_grids_chrome_backgrounds_only :: proc(t: ^testing.T
 	}
 }
 
-// A grid row of one-cell text starting at `column`, in Neovim's default colours.
 @(private = "file")
 write_text_line :: proc(w: ^neovim.Msgpack_Writer, grid, row, column: i64, text: string) {
 	redraw_event(w, "grid_line", 4)

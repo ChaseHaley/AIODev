@@ -55,7 +55,6 @@ write :: proc(f: ^Image_Fixture, text: string) {
 	term.replay_write(f.session, transmute([]u8)text)
 }
 
-// Sends a protocol command whose payload is raw bytes.
 @(private = "file")
 send :: proc(f: ^Image_Fixture, control: string, payload: []u8 = nil) {
 	encoded, _ := base64.encode(payload, allocator = context.temp_allocator)

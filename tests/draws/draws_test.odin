@@ -42,7 +42,6 @@ report :: proc(list: ^render.Draw_List, filter: draws.Filter) -> string {
 	return strings.to_string(out)
 }
 
-// rows splits a report into its printed lines, ignoring the trailing newline of the last one.
 rows :: proc(text: string) -> []string {
 	trimmed := strings.trim_right(text, "\n")
 	if trimmed == "" {return nil}

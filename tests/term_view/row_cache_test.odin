@@ -5,7 +5,6 @@ import "cosmos:render"
 import "aio:term"
 import "aio:term_view"
 
-// Builds the screen into `list` with `view`.
 @(private = "file")
 build_into :: proc(
 	t: ^testing.T,

@@ -17,7 +17,6 @@ live_fixture_destroy :: proc(f: ^Live_Fixture) {
 	markdown.document_destroy(&f.doc)
 }
 
-// The text each block shows, one per line.
 @(private = "file")
 shown_lines :: proc(doc: ^markdown.Document) -> string {
 	out := strings.builder_make(context.temp_allocator)
