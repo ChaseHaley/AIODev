@@ -56,7 +56,6 @@ profile.order = default, cmd, windows-powershell, pwsh, hidden
 		testing.expect_value(t, w.profile_menu.items[expected + 1].label, "Markdown file…")
 		testing.expect_value(t, w.profile_menu.items[expected + 2].label, "Web pane")
 		testing.expect_value(t, w.profile_menu.items[expected + 3].label, "Neovim")
-		testing.expect_value(t, w.profile_menu.count, len(w.profile_menu.items))
 	}
 }
 

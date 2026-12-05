@@ -54,9 +54,15 @@ theme_delete_confirms_only_the_theme_its_prompt_named :: proc(t: ^testing.T) {
 	theme_delete_press(s, w)
 	testing.expect(t, theme.find(s.settings.themes[:], "beta") == nil)
 	testing.expect(t, theme.find(s.settings.themes[:], "alpha") != nil)
-	testing.expect(t, !w.editor.delete_armed)
 }
 
+@(private)
+theme_delete_prompted :: proc(w: ^app.Window) -> bool {
+	return strings.contains(w.editor.message, "Delete theme alpha")
+}
+
+// Any page action ends the prompt: the next Delete Theme press asks again instead of deleting, and the
+// theme the prompt named is still there.
 @(test)
 theme_delete_prompt_ends_when_the_page_moves_on :: proc(t: ^testing.T) {
 	f: Palette_Fixture
@@ -65,29 +71,29 @@ theme_delete_prompt_ends_when_the_page_moves_on :: proc(t: ^testing.T) {
 	if !ok {return}
 	s := &f.state
 	theme_delete_press(s, w)
-	testing.expect(t, w.editor.delete_armed)
+	testing.expect(t, theme_delete_prompted(w))
 	app.settings_key(s, w, {key = .Arrow_Down, pressed = true})
-	testing.expect(t, !w.editor.delete_armed)
 	testing.expect_value(t, w.editor.message, "")
 	theme_delete_press(s, w)
+	testing.expect(t, theme_delete_prompted(w), "moving the selection ended the prompt")
+	testing.expect(t, theme.find(s.settings.themes[:], "alpha") != nil)
 	app.settings_key(s, w, {key = .Escape, pressed = true})
-	testing.expect(t, !w.editor.delete_armed)
+	testing.expect_value(t, w.editor.message, "")
 	theme_delete_press(s, w)
-	testing.expect(t, w.editor.delete_armed)
+	testing.expect(t, theme_delete_prompted(w), "Escape ended the prompt")
 	app.run_action(s, w, .Tab_1)
 	testing.expect(t, !app.settings_active(w))
-	testing.expect(t, !w.editor.delete_armed, "leaving Settings ends the prompt")
 	app.run_action(s, w, .Settings_UI)
 	theme_delete_press(s, w)
+	testing.expect(t, theme_delete_prompted(w), "leaving Settings ended the prompt")
 	testing.expect(t, app.settings_load(s, &w.editor))
-	testing.expect(t, !w.editor.delete_armed, "reloading the page ends the prompt")
 	theme_delete_press(s, w)
+	testing.expect(t, theme_delete_prompted(w), "reloading the page ended the prompt")
 	app.reload_settings(s, false)
-	testing.expect(t, !w.editor.delete_armed, "reloading settings ends the prompt")
 	theme_delete_press(s, w)
+	testing.expect(t, theme_delete_prompted(w), "reloading settings ended the prompt")
 	app.run_action(s, w, .Close_Tab)
 	testing.expect(t, !views.editor_loaded(&w.editor))
-	testing.expect(t, !w.editor.delete_armed, "closing Settings ends the prompt")
 	testing.expect(t, theme.find(s.settings.themes[:], "alpha") != nil)
 	testing.expect_value(t, s.settings.theme.name, "alpha")
 }

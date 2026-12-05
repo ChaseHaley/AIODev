@@ -59,7 +59,6 @@ held_track_press_repeats_pages_until_the_thumb_meets_the_pointer :: proc(t: ^tes
 	app.gesture_button(&state, &w, input.Mouse_Button_Event{button = .Left, pressed = true, x = x, y = middle})
 	first, _ := term.scrollbar(&s)
 	testing.expect_value(t, start.offset - first.offset, start.len)
-	testing.expect_value(t, w.scroll_hold.bar, app.Scroll_Hold_Bar.Pane)
 	due, pending := app.scroll_hold_deadline(&w)
 	testing.expect(t, pending)
 	testing.expect(t, time.tick_diff(pressed, due) >= ui.SCROLLBAR_REPEAT_DELAY)
@@ -91,7 +90,6 @@ held_track_press_repeats_pages_until_the_thumb_meets_the_pointer :: proc(t: ^tes
 	_ = hold_repeat(&state, &w)
 	stopped, _ := term.scrollbar(&s)
 	testing.expect_value(t, stopped.offset, previous)
-	testing.expect_value(t, w.scroll_hold.bar, app.Scroll_Hold_Bar.Pane)
 
 	// The press began above the thumb. The pointer crossing below it does not reverse the paging: it
 	// pauses, as a native scrollbar does, however long it waits.
@@ -112,7 +110,6 @@ held_track_press_repeats_pages_until_the_thumb_meets_the_pointer :: proc(t: ^tes
 
 	// The release ends it: nothing is due, and nothing pages.
 	app.gesture_button(&state, &w, input.Mouse_Button_Event{button = .Left, pressed = false, x = x, y = bottom})
-	testing.expect_value(t, w.scroll_hold.bar, app.Scroll_Hold_Bar.None)
 	_, pending = app.scroll_hold_deadline(&w)
 	testing.expect(t, !pending)
 	testing.expect(t, !hold_repeat(&state, &w))

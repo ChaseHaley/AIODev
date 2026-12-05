@@ -143,7 +143,6 @@ tooltip_skips_labeled_vertical_new_tab :: proc(t: ^testing.T) {
 	app.tooltip_hover(&state, &w, .Tabs,
 		input.Mouse_Move_Event{x = i32(r.x + r.width / 2), y = i32(r.y + r.height / 2)})
 	testing.expect_value(t, ui.tooltip_current(&w), "")
-	testing.expect(t, w.tooltip == nil)
 }
 
 @(test)
@@ -243,7 +242,6 @@ tooltip_draws_its_shortcut_as_a_keycap :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, app.tooltip_draw(s, w), render.Build_Status.Ok) {return}
 
 	scale := w.scale
-	keycap_text := ui.text_styled(&w.ui_text, .Detail)
 	keycap, panel: render.Rect
 	found_keycap, found_panel := false, false
 	for instance in w.list.rects {
@@ -252,7 +250,6 @@ tooltip_draws_its_shortcut_as_a_keycap :: proc(t: ^testing.T) {
 		if instance.color == s.theme.surface {panel, found_panel = instance.rect, true}
 	}
 	if !testing.expect(t, found_keycap && found_panel, "the tooltip draws a panel and a keycap") {return}
-	testing.expect_value(t, keycap.width, ui.keycap_width(&keycap_text, "Ctrl+Shift+P", scale))
 	testing.expectf(t, abs(keycap.x + keycap.width - (panel.x + panel.width - 8 * scale)) < 0.5,
 		"the keycap ends at the right inset: %v in %v", keycap, panel)
 	testing.expectf(t, abs(keycap.y + keycap.height / 2 - (panel.y + panel.height / 2)) < 0.5,

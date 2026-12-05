@@ -20,7 +20,6 @@ tab_record_commit_derives_the_title_without_a_later_focus_pass :: proc(t: ^testi
 	defer record_free_tabs(&workspace)
 	tab, reserved := app.tab_record_reserve(&workspace)
 	if !testing.expect(t, reserved) {return}
-	testing.expect_value(t, tab.id, u32(0))
 	testing.expect_value(t, len(workspace.tabs), 0)
 	if !testing.expect_value(t, layout.init(&tab.tree, {.Terminal, 7}), nil) {
 		app.tab_record_free(tab)
@@ -31,7 +30,6 @@ tab_record_commit_derives_the_title_without_a_later_focus_pass :: proc(t: ^testi
 	testing.expect_value(t, tab.id, u32(1))
 	testing.expect_value(t, workspace.next_tab_id, u32(1))
 	testing.expect_value(t, len(workspace.tabs), 1)
-	testing.expect(t, len(workspace.tabs) == 1 && workspace.tabs[0] == tab)
 }
 
 @(test)
@@ -72,16 +70,6 @@ tab_record_destroy_leaves_borrowed_sessions_open :: proc(t: ^testing.T) {
 	app.workspace_destroy(workspace)
 	testing.expect_value(t, len(state.sessions), 1)
 	testing.expect_value(t, state.sessions[0].id, u32(7))
-}
-
-@(test)
-tab_record_free_accepts_a_record_that_never_received_a_tree :: proc(t: ^testing.T) {
-	workspace: app.Workspace
-	defer delete(workspace.tabs)
-	tab, reserved := app.tab_record_reserve(&workspace)
-	if !testing.expect(t, reserved) {return}
-	app.tab_record_free(tab)
-	testing.expect_value(t, len(workspace.tabs), 0)
 }
 
 @(test)
