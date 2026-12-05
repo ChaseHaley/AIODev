@@ -93,34 +93,29 @@ tab_drag_apply_slot :: proc(app: ^App, w: ^Window, slot: int) -> bool {
 	count := 0
 	for tab, i in d.order {marked[i] = tab.marked; if tab.marked {count += 1}}
 	if len(d.order) - count <= 0 {return false}
-	order, order_error := make([]int, len(d.order), context.temp_allocator)
+	indices, indices_error := make([]int, len(d.order), context.temp_allocator)
+	if indices_error !=
+	   nil {tab_drag_cancel(app, w); notify(app, .Error, "Could not move tabs."); return false}
+	if !ui.tab_marked_order(marked, slot, indices) {return false}
+	order, order_error := make([]^Tab, len(d.order), context.temp_allocator)
 	if order_error !=
 	   nil {tab_drag_cancel(app, w); notify(app, .Error, "Could not move tabs."); return false}
-	if !ui.tab_marked_order(marked, slot, order) {return false}
-	for original, to in order {
-		for tab, from in w.workspace.tabs {
-			if tab == d.order[original] {tab_move(app, w, from, to); break}
-		}
-	}
+	for original, to in indices {order[to] = d.order[original]}
+	tabs_apply_order(app, w, order)
 	w.dirty = true
 	return true
 }
 
-// How many tabs come before a block of tabs starting `edge` into the strip's pixels or the rail's rows, not
-// counting the marked tabs when they are the block, `carried`. A tab comes before once the block's start
-// passes its middle; a folded group's tabs have no width, so they pass with their chip, together. `unit` is
-// a tab's width in those units.
+// How many tabs come before a block of tabs starting `edge` into the strip's pixels or the rail's rows. A
+// tab comes before once the block's start passes its middle; a folded group's tabs have no width, so they
+// pass with their chip, together. `unit` is a tab's width in those units.
 @(private)
-tab_drag_slot :: proc(w: ^Window, layout: Tab_Layout, edge, unit, scale: f32, carried := true) -> int {
-	slot, lifted := 0, 0
-	for tab, i in w.workspace.tabs {
-		if carried && tab.marked {
-			if tab_shown(w.workspace, i) {lifted += 1}
-			continue
-		}
+tab_drag_slot :: proc(w: ^Window, layout: Tab_Layout, edge, unit, scale: f32) -> int {
+	slot := 0
+	for i in 0 ..< len(w.workspace.tabs) {
 		if i >= len(layout.places) {break}
 		place := layout.places[i]
-		start := (place.slot - f32(lifted)) * unit + place.offset * scale
+		start := place.slot * unit + place.offset * scale
 		middle := start + (tab_shown(w.workspace, i) ? unit / 2 : 0)
 		if edge >= middle {slot += 1}
 	}
@@ -286,9 +281,7 @@ tab_drag_cancel :: proc(app: ^App, w: ^Window) {
 // Puts an ended tab drag's tabs back in their order and lets go of everything it held.
 @(private)
 tab_drag_abandon :: proc(app: ^App, w: ^Window, a: ^Drag_Active) {
-	for tab, to in a.carry.(Tab_Carry).order {
-		for current, from in w.workspace.tabs {if current == tab {tab_move(app, w, from, to); break}}
-	}
+	tabs_apply_order(app, w, a.carry.(Tab_Carry).order[:])
 	drag_let_go(app, w, a)
 }
 

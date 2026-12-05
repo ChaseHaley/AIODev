@@ -417,22 +417,46 @@ drag_end :: proc(w: ^Window) -> Drag {
 	return d
 }
 
+// A destination's gap for the window that takes what the drag carries: items land there at `slot`, and
+// `marked` counts the drag's marked tabs rather than one.
+@(private = "file")
+Drag_Gap :: struct {
+	window: input.Window_Id,
+	slot:   int,
+	marked: bool,
+}
+
+// The one change of an active drag's destination: the gap the old destination opened closes when the new
+// one does not open it too, the new one opens, and what the next destination does not hold is let go.
+@(private)
+drag_retarget :: proc(
+	app: ^App,
+	w: ^Window,
+	a: ^Drag_Active,
+	was, now: Maybe(Drag_Gap),
+	next_held: Maybe(Drop_Workspace_Dropdown),
+	tear_off: bool,
+) {
+	if gap, had := was.?; had {
+		if next, still := now.?; !still || next.window != gap.window {
+			tab_incoming_set(app, gap.window, {})
+		}
+	}
+	if gap, has := now.?; has {
+		count := gap.marked ? tabs_marked_count(w.workspace) : 1
+		tab_incoming_set(app, gap.window, {source = w.id, count = count, slot = gap.slot})
+	}
+	drag_destination_leave(app, w, a, next_held, tear_off)
+}
+
 // The only change of an active pane drag's destination: a new tab among a window's tabs opens their gap,
 // and leaving it closes the gap.
 pane_drag_retarget :: proc(app: ^App, w: ^Window, a: ^Drag_Active, next: Pane_Destination) {
 	carry := &a.carry.(Pane_Carry)
-	if gap, was := pane_drop_gap(carry.destination); was {
-		if now, still := pane_drop_gap(next); !still || now.window != gap.window {
-			tab_incoming_set(app, gap.window, {})
-		}
-	}
-	if gap, is := pane_drop_gap(next); is {
-		tab_incoming_set(app, gap.window, {source = w.id, count = 1, slot = gap.index})
-	}
 	next_held: Maybe(Drop_Workspace_Dropdown)
 	if held, holds := next.(Drop_Workspace_Dropdown); holds {next_held = held}
 	_, tear_off := next.(Drop_Tear_Off)
-	drag_destination_leave(app, w, a, next_held, tear_off)
+	drag_retarget(app, w, a, pane_gap(carry.destination), pane_gap(next), next_held, tear_off)
 	carry.destination = next
 }
 
@@ -443,24 +467,31 @@ pane_drop_gap :: proc(destination: Pane_Destination) -> (Pane_Drop, bool) {
 	return drop, placed && drop.place == .New_Tab
 }
 
+// The gap a pane destination opens for a new tab among its window's tabs.
+@(private = "file")
+pane_gap :: proc(destination: Pane_Destination) -> Maybe(Drag_Gap) {
+	drop, placed := pane_drop_gap(destination)
+	if !placed {return nil}
+	return Drag_Gap{window = drop.window, slot = drop.index}
+}
+
 // The only change of an active tab drag's destination: the window offered the tabs opens its gap, and one
 // no longer offered them closes it.
 tab_drag_retarget :: proc(app: ^App, w: ^Window, a: ^Drag_Active, next: Tab_Destination) {
 	carry := &a.carry.(Tab_Carry)
-	if offer, was := carry.destination.(Drop_Other_Window); was {
-		if now, still := next.(Drop_Other_Window); !still || now.window != offer.window {
-			tab_incoming_set(app, offer.window, {})
-		}
-	}
-	if offer, is := next.(Drop_Other_Window); is {
-		count := tabs_marked_count(w.workspace)
-		tab_incoming_set(app, offer.window, {source = w.id, count = count, slot = offer.slot})
-	}
 	next_held: Maybe(Drop_Workspace_Dropdown)
 	if held, holds := next.(Drop_Workspace_Dropdown); holds {next_held = held}
 	_, tear_off := next.(Drop_Tear_Off)
-	drag_destination_leave(app, w, a, next_held, tear_off)
+	drag_retarget(app, w, a, tab_gap(carry.destination), tab_gap(next), next_held, tear_off)
 	carry.destination = next
+}
+
+// The gap a tab destination opens for the tabs at its window's slot.
+@(private = "file")
+tab_gap :: proc(destination: Tab_Destination) -> Maybe(Drag_Gap) {
+	offer, offered := destination.(Drop_Other_Window)
+	if !offered {return nil}
+	return Drag_Gap{window = offer.window, slot = offer.slot, marked = true}
 }
 
 // What leaving the current destination lets go of, whatever the drag carries: a dropdown the next one does

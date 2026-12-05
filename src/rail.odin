@@ -340,14 +340,7 @@ rail_tab_row :: proc(w: ^Window, index: int) -> f32 {
 // The tab whose row is under the point, or -1. Dragged tabs draw above the rest, so they hit first.
 rail_tab_hit :: proc(w: ^Window, layout: views.Rail_Layout, x, y: f32) -> int {
 	if !render.rect_contains(layout.list, x, y) {return -1}
-	for pass in 0 ..< 2 {
-		for index := rail_tab_count(w) - 1; index >= 0; index -= 1 {
-			foreground := tab_drag_active(w) && w.workspace.tabs[index].marked
-			if foreground != (pass == 0) || !tab_shown(w.workspace, index) {continue}
-			if render.rect_contains(rail_tab_rect(w, layout, index), x, y) {return index}
-		}
-	}
-	return -1
+	return tab_hit_scan(w, rail_tab_count(w), x, y, false, {}, layout)
 }
 
 rail_tab_interaction_hit :: proc(w: ^Window, x, y: f32, button: input.Mouse_Button) -> Tab_Interaction_Hit {
@@ -357,11 +350,10 @@ rail_tab_interaction_hit :: proc(w: ^Window, x, y: f32, button: input.Mouse_Butt
 	if views.rail_footer_hit(layout, x, y) {
 		if button == .Left && views.rail_profile_hit(layout, x, y) {
 			tile := rail_profile_rect(w)
-			anchor := [2]f32{tile.x, tile.y + tile.height}
-			return {target = Tab_Chrome_Profiles{}, inside = true, menu_anchor = anchor}
+			return tab_target_hit(Tab_Chrome_Profiles{}, {tile.x, tile.y + tile.height}, false)
 		}
 		tile := views.rail_footer_tile(layout)
-		return {target = Tab_Chrome_New{}, inside = true, menu_anchor = {tile.x, tile.y + tile.height}}
+		return tab_target_hit(Tab_Chrome_New{}, {tile.x, tile.y + tile.height}, false)
 	}
 	index := rail_tab_hit(w, layout, x, y)
 	if index < 0 {
@@ -369,14 +361,13 @@ rail_tab_interaction_hit :: proc(w: ^Window, x, y: f32, button: input.Mouse_Butt
 		for run in tab_layout(nil, w, false).runs {
 			chip := tab_chip_rail_rect(w, layout, run)
 			if render.rect_contains(chip, x, y) {
-				anchor := [2]f32{x, chip.y + chip.height}
-				return {target = Tab_Chrome_Group{run.group.id}, inside = true, menu_anchor = anchor}
+				return tab_target_hit(Tab_Chrome_Group{run.group.id}, {x, chip.y + chip.height}, false)
 			}
 		}
 		return {inside = true}
 	}
 	close := render.rect_contains(rail_tab_close_rect(w, layout, index), x, y)
-	return {target = tab_chrome_tab(w, index), inside = true, close = close}
+	return tab_target_hit(tab_chrome_tab(w, index), {}, close)
 }
 
 @(require_results)
@@ -539,8 +530,7 @@ rail_chip_draw :: proc(
 rail_fold_rect :: proc(app: ^App, w: ^Window, layout: views.Rail_Layout, run: Tab_Run) -> render.Rect {
 	s := w.scale
 	row := tab_chip_rail_rect(w, layout, run)
-	count := 0
-	for tab in w.workspace.tabs {if tab.group == run.group.id {count += 1}}
+	_, count := tab_group_span(w.workspace, run.group.id)
 	inset := views.TAB_TRAY_INSET * s
 	tray := render.Rect {
 		row.x - inset,
@@ -548,11 +538,7 @@ rail_fold_rect :: proc(app: ^App, w: ^Window, layout: views.Rail_Layout, run: Ta
 		row.width + 2 * inset,
 		row.height - inset + f32(count) * layout.row_height,
 	}
-	chip := tab_chip(app, w, run.group, true)
-	height := ui.HEIGHT_COMPACT * s
-	width := views.tab_chip_width(&w.ui_text, chip, s, row.width)
-	closed := render.Rect{row.x, row.y + (row.height - height) / 2, width, height}
-	return views.tab_tray_fold_rect(closed, tray, w.fold.value)
+	return tab_group_fold_shape(app, w, run, row, tray, row.width)
 }
 
 rail_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {

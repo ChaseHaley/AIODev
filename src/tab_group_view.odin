@@ -212,6 +212,23 @@ strip_chip_rest_rect :: proc(
 	return {right - width, 0, width, bar.height}
 }
 
+// Where a folding group's tray lies, from its open `tray` and its `chip` rect, by how open it is: the folded
+// chip's width, `widest` pixels at most, in the chip's middle.
+@(private)
+tab_group_fold_shape :: proc(
+	app: ^App,
+	w: ^Window,
+	run: Tab_Run,
+	chip: render.Rect,
+	tray: render.Rect,
+	widest: f32,
+) -> render.Rect {
+	height := ui.HEIGHT_COMPACT * w.scale
+	width := views.tab_chip_width(&w.ui_text, tab_chip(app, w, run.group, true), w.scale, widest)
+	closed := render.Rect{chip.x, chip.y + (chip.height - height) / 2, width, height}
+	return views.tab_tray_fold_rect(closed, tray, w.fold.value)
+}
+
 // Where folding group `run`'s tray lies in the strip: from its tray at rest open, its chip and its tabs, to
 // its chip folded, by how open the group is, so it gathers from the bottom right into the chip's top left
 // corner and spreads back out the same way, closing its height as it closes its length (WORK-454).
@@ -224,16 +241,12 @@ strip_fold_rect :: proc(
 ) -> render.Rect {
 	s := w.scale
 	chip := strip_chip_rest_rect(w, bar, layout, run)
-	count := 0
-	for tab in w.workspace.tabs {if tab.group == run.group.id {count += 1}}
+	_, count := tab_group_span(w.workspace, run.group.id)
 	y, height := views.tab_tray_band(bar.height, s)
 	widest := views.TAB_CHIP_MAX_WIDTH * s
 	open := views.tab_chip_width(&w.ui_text, tab_chip(app, w, run.group, false), s, widest)
 	tray := render.Rect{chip.x, y, open + views.TAB_CHIP_MARGIN * s + f32(count) * bar.tab_width, height}
-	folded := ui.HEIGHT_COMPACT * s
-	width := views.tab_chip_width(&w.ui_text, tab_chip(app, w, run.group, true), s, widest)
-	closed := render.Rect{chip.x, (bar.height - folded) / 2, width, folded}
-	return views.tab_tray_fold_rect(closed, tray, w.fold.value)
+	return tab_group_fold_shape(app, w, run, chip, tray, widest)
 }
 
 // While tab `index`'s group folds or unfolds, its tabs slide into or out of the chip, shown only between the

@@ -1,6 +1,8 @@
 package main
 
 import "cosmos:input"
+import "aio:views"
+import "cosmos:render"
 import "cosmos:ui"
 import "cosmos:host"
 
@@ -35,6 +37,46 @@ Tab_Interaction_Hit :: struct {
 	inside:      bool,
 	close:       bool,
 	menu_anchor: [2]f32,
+}
+
+// What a chrome target under a point does: a tab marks its close button, and a menu target opens its menu
+// anchored at `anchor`.
+@(private)
+tab_target_hit :: proc(target: Tab_Chrome_Target, anchor: [2]f32, close: bool) -> Tab_Interaction_Hit {
+	hit := Tab_Interaction_Hit{target = target, inside = true}
+	switch _ in target {
+	case Tab_Chrome_Tab:
+		hit.close = close
+	case Tab_Chrome_New, Tab_Chrome_Group, Tab_Chrome_Profiles:
+		hit.menu_anchor = anchor
+	}
+	return hit
+}
+
+// The tab whose room holds a point in the strip's `bar`, or vertically in the rail's `layout`, dragged tabs
+// above the rest: -1 for none. The caller has checked the point lies in the strip or rail.
+@(private)
+tab_hit_scan :: proc(
+	w: ^Window,
+	count: int,
+	x, y: f32,
+	horizontal: bool,
+	bar: views.Tab_Bar,
+	rail: views.Rail_Layout,
+) -> int {
+	for pass in 0 ..< 2 {
+		for index := count - 1; index >= 0; index -= 1 {
+			foreground := tab_drag_active(w) && w.workspace.tabs[index].marked
+			if foreground != (pass == 0) || !tab_shown(w.workspace, index) {continue}
+			if horizontal {
+				r := tab_strip_rect(w, bar, index)
+				if x >= r.x && x < r.x + r.width {return index}
+			} else if render.rect_contains(rail_tab_rect(w, rail, index), x, y) {
+				return index
+			}
+		}
+	}
+	return -1
 }
 
 // The target naming tab `index` of the window's workspace.

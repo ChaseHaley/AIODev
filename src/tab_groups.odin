@@ -248,8 +248,8 @@ tab_order_with_block :: proc(workspace: ^Workspace, block: []^Tab, after: u32) -
 }
 
 // Puts w's tabs in `order`, a reordering of them, one tab_move at a time so their places animate there.
-@(private = "file")
-tab_order_apply :: proc(app: ^App, w: ^Window, order: []^Tab) {
+@(private)
+tabs_apply_order :: proc(app: ^App, w: ^Window, order: []^Tab) {
 	for tab, to in order {
 		for current, from in w.workspace.tabs {if current == tab {tab_move(app, w, from, to); break}}
 	}
@@ -293,7 +293,7 @@ tab_group_create :: proc(app: ^App, w: ^Window, index: int, name := "") -> ^Tab_
 	workspace.next_group_id += 1
 	id := workspace.next_group_id
 	append(&workspace.groups, Tab_Group{id = id, name = owned, color = color})
-	tab_order_apply(app, w, order)
+	tabs_apply_order(app, w, order)
 	tab_groups_assign(workspace, block, id)
 	tab_groups_changed(app, w)
 	return tab_group_find(workspace, id)
@@ -306,7 +306,7 @@ tab_group_add :: proc(app: ^App, w: ^Window, index: int, id: u32) {
 	block := tab_group_scope(workspace, index)
 	order := tab_order_with_block(workspace, block, id)
 	if order == nil {return}
-	tab_order_apply(app, w, order)
+	tabs_apply_order(app, w, order)
 	tab_groups_assign(workspace, block, id)
 	if tab := selected_tab(workspace); tab != nil && slice.contains(block, tab) {
 		_ = tab_group_reveal(workspace, workspace.selected)
@@ -326,7 +326,7 @@ tab_group_remove :: proc(app: ^App, w: ^Window, index: int) {
 		for tab in scope {if tab.group == id {append(&block, tab)}}
 		order := tab_order_with_block(workspace, block[:], id)
 		if order == nil {return}
-		tab_order_apply(app, w, order)
+		tabs_apply_order(app, w, order)
 		tab_groups_assign(workspace, block[:], 0)
 	}
 	tab_groups_changed(app, w)

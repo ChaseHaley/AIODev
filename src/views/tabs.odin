@@ -448,8 +448,8 @@ tab_progress_draw :: proc(
 // The selected tab's underline under the tab drawn at `x`, raised by the tab's hover `lift`: 4 DIPs above
 // its tile's bottom edge.
 tab_underline_rect :: proc(bar: Tab_Bar, x, lift, scale: f32) -> render.Rect {
-	y := 30 * scale - lift
-	if bar.style.standing {y = bar.y + bar.height - 4 * scale - lift}
+	tile := tab_tile_rect(bar, x, bar.tab_width, lift, scale)
+	y := tile.y + tile.height - 4 * scale
 	return {x + 10 * scale, y, max(0, bar.tab_width - 20 * scale), 2 * scale}
 }
 

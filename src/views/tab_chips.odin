@@ -138,6 +138,12 @@ tab_chip_tail :: proc(text: ^ui.Text, chip: Tab_Chip, scale: f32) -> f32 {
 	return tail
 }
 
+// The room a folded chip takes after its name: the gap before its count and the count's tail.
+@(private = "file")
+tab_chip_tail_room :: proc(text: ^ui.Text, chip: Tab_Chip, scale: f32) -> f32 {
+	return chip.folded ? ui.SPACE_1 * scale + tab_chip_tail(text, chip, scale) : 0
+}
+
 // The chip's width in pixels: its name between insets, at most `widest` pixels in all, else a square holding
 // a dot of its colour, then what a folded chip adds.
 tab_chip_width :: proc(text: ^ui.Text, chip: Tab_Chip, scale, widest: f32) -> f32 {
@@ -145,7 +151,7 @@ tab_chip_width :: proc(text: ^ui.Text, chip: Tab_Chip, scale, widest: f32) -> f3
 	tail := tab_chip_tail(text, chip, scale)
 	if chip.name == "" {return ui.HEIGHT_COMPACT * scale + (chip.folded ? tail + inset : 0)}
 	strong := ui.text_styled(text, .Strong)
-	extra := chip.folded ? ui.SPACE_1 * scale + tail : 0
+	extra := tab_chip_tail_room(text, chip, scale)
 	return min(max(0, widest - extra), ui.text_width(&strong, chip.name) + 2 * inset) + extra
 }
 
@@ -171,7 +177,6 @@ tab_chip_draw :: proc(
 		ui.draw_rect(list, {rect = r, color = edge, radius = radius, stroke = scale})
 	}
 	inset := ui.CONTROL_INSET * scale
-	tail := tab_chip_tail(text, chip, scale)
 	x := r.x + height
 	if chip.name == "" {
 		size := ui.SPACE_2 * scale
@@ -180,7 +185,7 @@ tab_chip_draw :: proc(
 	} else {
 		strong := ui.text_styled(text, .Strong)
 		baseline := r.y + (height - strong.line_height) / 2 + strong.ascent
-		room := r.width - 2 * inset - (chip.folded ? ui.SPACE_1 * scale + tail : 0)
+		room := r.width - 2 * inset - tab_chip_tail_room(text, chip, scale)
 		label := min(ui.text_width(&strong, chip.name), max(0, room))
 		if result := ui.draw_fading_text(&strong, list, chip.name, r.x + inset, baseline, chip.color, label);
 		   result != .Ok {return result}

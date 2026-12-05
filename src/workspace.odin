@@ -320,11 +320,9 @@ tab_move_marked :: proc(app: ^App, w: ^Window, end: bool) {
 	slot := 0
 	for tab, i in order {marked[i] = tab.marked; if end && !tab.marked {slot += 1}}
 	if !ui.tab_marked_order(marked, slot, indices) {return}
-	for original, to in indices {
-		for current, from in w.workspace.tabs {
-			if current == order[original] {tab_move(app, w, from, to); break}
-		}
-	}
+	desired := make([]^Tab, len(order), context.temp_allocator)
+	for original, to in indices {desired[to] = order[original]}
+	tabs_apply_order(app, w, desired)
 	moved := make([dynamic]^Tab, 0, len(order), context.temp_allocator)
 	for tab in w.workspace.tabs {if tab.marked {append(&moved, tab)}}
 	tab_groups_settle(w.workspace, moved[:])

@@ -6,6 +6,8 @@ import "cosmos:ui"
 HEADER_HEIGHT :: ui.HEIGHT_TOOLBAR
 @(private = "file")
 HEADER_TITLE_MINIMUM :: f32(40)
+// A header status pill's room around its text: SPACE_2, the glyph, SPACE_1, SPACE_2.
+HEADER_STATUS_PAD :: ui.SPACE_2 + ui.ICON_INDICATOR + ui.SPACE_1 + ui.SPACE_2
 
 // A header's geometry for its owner's button set E, whose order runs left to right.
 Header_Layout :: struct($E: typeid) {
@@ -192,7 +194,7 @@ header_status_update :: proc(m: ^ui.Motion, aside, enabled: bool, frame: ui.Fram
 // SPACE_1, and the text.
 header_status_width :: proc(text: ^ui.Text, status_text: string, scale: f32) -> f32 {
 	small := ui.text_styled(text, .Detail)
-	return ui.text_width(&small, status_text) + (ui.SPACE_2 + 12 + ui.SPACE_1 + ui.SPACE_2) * scale
+	return ui.text_width(&small, status_text) + HEADER_STATUS_PAD * scale
 }
 
 // The width of a header's mode pill for `label`, inset SPACE_2 at its ends.
@@ -247,7 +249,7 @@ header_draw :: proc(
 	width := l.title.width
 	status_right_used: f32
 	if status.glyph != .None {
-		pad := (ui.SPACE_2 + 12 + ui.SPACE_1 + ui.SPACE_2) * scale
+		pad := HEADER_STATUS_PAD * scale
 		pill: render.Rect
 		pill, width = header_status_layout(l, header_status_width(text, status_text, scale), scale, status_aside)
 		if pill.width > 0 {
@@ -255,11 +257,12 @@ header_draw :: proc(
 			tint := status_color(theme, status.glyph)
 			tint.a *= status.dim ? 0.08 : 0.16
 			ui.draw_rect(list, {rect = pill, color = tint, radius = pill.height / 2})
+			glyph := ui.ICON_INDICATOR * scale
 			if result := status_glyph_draw(
 				list,
 				text,
 				theme,
-				{pill.x + ui.SPACE_2 * scale, pill.y + (pill.height - 12 * scale) / 2, 12 * scale, 12 * scale},
+				{pill.x + ui.SPACE_2 * scale, pill.y + (pill.height - glyph) / 2, glyph, glyph},
 				status,
 				status_phase,
 				scale,
@@ -270,7 +273,7 @@ header_draw :: proc(
 				&small,
 				list,
 				status_text,
-				pill.x + (ui.SPACE_2 + 12 + ui.SPACE_1) * scale,
+				pill.x + (HEADER_STATUS_PAD - ui.SPACE_2) * scale,
 				pill.y + (pill.height - small.line_height) / 2 + small.ascent,
 				ink,
 				max(0, pill.width - pad),

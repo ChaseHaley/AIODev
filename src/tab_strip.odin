@@ -97,13 +97,8 @@ tab_strip_close_rect :: proc(w: ^Window, bar: views.Tab_Bar, index: int) -> rend
 
 window_tab_hit :: proc(app: ^App, w: ^Window, bar: views.Tab_Bar, x, y: f32) -> Tab_Chrome_Target {
 	if x < bar.x || x >= bar.x + bar.width || y < 0 || y >= bar.height {return nil}
-	for pass in 0 ..< 2 {
-		for i := bar.count - 1; i >= 0; i -= 1 {
-			foreground := tab_drag_active(w) && w.workspace.tabs[i].marked
-			if foreground != (pass == 0) || !tab_shown(w.workspace, i) {continue}
-			r := tab_strip_rect(w, bar, i)
-			if x >= r.x && x < r.x + r.width {return tab_chrome_tab(w, i)}
-		}
+	if index := tab_hit_scan(w, bar.count, x, y, true, bar, {}); index >= 0 {
+		return tab_chrome_tab(w, index)
 	}
 	for run in tab_layout(app, w, true).runs {
 		chip := tab_chip_strip_rect(w, bar, run)
@@ -132,16 +127,14 @@ strip_tab_interaction_hit :: proc(
 	if y >= bar.height {return {}}
 	chevron := tab_chevron_rect(app, w)
 	if button == .Left && x >= chevron.x && x < chevron.x + chevron.width {
-		anchor := [2]f32{x, chevron.y + chevron.height}
-		return {target = Tab_Chrome_Profiles{}, inside = true, menu_anchor = anchor}
+		return tab_target_hit(Tab_Chrome_Profiles{}, {x, chevron.y + chevron.height}, false)
 	}
-	hit := Tab_Interaction_Hit{target = window_tab_hit(app, w, bar, x, y), inside = true}
-	#partial switch _ in hit.target {
-	case Tab_Chrome_New: hit.menu_anchor = {x, bar.height}
-	case Tab_Chrome_Tab: hit.close = window_tab_close_hit(app, w, bar, x, y) >= 0
-	case Tab_Chrome_Group: hit.menu_anchor = {x, bar.height}
+	target := window_tab_hit(app, w, bar, x, y)
+	close := false
+	if _, on_tab := target.(Tab_Chrome_Tab); on_tab {
+		close = window_tab_close_hit(app, w, bar, x, y) >= 0
 	}
-	return hit
+	return tab_target_hit(target, {x, bar.height}, close)
 }
 
 // The rightmost point the title chrome claims before the native caption buttons start.
