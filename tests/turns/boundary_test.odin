@@ -102,40 +102,6 @@ a_new_turn_after_an_end_starts_clean :: proc(t: ^testing.T) {
 }
 
 @(test)
-main_status_prefers_the_empty_id :: proc(t: ^testing.T) {
-	records := [?]turns.Record_Status{{"build", .Working, 900}, {"", .Idle, 1}, {"other", .Done, 800}}
-	state, ok := turns.main_status(records[:])
-	testing.expect(t, ok)
-	testing.expect_value(t, state, turns.Status_State.Idle)
-}
-
-@(test)
-main_status_without_an_empty_id_takes_the_latest_top_level_record :: proc(t: ^testing.T) {
-	records := [?]turns.Record_Status{{"a", .Done, 10}, {"b", .Working, 30}, {"c", .Error, 20}}
-	state, ok := turns.main_status(records[:])
-	testing.expect(t, ok)
-	testing.expect_value(t, state, turns.Status_State.Working)
-}
-
-@(test)
-main_status_ignores_nested_records :: proc(t: ^testing.T) {
-	records := [?]turns.Record_Status{{"a/sub", .Working, 99}, {"a", .Done, 10}, {"b/c/d", .Error, 100}}
-	state, ok := turns.main_status(records[:])
-	testing.expect(t, ok)
-	testing.expect_value(t, state, turns.Status_State.Done)
-
-	only_nested := [?]turns.Record_Status{{"a/sub", .Working, 99}}
-	_, ok = turns.main_status(only_nested[:])
-	testing.expect(t, !ok)
-}
-
-@(test)
-main_status_of_nothing_is_none :: proc(t: ^testing.T) {
-	_, ok := turns.main_status(nil)
-	testing.expect(t, !ok)
-}
-
-@(test)
 status_signal_reports_changes_of_the_main_status :: proc(t: ^testing.T) {
 	signal, ok := turns.status_signal(.Idle, false, .Idle, false)
 	testing.expect(t, !ok)

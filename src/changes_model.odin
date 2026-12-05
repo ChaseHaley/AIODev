@@ -51,10 +51,9 @@ changes_hooks_missing :: proc(directories: [agent.Harness]string) -> bool {
 
 @(private = "file")
 hooks_file_missing :: proc(directory: string, harness: agent.Harness) -> bool {
-	table := agent.HARNESS_HOOKS
-	hooks := table[harness]
-	if hooks.file == "" || directory == "" || !os.is_dir(directory) {return false}
-	path, err := filepath.join({directory, hooks.file}, context.temp_allocator)
+	if !agent.harness_hooked(harness) || directory == "" || !os.is_dir(directory) {return false}
+	hooks := agent.HARNESS_HOOKS
+	path, err := filepath.join({directory, hooks[harness].file}, context.temp_allocator)
 	if err != nil {return false}
 	data, read_error := os.read_entire_file(path, context.temp_allocator)
 	if read_error != nil {return true}
@@ -74,9 +73,8 @@ changes_hooks_sync :: proc(app: ^App, model: ^Changes_Model) {
 	}
 	if !app.hooks_checked {
 		directories: [agent.Harness]string
-		table := agent.HARNESS_HOOKS
 		for harness in agent.Harness {
-			if table[harness].file != "" {directories[harness] = agent.harness_hooks_directory(harness)}
+			if agent.harness_hooked(harness) {directories[harness] = agent.harness_hooks_directory(harness)}
 		}
 		app.hooks_missing = changes_hooks_missing(directories)
 		app.hooks_checked = true

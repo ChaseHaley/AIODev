@@ -284,16 +284,22 @@ turn_state :: proc(state: term.Program_Status_State) -> turns.Status_State {
 	return .Idle
 }
 
-@(private, require_results)
-turn_records :: proc(statuses: []term.Program_Status) -> []turns.Record_Status {
-	records := make([]turns.Record_Status, len(statuses), context.temp_allocator)
+// The record a pane's turn follows: the agent's own, else the most recently updated top-level one, so a
+// subagent's status never ends the main agent's turn. -1 when none is.
+@(require_results)
+turn_main_index :: proc(statuses: []term.Program_Status) -> int {
+	best := -1
+	latest: i64
 	for status, i in statuses {
-		records[i] = {status.id, turn_state(status.state), turn_unix_ms(status.updated_at)}
+		if !turns.main_candidate(status.id) {continue}
+		updated := turn_unix_ms(status.updated_at)
+		if best >= 0 && !turns.main_beats(status.id, updated, statuses[best].id, latest) {continue}
+		best, latest = i, updated
 	}
-	return records
+	return best
 }
 
-// The title of the record turns.main_index picks, which only reports its state; "" when none.
+// The title of the record turn_main_index picks; "" when none.
 @(private, require_results)
 turn_main_title :: proc(statuses: []term.Program_Status, main: int) -> string {
 	if main < 0 {return ""}
@@ -316,15 +322,16 @@ turn_rebegun :: proc(previous, next: []term.Program_Status, before, after: int) 
 turn_recorder_status :: proc(app: ^App, entry: ^Session_Entry, previous, next: []term.Program_Status) {
 	rec := &app.turn_recorder
 	if !rec.recording || entry.key == "" {return}
-	previous_records, next_records := turn_records(previous), turn_records(next)
-	before, had_before := turns.main_status(previous_records)
-	after, has_after := turns.main_status(next_records)
+	before_index, after_index := turn_main_index(previous), turn_main_index(next)
+	before, had_before := turns.Status_State{}, before_index >= 0
+	if had_before {before = turn_state(previous[before_index].state)}
+	after, has_after := turns.Status_State{}, after_index >= 0
+	if has_after {after = turn_state(next[after_index].state)}
 	signal, found := turns.status_signal(before, had_before, after, has_after)
 	if !found && !has_after {return}
 	pane := turn_pane_ensure(rec, entry.key)
 	if pane == nil {return}
 	if has_after {turn_warm(app, pane, entry)}
-	before_index, after_index := turns.main_index(previous_records), turns.main_index(next_records)
 	title := turn_main_title(next, after_index)
 	if title == "" {title = turn_main_title(previous, before_index)}
 	if !found {

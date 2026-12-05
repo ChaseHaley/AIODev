@@ -66,33 +66,12 @@ pane_turn_signal :: proc(p: ^Pane_Turn, signal: Pane_Signal, now: i64) -> Bounda
 	return .End
 }
 
-// A mirror of the app's status record, so this package needs no terminal import.
-Record_Status :: struct {
-	id:      string,
-	state:   Status_State,
-	updated: i64,
-}
-
 Status_State :: enum u8 {
 	Idle,
 	Working,
 	Done,
 	Blocked,
 	Error,
-}
-
-// The record a pane's turn follows: the one with an empty id, else the most recently updated top-level
-// record (no '/' in its id), so a subagent's status never ends the main agent's turn. -1 when none is.
-@(require_results)
-main_index :: proc(records: []Record_Status) -> int {
-	best := -1
-	latest: i64
-	for r, i in records {
-		if !main_candidate(r.id) {continue}
-		if best >= 0 && !main_beats(r.id, r.updated, records[best].id, latest) {continue}
-		best, latest = i, r.updated
-	}
-	return best
 }
 
 // Whether a record with `id` may be the pane's main one: the agent itself, or a top-level record rather
@@ -110,14 +89,6 @@ main_beats :: proc(id: string, updated: i64, best_id: string, best_updated: i64)
 	if id == "" {return best_id != ""}
 	if best_id == "" {return false}
 	return updated > best_updated
-}
-
-// The state of the record main_index picks.
-@(require_results)
-main_status :: proc(records: []Record_Status) -> (state: Status_State, ok: bool) {
-	index := main_index(records)
-	if index < 0 {return {}, false}
-	return records[index].state, true
 }
 
 @(private)

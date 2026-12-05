@@ -164,24 +164,42 @@ program_at_root :: proc(app: ^App, processes: []procinfo.Process_Info, root: u32
 	return false
 }
 
+// A process's program name, how it was started and the arguments it was started with, read now: the
+// executable's stem, or the script a launcher runs when it is a known program. `scripted` says the name
+// is that script, whose launcher's icon would show Node or cmd. The launch's strings are in `allocator`.
+@(private, require_results)
+program_reading :: proc(
+	app: ^App,
+	id, root: u32,
+	stem: string,
+	allocator := context.allocator,
+) -> (
+	name: string,
+	launch: agent.Launch,
+	arguments: []string,
+	scripted: bool,
+) {
+	name = stem
+	arguments, _ = procinfo.process_arguments(id, root, context.temp_allocator)
+	if procinfo.is_launcher(stem) {
+		if script := procinfo.process_script(arguments); program_known(app, script) {
+			name, scripted = script, true
+		}
+	}
+	launch = program_launch(app, arguments, stem, allocator)
+	return
+}
+
 // What a program confirmed by a second poll shows: its image, name and command.
 @(private)
 program_adopt :: proc(app: ^App, id, root: u32, stem: string) -> (program: Program_Adopted) {
+	name, launch, arguments, scripted := program_reading(app, id, root, stem)
 	path, ok := procinfo.process_image(id, root)
-	name := stem
-	arguments, _ := procinfo.process_arguments(id, root, context.temp_allocator)
-	if procinfo.is_launcher(stem) {
-		if script := procinfo.process_script(arguments); program_known(app, script) {
-			name = script
-			// The launcher's own icon would show Node or cmd rather than the program.
-			delete(path)
-			path, ok = "", false
-		}
-	}
+	if scripted {delete(path); path, ok = "", false}
 	program.id, program.path = id, ok ? path : ""
 	program_name_set(app, &program, name)
 	program.command = program_command(arguments, stem)
-	program.launch = program_launch(app, arguments, stem)
+	program.launch = launch
 	program.bridge = program_listed(program_bridges[:], stem)
 	return
 }

@@ -228,6 +228,46 @@ strip_ticks :: proc(state: ^app.App, duration: time.Duration) {
 	}
 }
 
+@(test)
+turn_main_index_prefers_the_empty_id :: proc(t: ^testing.T) {
+	records := [?]term.Program_Status {
+		{id = "build", state = .Working, updated_at = time.unix(0, 900_000_000)},
+		{id = "", state = .Idle, updated_at = time.unix(0, 1_000_000)},
+		{id = "other", state = .Done, updated_at = time.unix(0, 800_000_000)},
+	}
+	testing.expect_value(t, app.turn_main_index(records[:]), 1)
+}
+
+@(test)
+turn_main_index_without_an_empty_id_takes_the_latest_top_level_record :: proc(t: ^testing.T) {
+	records := [?]term.Program_Status {
+		{id = "a", state = .Done, updated_at = time.unix(0, 10_000_000)},
+		{id = "b", state = .Working, updated_at = time.unix(0, 30_000_000)},
+		{id = "c", state = .Error, updated_at = time.unix(0, 20_000_000)},
+	}
+	testing.expect_value(t, app.turn_main_index(records[:]), 1)
+}
+
+@(test)
+turn_main_index_ignores_nested_records :: proc(t: ^testing.T) {
+	records := [?]term.Program_Status {
+		{id = "a/sub", state = .Working, updated_at = time.unix(0, 99_000_000)},
+		{id = "a", state = .Done, updated_at = time.unix(0, 10_000_000)},
+		{id = "b/c/d", state = .Error, updated_at = time.unix(0, 100_000_000)},
+	}
+	testing.expect_value(t, app.turn_main_index(records[:]), 1)
+
+	only_nested := [?]term.Program_Status {
+		{id = "a/sub", state = .Working, updated_at = time.unix(0, 99_000_000)},
+	}
+	testing.expect_value(t, app.turn_main_index(only_nested[:]), -1)
+}
+
+@(test)
+turn_main_index_of_nothing_is_none :: proc(t: ^testing.T) {
+	testing.expect_value(t, app.turn_main_index(nil), -1)
+}
+
 // A fake agent runs turns back to back, each writing one new file, as a queued prompt makes it: the next
 // turn starts within the same status refresh as the last one finished, the next refresh, 50 ms or 300 ms
 // later. Every turn is saved alone with its own file.

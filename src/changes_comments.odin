@@ -352,14 +352,16 @@ changes_editor_span :: proc(pane: ^Changes_Pane) -> views.Changes_Span {
 }
 
 // Points the view at the comments, the selection and the editor. Every change calls it, so a hit test
-// before the next frame sees what that frame draws. False when the cards could not be made.
-@(private = "file", require_results)
-changes_comments_sync :: proc(pane: ^Changes_Pane) -> bool {
+// before the next frame sees what that frame draws, and a failure says why rather than leaving the pane
+// with an empty comment layer.
+@(private = "file")
+changes_comments_sync :: proc(pane: ^Changes_Pane) {
 	c := &pane.comments
 	view := &pane.model.view
 	clear(&c.comment_views)
-	ok := reserve(&c.comment_views, len(c.items)) == nil
-	if ok {
+	if reserve(&c.comment_views, len(c.items)) != nil {
+		changes_notice_set(&pane.model, .Failed, "Out of memory.")
+	} else {
 		for item in c.items {
 			detached := item.file < 0
 			partial, first_offset, last_offset := item.fit_partial, item.fit_first, item.fit_last
@@ -395,7 +397,6 @@ changes_comments_sync :: proc(pane: ^Changes_Pane) -> bool {
 	} else {
 		view.send.count = len(c.items)
 	}
-	return ok
 }
 
 // Remembers where the selection is by path, side and line numbers.
@@ -1005,7 +1006,7 @@ changes_comments_press :: proc(
 	case:
 		return false
 	}
-	_ = changes_comments_sync(pane)
+	changes_comments_sync(pane)
 	if c.editing >= 0 && c.editing != editing {changes_editor_reveal(app, w, pane)}
 	w.dirty = true
 	return true
@@ -1030,7 +1031,7 @@ changes_comments_drag :: proc(
 		changes_selection_hold(pane)
 	}
 	if c.selection == before {return false}
-	_ = changes_comments_sync(pane)
+	changes_comments_sync(pane)
 	w.dirty = true
 	return true
 }
@@ -1040,7 +1041,7 @@ changes_comments_release :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	dragged := c.dragging
 	c.dragging = false
 	if dragged && c.by_text {changes_text_settle(pane)}
-	_ = changes_comments_sync(pane)
+	changes_comments_sync(pane)
 	if ui.text_area_release(&c.area) || dragged {w.dirty = true}
 }
 
@@ -1154,7 +1155,7 @@ changes_comments_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, e: inpu
 		}
 	}
 	key_suppress(w, e)
-	_ = changes_comments_sync(pane)
+	changes_comments_sync(pane)
 	if c.editing >= 0 && c.editing != editing {changes_editor_reveal(app, w, pane)}
 	w.dirty = true
 	return true
@@ -1170,7 +1171,7 @@ changes_comments_text :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: 
 
 // Fills the view's selection, comments, editor and send bar before a frame.
 changes_comments_view :: proc(app: ^App, pane: ^Changes_Pane) {
-	if !changes_comments_sync(pane) {changes_notice_set(&pane.model, .Failed, "Out of memory.")}
+	changes_comments_sync(pane)
 	c := &pane.comments
 	view := &pane.model.view
 	view.quick_labels = app.settings.turns.quick_labels
@@ -1229,7 +1230,7 @@ changes_comments_reanchor :: proc(pane: ^Changes_Pane) {
 			c.held.file, c.held.first_line, c.held.last_line = file, first, last
 		}
 	}
-	_ = changes_comments_sync(pane)
+	changes_comments_sync(pane)
 }
 
 // The text a partial note covers, from the quote it kept: its lines without their signs, from the start
@@ -1349,21 +1350,6 @@ changes_comments_message :: proc(items: []Changes_Comment, allocator := context.
 	return strings.to_string(b)
 }
 
-// The record turns.main_index follows: the agent's own, else the most recently updated top-level one.
-@(private = "file", require_results)
-changes_main_record :: proc(statuses: []term.Program_Status) -> (record: term.Program_Status, found: bool) {
-	best := -1
-	latest: i64
-	for status, i in statuses {
-		if !turns.main_candidate(status.id) {continue}
-		updated := turn_unix_ms(status.updated_at)
-		if best >= 0 && !turns.main_beats(status.id, updated, statuses[best].id, latest) {continue}
-		best, latest = i, updated
-	}
-	if best < 0 {return {}, false}
-	return statuses[best], true
-}
-
 @(private = "file")
 CHANGES_NOT_RUNNING :: "The agent isn't running in its pane."
 
@@ -1418,23 +1404,18 @@ changes_foreground :: proc(
 	found: bool,
 ) {
 	if !fresh && program_polling(app) {
-		adopted := program_adopted(entry)
-		if adopted == nil || adopted.id != program_polled(entry) {return}
-		return adopted.name, adopted.launch, true
+		running := pane_agent(app, entry, nil)
+		if running.adopted == nil {return}
+		return running.adopted.name, running.launch, true
 	}
 	processes := session_processes(app)
 	root := term.process_id(entry.session)
 	index := pane_program_index(app, entry, processes, root, program_polled(entry))
 	if index < 0 {return}
 	program := processes[index]
-	name = procinfo.executable_stem(program.executable)
-	arguments, read := procinfo.process_arguments(program.id, root, context.temp_allocator)
-	if read {
-		launch = program_launch(app, arguments, name, context.temp_allocator)
-		if procinfo.is_launcher(name) {
-			if script := procinfo.process_script(arguments); program_known(app, script) {name = script}
-		}
-	}
+	name, launch, _, _ = program_reading(
+		app, program.id, root, procinfo.executable_stem(program.executable), context.temp_allocator,
+	)
 	return name, launch, true
 }
 
@@ -1455,7 +1436,9 @@ changes_send_check :: proc(
 	if entry == nil {return nil, false, "The agent's pane is closed."}
 	if entry.status != .Running {return entry, false, CHANGES_NOT_RUNNING}
 	name, launch, found := changes_foreground(app, entry, fresh)
-	record, has_record := changes_main_record(entry.statuses)
+	main := turn_main_index(entry.statuses)
+	record, has_record := term.Program_Status{}, main >= 0
+	if has_record {record = entry.statuses[main]}
 	can_send, reason = changes_send_verdict(
 		found, name, launch.harness, program_reporters(entry), record, has_record, pane.agent.harness,
 	)
