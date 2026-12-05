@@ -105,7 +105,7 @@ when AIO_CONTROL {
 		state_rect(r, "rail.scrollbar", bar_shown ? bar.track : render.Rect{})
 		state_rect(r, "rail.scrollbar.thumb", bar_shown ? bar.thumb : render.Rect{})
 		if !ok {return}
-		places := tab_layout(nil, w, false).places
+		places := tab_layout(w, RAIL_TABS).places
 		for tab, i in w.workspace.tabs {
 			n := i + 1
 			row := i < len(places) ? int(places[i].slot) : i
@@ -220,7 +220,7 @@ rail_tab_count :: proc(w: ^Window) -> int {
 }
 
 rail_row_count :: proc(w: ^Window) -> int {
-	return rail_tab_count(w) == 0 ? 0 : tab_layout(nil, w, false).slots
+	return rail_tab_count(w) == 0 ? 0 : tab_layout(w, RAIL_TABS).slots
 }
 
 // The rail's layout with its scroll clamped to the rows, stored so later readers start from it.
@@ -259,7 +259,7 @@ rail_reveal_active :: proc(w: ^Window) {
 	layout, ok := rail_current_layout(w)
 	if !ok {return}
 	index := w.workspace.selected
-	places := tab_layout(nil, w, false).places
+	places := tab_layout(w, RAIL_TABS).places
 	if index < 0 || index >= rail_tab_count(w) || index >= len(places) {return}
 	scroll := views.rail_reveal_row(layout, int(places[index].slot))
 	if scroll != w.rail_scroll {rail_scroll_set(w, scroll)}
@@ -333,14 +333,8 @@ rail_tab_close_rect :: proc(w: ^Window, layout: views.Rail_Layout, index: int) -
 @(private)
 rail_tab_row :: proc(w: ^Window, index: int) -> f32 {
 	if !w.tabs_horizontal {return tab_position(w, index)}
-	places := tab_layout(nil, w, false).places
+	places := tab_layout(w, RAIL_TABS).places
 	return index < len(places) ? places[index].slot : f32(index)
-}
-
-// The tab whose row is under the point, or -1. Dragged tabs draw above the rest, so they hit first.
-rail_tab_hit :: proc(w: ^Window, layout: views.Rail_Layout, x, y: f32) -> int {
-	if !render.rect_contains(layout.list, x, y) {return -1}
-	return tab_hit_scan(w, rail_tab_count(w), x, y, false, {}, layout)
 }
 
 rail_tab_interaction_hit :: proc(w: ^Window, x, y: f32, button: input.Mouse_Button) -> Tab_Interaction_Hit {
@@ -355,10 +349,10 @@ rail_tab_interaction_hit :: proc(w: ^Window, x, y: f32, button: input.Mouse_Butt
 		tile := views.rail_footer_tile(layout)
 		return tab_target_hit(Tab_Chrome_New{}, {tile.x, tile.y + tile.height}, false)
 	}
-	index := rail_tab_hit(w, layout, x, y)
+	index := tab_hit_scan(w, layout, x, y)
 	if index < 0 {
 		if !render.rect_contains(layout.list, x, y) {return {inside = true}}
-		for run in tab_layout(nil, w, false).runs {
+		for run in tab_layout(w, RAIL_TABS).runs {
 			chip := tab_chip_rail_rect(w, layout, run)
 			if render.rect_contains(chip, x, y) {
 				return tab_target_hit(Tab_Chrome_Group{run.group.id}, {x, chip.y + chip.height}, false)
@@ -587,61 +581,9 @@ rail_body_draw :: proc(app: ^App, w: ^Window, laid: views.Rail_Layout) -> render
 	body := render.draw_mark(&w.list)
 	defer if rise != 0 {render.draw_translate(&w.list, body, {}, laid.area)}
 	if render.push_layer(&w.list, layout.list) != .None {return .Ok}
-	rail := tab_layout(nil, w, false)
-	runs := rail.runs
-	// The folding group's tray and chip draw over its rows, which the tray clips as it gathers.
-	folding: Maybe(Tab_Run)
-	for run in runs {
-		if run.carried {continue}
-		if run.group.id == w.folding {folding = run; continue}
-		if result := rail_chip_draw(app, w, layout, run); result != .Ok {return result}
-	}
-	dragging := tab_drag_active(w)
-	// The gap a tab dragged on its own leaves lies on the tray of the group it would join.
-	_, carry := tab_drag_state(w)
-	for tab, i in w.workspace.tabs {
-		if carry == nil || carry.whole || !tab.marked || i >= len(rail.places) {continue}
-		color, ends := tab_tray_place(app, w, i)
-		if color.a <= 0 {continue}
-		row := views.rail_row_rect(layout, 0)
-		row.y += rail.places[i].slot * layout.row_height
-		inset := views.TAB_TRAY_INSET * w.scale
-		slice := render.Rect{row.x - inset, row.y, row.width + 2 * inset, row.height}
-		if views.tab_tray_draw(&w.list, slice, color, ends, .Rest, true, w.scale) != .None {return .Ok}
-	}
-	moving := dragging
-	for position in w.tab_positions {moving ||= ui.motion_active(position)}
-	for pass in 0 ..< (dragging ? 2 : 1) {
-		foreground := pass == 1
-		for tab, index in w.workspace.tabs {
-			if (dragging && tab.marked) != foreground {continue}
-			clip, sliding := tab_fold_clip(app, w, index)
-			if !tab_shown(w.workspace, index) && !sliding {continue}
-			if run, gathering := folding.?; gathering && sliding {
-				shape := rail_fold_rect(app, w, layout, run)
-				left, top := max(clip.x, shape.x), max(clip.y, shape.y)
-				right := min(clip.x + clip.width, shape.x + shape.width)
-				bottom := min(clip.y + clip.height, shape.y + shape.height)
-				clip = {left, top, max(0, right - left), max(0, bottom - top)}
-			}
-			if sliding {
-				if render.push_layer(&w.list, clip) != .None {continue}
-				rail_tile_patch_draw(app, w, rail_tab_rect(w, layout, index))
-			}
-			if result := rail_row_draw(app, w, layout, index, moving && !sliding); result != .Ok {return result}
-			if sliding {_ = render.push_layer(&w.list, layout.list)}
-		}
-	}
-	if run, gathering := folding.?; gathering {
-		if result := rail_chip_draw(app, w, layout, run); result != .Ok {return result}
-	}
-	// A dragged group's chip rides in front of its tabs.
-	if dragging && render.push_layer(&w.list, layout.list) == .None {
-		for run in runs {
-			if !run.carried {continue}
-			if result := rail_chip_draw(app, w, layout, run); result != .Ok {return result}
-		}
-	}
+	rail := tab_layout(w, RAIL_TABS)
+	_, moving, status := tab_runs_draw(app, w, rail, layout)
+	if status != .Ok {return status}
 	rail_selection_mark_draw(app, w, layout, moving)
 	if bar, visible := rail_scrollbar_place(w, layout); visible {
 		if render.push_layer(&w.list, layout.list) != .None {return .Ok}

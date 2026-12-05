@@ -31,9 +31,9 @@ tab_bar_caps_widths_and_places_tabs_actions_and_empty_space :: proc(t: ^testing.
 	moved := views.tab_close_rect(bar, bar.x+1.5*bar.tab_width, 1)
 	testing.expect_value(t, moved.x - close.x, bar.tab_width / 2)
 
-	drop := views.tab_drop_region(bar, 900, 1)
-	testing.expect(t, views.tab_drop_hit(bar, 900, 1, drop.x+2, 20))
-	testing.expect(t, !views.tab_drop_hit(bar, 900, 1, 2, 20))
+	drop := views.tab_drop_region(bar, 900)
+	testing.expect(t, render.rect_contains(drop, drop.x+2, 20))
+	testing.expect(t, !render.rect_contains(drop, 2, 20))
 }
 
 @(test)

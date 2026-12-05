@@ -60,13 +60,9 @@ tab_bar_index_at :: proc(bar: Tab_Bar, x: f32) -> int {
 	return clamp(int(math.floor((x - bar.x) / bar.tab_width + 0.5)), 0, bar.count)
 }
 
-tab_drop_region :: proc(bar: Tab_Bar, width, scale: f32) -> render.Rect {
-	return {bar.end, 0, max(0, width - ui.CAPTION_WIDTH * scale - bar.end), bar.height}
-}
-
-tab_drop_hit :: proc(bar: Tab_Bar, width, scale, x, y: f32) -> bool {
-	r := tab_drop_region(bar, width, scale)
-	return r.width > 0 && render.rect_contains(r, x, y)
+// Where a tab dropped after `bar`'s tabs goes, in the strip's usable `width` from its left edge.
+tab_drop_region :: proc(bar: Tab_Bar, width: f32) -> render.Rect {
+	return {bar.end, 0, max(0, bar.x + width - bar.end), bar.height}
 }
 
 // The new-tab button, just after the last tab.

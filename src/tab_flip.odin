@@ -85,7 +85,7 @@ tab_flip_rail_layout :: proc(w: ^Window) -> (views.Rail_Layout, bool) {
 	if !w.tabs_horizontal {return rail_layout_query(w)}
 	area := w.flip_rail
 	area.height = max(0, area.height - w.flip_reserve)
-	return views.rail_layout(area, w.scale, tab_layout(nil, w, false).slots, w.rail_scroll), true
+	return views.rail_layout(area, w.scale, tab_layout(w, RAIL_TABS).slots, w.rail_scroll), true
 }
 
 // How far the rows of the rail laid out as `layout` have risen into the title bar, in whole pixels: all
@@ -189,7 +189,7 @@ tab_flip_strip_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if bar.count == 0 || !ok {return .Ok}
 	items := tab_flip_items(layout)
 	rise := tab_flip_rise(w, layout)
-	strip, rail := tab_layout(app, w, true), tab_layout(nil, w, false)
+	strip, rail := tab_layout(w, app), tab_layout(w, RAIL_TABS)
 	pieces := make([dynamic]Tab_Flip_Piece, 0, bar.count + len(strip.runs) + 1, context.temp_allocator)
 	run := 0
 	for i in 0 ..< min(bar.count, len(strip.places), len(rail.places)) {

@@ -276,7 +276,7 @@ the_strip_puts_each_chip_before_its_tabs_and_folds_them_into_it :: proc(t: ^test
 	testing.expect(t, last.x < bar.x + 2 * bar.tab_width + 2 * chip)
 	last_tab := app.Tab_Chrome_Tab{workspace.tabs[3].id}
 	testing.expect(t, app.window_tab_hit(&state, w, bar, last.x + 2, 20) == last_tab)
-	folded := app.tab_layout(&state, w, true).runs[0]
+	folded := app.tab_layout(w, &state).runs[0]
 	testing.expect(t, app.window_tab_hit(&state, w, bar, app.tab_chip_strip_rect(w, bar, folded).x + 2, 20) ==
 		app.Tab_Chrome_Group{1})
 }
@@ -344,11 +344,11 @@ a_dragged_tab_passes_a_chip_as_a_tab_and_joins_the_group_just_after_it :: proc(t
 	// passed the chip's middle but not tab 2's, so it is in the group, its gap below the chip.
 	testing.expect(t, app.tab_drag_move(&state, w, x, at(row, 2.2)))
 	testing.expect_value(t, ids_of(workspace), [8]u32{1, 4, 2, 3, 0, 0, 0, 0})
-	testing.expect_value(t, app.tab_layout(nil, w, false).places[1].slot, 2)
+	testing.expect_value(t, app.tab_layout(w, app.RAIL_TABS).places[1].slot, 2)
 	// Back above the chip's middle it is outside the group, its gap above the chip.
 	testing.expect(t, app.tab_drag_move(&state, w, x, at(row, 1.4)))
 	testing.expect_value(t, ids_of(workspace), [8]u32{1, 4, 2, 3, 0, 0, 0, 0})
-	testing.expect_value(t, app.tab_layout(nil, w, false).places[1].slot, 1)
+	testing.expect_value(t, app.tab_layout(w, app.RAIL_TABS).places[1].slot, 1)
 	testing.expect(t, app.tab_drag_move(&state, w, x, at(row, 2.2)))
 	app.tab_drag_release(&state, w)
 	testing.expect_value(t, groups_of(workspace), [8]u32{0, 1, 1, 1, 0, 0, 0, 0})

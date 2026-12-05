@@ -31,11 +31,28 @@ Tab_Layout :: struct {
 	chips:  f32,
 }
 
-// Lays out w's tabs for the strip, or for the rail, where each chip takes a row; only the strip measures
-// its chips, with `app`. A folded group's tabs take no slot. Tabs dragged on their own lie in the group
-// they would join (tab_laid_group), so the gap they leave opens on that group's tray, after its chip; a
-// whole group being dragged carries its own chip.
-tab_layout :: proc(app: ^App, w: ^Window, horizontal: bool) -> Tab_Layout {
+// How the tabs lay out: the strip measures each of its group chips with the app, while the rail gives
+// each chip a row and measures none.
+Tab_Chip_Space :: union {
+	^App,
+	Rail_Chips,
+}
+
+Rail_Chips :: struct {}
+
+RAIL_TABS :: Rail_Chips{}
+
+// Lays out w's tabs for the strip or for the rail. A folded group's tabs take no slot. Tabs dragged on
+// their own lie in the group they would join (tab_laid_group), so the gap they leave opens on that
+// group's tray, after its chip; a whole group being dragged carries its own chip.
+tab_layout :: proc(w: ^Window, chips: Tab_Chip_Space) -> Tab_Layout {
+	app: ^App
+	horizontal := false
+	switch c in chips {
+	case ^App:
+		app, horizontal = c, true
+	case Rail_Chips:
+	}
 	workspace := w.workspace
 	if workspace == nil {return {}}
 	places, err := make([]Tab_Place, len(workspace.tabs), context.temp_allocator)
@@ -80,7 +97,7 @@ tab_layout :: proc(app: ^App, w: ^Window, horizontal: bool) -> Tab_Layout {
 	result.runs = runs[:]
 	// Chips take at most half the strip, shrinking together and fading their names, so tabs stay usable.
 	if horizontal && result.chips > 0 {
-		strip := (f32(w.width) - window_caption_reserve(w) - workspace_button_width(app, w)) / w.scale
+		strip := strip_usable_width(w, workspace_button_width(app, w)) / w.scale
 		budget := max(0, strip / 2)
 		if result.chips > budget {
 			factor := budget / result.chips
@@ -90,6 +107,13 @@ tab_layout :: proc(app: ^App, w: ^Window, horizontal: bool) -> Tab_Layout {
 		}
 	}
 	return result
+}
+
+// The tabs' layout in the orientation w shows now.
+@(require_results)
+tab_layout_axis :: proc(app: ^App, w: ^Window) -> Tab_Layout {
+	if w.tabs_horizontal {return tab_layout(w, app)}
+	return tab_layout(w, RAIL_TABS)
 }
 
 // Whether every tab of group `id` is marked, as when its chip is dragged.
@@ -277,14 +301,14 @@ tab_fold_clip :: proc(app: ^App, w: ^Window, index: int) -> (clip: render.Rect, 
 tab_group_chip_rect :: proc(app: ^App, w: ^Window, id: u32) -> render.Rect {
 	if w.tabs_horizontal {
 		bar := window_tab_bar(app, w)
-		for run in tab_layout(app, w, true).runs {
+		for run in tab_layout(w, app).runs {
 			if run.group.id == id && !run.carried {return tab_chip_strip_rect(w, bar, run)}
 		}
 		return {}
 	}
 	rail, ok := rail_layout_query(w)
 	if !ok {return {}}
-	for run in tab_layout(nil, w, false).runs {
+	for run in tab_layout(w, RAIL_TABS).runs {
 		if run.group.id == id && !run.carried {return tab_chip_rail_rect(w, rail, run)}
 	}
 	return {}
@@ -353,7 +377,7 @@ when AIO_CONTROL {
 		bar := window_tab_bar(app, w)
 		rail, _ := rail_layout_query(w)
 		@(static, rodata) colors := WORKSPACE_ICON_COLORS
-		for run, i in tab_layout(app, w, w.tabs_horizontal).runs {
+		for run, i in tab_layout_axis(app, w).runs {
 			n := i + 1
 			_, count := tab_group_span(w.workspace, run.group.id)
 			chip := w.tabs_horizontal ? tab_chip_strip_rect(w, bar, run) : tab_chip_rail_rect(w, rail, run)

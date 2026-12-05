@@ -252,7 +252,7 @@ rail_rows_scroll_clip_and_hit_only_the_visible_list :: proc(t: ^testing.T) {
 		testing.expect_value(t, layout.list.height, (200 - 32) * scale)
 		testing.expect_value(t, layout.footer.y, area.y + layout.list.height)
 		testing.expect(t, views.rail_scroll_max(layout) > 0)
-		// A row hit is a row rectangle inside the list, which the main package's rail_tab_hit clips to.
+		// A row hit is a row rectangle inside the list, which the main package's tab_hit_scan clips to.
 		top := [2]f32{area.x + 20 * scale, area.y + 8 * scale}
 		testing.expect(t, render.rect_contains(layout.list, top.x, top.y))
 		testing.expect(t, render.rect_contains(views.rail_row_rect(layout, 0), top.x, top.y))

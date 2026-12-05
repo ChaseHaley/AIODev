@@ -24,14 +24,26 @@ window_tab_bar :: proc(app: ^App, w: ^Window) -> views.Tab_Bar {
 	return bar
 }
 
+// The strip's usable width, from `left`, the workspace chip's end, to the native caption controls' clear
+// margin, which stays empty so the title bar can be dragged.
+strip_usable_width :: proc(w: ^Window, left: f32) -> f32 {
+	return max(0, f32(w.width) - window_caption_reserve(w) - left)
+}
+
+// Where a pane dropped in the room after the strip's `bar` goes: a new tab.
+@(require_results)
+tab_drop_region :: proc(w: ^Window, bar: views.Tab_Bar) -> render.Rect {
+	return views.tab_drop_region(bar, strip_usable_width(w, bar.x))
+}
+
 // The strip as the tabs will rest, with room for `incoming` tabs a drag offers, by default those it does.
 window_tab_bar_rest :: proc(app: ^App, w: ^Window, incoming := -1) -> views.Tab_Bar {
 	if w.workspace == nil {return {}}
 	left := workspace_button_width(app, w)
-	layout := tab_layout(app, w, true)
+	layout := tab_layout(w, app)
 	return views.tab_bar_layout(
 		left,
-		max(0, f32(w.width) - window_caption_reserve(w) - left),
+		strip_usable_width(w, left),
 		w.scale,
 		len(w.workspace.tabs),
 		incoming < 0 ? w.tab_incoming.count : incoming,
@@ -96,11 +108,11 @@ tab_strip_close_rect :: proc(w: ^Window, bar: views.Tab_Bar, index: int) -> rend
 }
 
 window_tab_hit :: proc(app: ^App, w: ^Window, bar: views.Tab_Bar, x, y: f32) -> Tab_Chrome_Target {
-	if x < bar.x || x >= bar.x + bar.width || y < 0 || y >= bar.height {return nil}
-	if index := tab_hit_scan(w, bar.count, x, y, true, bar, {}); index >= 0 {
+	if !render.rect_contains(tab_space_bounds(bar), x, y) {return nil}
+	if index := tab_hit_scan(w, bar, x, y); index >= 0 {
 		return tab_chrome_tab(w, index)
 	}
-	for run in tab_layout(app, w, true).runs {
+	for run in tab_layout(w, app).runs {
 		chip := tab_chip_strip_rect(w, bar, run)
 		if render.rect_contains(chip, x, y) {return Tab_Chrome_Group{run.group.id}}
 	}
@@ -170,90 +182,15 @@ tab_motion :: proc(w: ^Window, index: int) -> ui.Control_Motion {
 window_tab_strip_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	bar := window_tab_bar(app, w)
 	if bar.count == 0 {return .Ok}
-	dragging := tab_drag_active(w)
-	layout := tab_layout(app, w, true)
-	runs := layout.runs
-	// The folding group's tray and chip draw over its tabs, which the tray clips as it gathers.
-	folding: Maybe(Tab_Run)
-	if render.push_layer(&w.list, {bar.x, 0, bar.width, bar.height}) == .None {
-		for run in runs {
-			if run.carried {continue}
-			if run.group.id == w.folding {folding = run; continue}
-			result := tab_chip_strip_draw(app, w, bar, run, tab_chip_strip_rect(w, bar, run))
-			if result != .Ok {return result}
-		}
-		// The gap a tab dragged on its own leaves lies on the tray of the group it would join.
-		y, height := views.tab_tray_band(bar.height, w.scale)
-		_, carry := tab_drag_state(w)
-		for tab, i in w.workspace.tabs {
-			if carry == nil || carry.whole || !tab.marked || i >= len(layout.places) {continue}
-			color, ends := tab_tray_place(app, w, i)
-			if color.a <= 0 {continue}
-			x := bar.x + layout.places[i].slot * bar.tab_width + layout.places[i].offset * w.scale
-			if views.tab_tray_draw(&w.list, {x, y, bar.tab_width, height}, color, ends, .Rest, false,
-				w.scale) != .None {
-				return .Ok
-			}
-		}
-	}
-	// Tabs pulled out of a group ending the strip ride over the New Tab and profile buttons, which give way.
-	pulled := false
-	for tab, i in w.workspace.tabs {
-		pulled ||= dragging && tab.marked && tab_strip_x(w, bar, i) + bar.tab_width > bar.end + w.scale
-	}
-	for pass in 0 ..< (dragging ? 2 : 1) {
-		foreground := pass == 1
-		if pulled && foreground {
-			_ = render.push_layer(&w.list, {bar.x, 0, bar.end + 2 * bar.button_width - bar.x, bar.height})
-		}
-		for tab, i in w.workspace.tabs {
-			if (dragging && tab.marked) != foreground {continue}
-			clip, sliding := tab_fold_clip(app, w, i)
-			if !tab_shown(w.workspace, i) && !sliding {continue}
-			if run, gathering := folding.?; gathering && sliding {
-				shape := strip_fold_rect(app, w, bar, layout, run)
-				left := max(clip.x, shape.x)
-				right := min(clip.x + clip.width, shape.x + shape.width)
-				clip = {left, clip.y, max(0, right - left), clip.height}
-			}
-			if sliding && render.push_layer(&w.list, clip) != .None {continue}
-			tile, built := tab_tile(app, w, i)
-			if built != .Ok {return built}
-			control := tab_motion(w, i)
-			if result := views.tab_draw(
-				&w.list,
-				&w.ui_text,
-				app.theme,
-				bar,
-				tab_strip_x(w, bar, i),
-				tile,
-				control.hover.value,
-				control.press.value,
-				w.scale,
-				w.pointer,
-			); result != .Ok {return result}
-			if sliding {_ = render.push_layer(&w.list, {bar.x, 0, bar.width, bar.height})}
-		}
-	}
-	gather, gathering := folding.?
-	if gathering && render.push_layer(&w.list, {bar.x, 0, bar.width, bar.height}) == .None {
-		shape := strip_fold_rect(app, w, bar, layout, gather)
-		color, state := tab_group_color(app, gather.group), tab_group_state(w, gather.group.id)
-		views.tab_tray_fold_draw(&w.list, shape, color, state, w.fold.value, w.scale)
-		if result := tab_chip_draw(app, w, gather, strip_chip_rest_rect(w, bar, layout, gather), bare = true);
-		   result != .Ok {return result}
-	}
-	// A dragged group's chip rides in front of its tabs.
-	if dragging && render.push_layer(&w.list, {bar.x, 0, bar.width, bar.height}) == .None {
-		for run in runs {
-			if !run.carried {continue}
-			result := tab_chip_strip_draw(app, w, bar, run, tab_chip_strip_rect(w, bar, run))
-			if result != .Ok {return result}
-		}
-	}
+	layout := tab_layout(w, app)
+	if render.push_layer(&w.list, {bar.x, 0, bar.width, bar.height}) != .None {return .Ok}
+	pulled, _, built := tab_runs_draw(app, w, layout, bar)
+	if built != .Ok {return built}
 	if render.push_layer(&w.list, {0, 0, f32(w.width), bar.height}) == .None {
 		at: Maybe(f32)
-		if dragging || tab_strip_moving(&w.tab_strip) {at = tab_strip_x(w, bar, w.workspace.selected)}
+		if tab_drag_active(w) || tab_strip_moving(&w.tab_strip) {
+			at = tab_strip_x(w, bar, w.workspace.selected)
+		}
 		hover := tab_motion(w, w.workspace.selected).hover.value
 		drawn := tab_strip_underline_draw(&w.list, app.theme, bar, &w.tab_strip, at, hover, w.scale)
 		if drawn != .None {return .Ok}

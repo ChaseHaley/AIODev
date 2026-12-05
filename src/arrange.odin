@@ -167,7 +167,7 @@ pane_drop_preview :: proc(
 pane_new_tab_ghost :: proc(app: ^App, w: ^Window) -> layout.Rect {
 	if w.tabs_horizontal {
 		bar := window_tab_bar(app, w)
-		r := views.tab_drop_region(bar, f32(w.width), w.scale)
+		r := tab_drop_region(w, bar)
 		return layout.Rect(views.tab_tile_rect(bar, r.x, min(180 * w.scale, r.width), 0, w.scale))
 	}
 	r := rail_new_tab_rect(w)
@@ -435,7 +435,7 @@ pane_drop_tabs :: proc(app: ^App, w: ^Window, x, y: f32, swap: bool, slots := fa
 	}
 	tabs.new_tab = !swap && !window_linked(w) &&
 		(w.tabs_horizontal
-				? views.tab_drop_hit(window_tab_bar(app, w), f32(w.width), w.scale, x, y)
+				? render.rect_contains(tab_drop_region(w, window_tab_bar(app, w)), x, y)
 				: tabs.over_rail && rail_new_tab)
 	if !slots || swap || tabs.over_float || window_linked(w) {return tabs}
 	if on_tab, slot, over := pane_tab_zone(app, w, x, y); over {
@@ -457,16 +457,16 @@ pane_tab_zone :: proc(app: ^App, w: ^Window, x, y: f32) -> (on_tab, slot: int, o
 	if w.tabs_horizontal {
 		bar := window_tab_bar_rest(app, w, incoming = 0)
 		if bar.tab_width <= 0 || y < 0 || y >= bar.height || x < bar.x {return -1, -1, false}
-		if x >= bar.end && !views.tab_drop_hit(bar, f32(w.width), w.scale, x, y) {return -1, -1, false}
+		if x >= bar.end && !render.rect_contains(tab_drop_region(w, bar), x, y) {return -1, -1, false}
 		position, unit, scale = x - bar.x, bar.tab_width, w.scale
-		tabs = tab_layout(app, w, true)
+		tabs = tab_layout(w, app)
 	} else {
 		area := rail_area(w)
 		if !rail_visible(w) || x < area.x || x >= area.x + area.width || y < area.y {return -1, -1, false}
 		rail, built := rail_current_layout(w)
 		if !built || rail.row_height <= 0 {return -1, -1, false}
 		position, unit = y - views.rail_row_rect(rail, 0).y, rail.row_height
-		tabs = tab_layout(nil, w, false)
+		tabs = tab_layout(w, RAIL_TABS)
 	}
 	for place, i in tabs.places {
 		at := (position - place.slot * unit - place.offset * scale) / unit

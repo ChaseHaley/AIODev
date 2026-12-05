@@ -39,12 +39,12 @@ tab_reorder_motion_follows_pointer_and_displaces_rows_in_both_orientations :: pr
 		if !horizontal {
 			l, ok := app.rail_current_layout(&w)
 			testing.expect(t, ok)
-			testing.expect_value(t, app.rail_tab_hit(&w, l, moved.x + moved.width / 2, moved.y + 2), 1)
+			testing.expect_value(t, app.tab_hit_scan(&w, l, moved.x + moved.width / 2, moved.y + 2), 1)
 			close := views.rail_close_rect(l, 1, w.scale)
 			close.y += 0.25 * first.height
 			hit := app.rail_tab_interaction_hit(&w, close.x + close.width / 2, close.y + close.height / 2, .Left)
 			testing.expect(t, hit.close && hit.target == app.Tab_Chrome_Tab{workspace.tabs[1].id})
-			testing.expect_value(t, app.rail_tab_hit(&w, l, moved.x, l.footer.y + 1), -1)
+			testing.expect_value(t, app.tab_hit_scan(&w, l, moved.x, l.footer.y + 1), -1)
 		}
 		app.update_motion(&state)
 		displaced := horizontal ? app.window_tab_rect(&state, &w, 0) : app.rail_row_rect_for_tab(&w, 0)

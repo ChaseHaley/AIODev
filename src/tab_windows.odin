@@ -35,20 +35,20 @@ tab_drop_slot :: proc(app: ^App, w: ^Window, incoming: int, x, y: f32) -> int {
 		bar := window_tab_bar(app, w)
 		if y >= bar.height || bar.tab_width <= 0 {return count}
 		edge := x - bar.x - f32(incoming) * bar.tab_width / 2
-		return tab_drag_slot(w, tab_layout(app, w, true), edge, bar.tab_width, w.scale)
+		return tab_drag_slot(w, tab_layout(w, app), edge, bar.tab_width, w.scale)
 	}
 	area := rail_area(w)
 	if !rail_visible(w) || x < area.x || x >= area.x + area.width || y < area.y {return count}
 	rail, built := rail_current_layout(w)
 	if !built || rail.row_height <= 0 {return count}
 	edge := (y - views.rail_row_rect(rail, 0).y) / rail.row_height - f32(incoming) / 2
-	return tab_drag_slot(w, tab_layout(nil, w, false), edge, 1, 0)
+	return tab_drag_slot(w, tab_layout(w, RAIL_TABS), edge, 1, 0)
 }
 
 // Where arriving tabs would rest before tab `slot`, or after the last tab.
 @(private)
 tab_incoming_place :: proc(app: ^App, w: ^Window, slot: int) -> Tab_Place {
-	layout := tab_layout(app, w, w.tabs_horizontal)
+	layout := tab_layout_axis(app, w)
 	if slot >= 0 && slot < len(layout.places) {return layout.places[slot]}
 	return {f32(layout.slots), layout.chips}
 }

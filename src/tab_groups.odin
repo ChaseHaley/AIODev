@@ -247,14 +247,6 @@ tab_order_with_block :: proc(workspace: ^Workspace, block: []^Tab, after: u32) -
 	return order[:]
 }
 
-// Puts w's tabs in `order`, a reordering of them, one tab_move at a time so their places animate there.
-@(private)
-tabs_apply_order :: proc(app: ^App, w: ^Window, order: []^Tab) {
-	for tab, to in order {
-		for current, from in w.workspace.tabs {if current == tab {tab_move(app, w, from, to); break}}
-	}
-}
-
 // Whether a group of `workspace` other than `except` has exactly `name` and colour `color`, so the two would
 // look the same, as in the Add to group menu (WORK-460).
 tab_group_taken :: proc(workspace: ^Workspace, name: string, color: int, except: u32 = 0) -> bool {

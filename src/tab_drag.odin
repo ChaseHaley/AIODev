@@ -44,6 +44,14 @@ tab_move :: proc(app: ^App, w: ^Window, from, to: int) {
 	mark_all_dirty(app)
 }
 
+// Puts w's tabs in `order`, a reordering of them, one tab_move at a time so their places animate there.
+@(private)
+tabs_apply_order :: proc(app: ^App, w: ^Window, order: []^Tab) {
+	for tab, to in order {
+		for current, from in w.workspace.tabs {if current == tab {tab_move(app, w, from, to); break}}
+	}
+}
+
 // The active tab drag in w, or nil.
 @(private)
 tab_drag_state :: proc(w: ^Window) -> (^Drag_Active, ^Tab_Carry) {
@@ -122,24 +130,52 @@ tab_drag_slot :: proc(w: ^Window, layout: Tab_Layout, edge, unit, scale: f32) ->
 	return slot
 }
 
+// One axis a tab drag reorders along: the strip's pixels or the rail's rows, a tab being `unit` of them.
+// `scale` takes the strip's DIPs to pixels for its chips; `edge` and `offset` are how far the pointer is
+// along the axis and how far into the grabbed tab; `chip` is a whole group's chip before its first tab;
+// `scroll` is how far the axis moved since `layout` was taken.
+@(private = "file")
+Tab_Reorder_Axis :: struct {
+	layout: Tab_Layout,
+	unit:   f32,
+	scale:  f32,
+	edge:   f32,
+	offset: f32,
+	chip:   f32,
+	scroll: f32,
+}
+
+// Puts the dragged tabs where the pointer, along `axis`, passes the tabs at rest.
+@(private = "file")
+tab_drag_reorder :: proc(app: ^App, w: ^Window, d: ^Tab_Carry, axis: Tab_Reorder_Axis) {
+	count := 0
+	for tab in d.order {if tab.marked {count += 1}}
+	if len(d.order) - count <= 0 {return}
+	items := tab_drag_items(w, axis.layout, axis.unit, axis.scale, d.whole)
+	room := tab_drag_room(w, d, items, axis.unit)
+	start := clamp(axis.edge - axis.offset - f32(d.rank) * axis.unit - axis.chip, 0, room)
+	if !tab_drag_aim(app, w, d, items, start, axis.unit) {return}
+	tab_drag_follow_pointer(w, (start + axis.chip) / axis.unit + axis.scroll)
+}
+
 @(private)
 tab_drag_move_strip :: proc(app: ^App, w: ^Window, x: f32) -> bool {
 	a, d := tab_drag_state(w)
 	tab_drag_retarget(app, w, a, Drop_Reorder{})
 	bar := window_tab_bar(app, w)
 	if bar.tab_width <= 0 {return true}
-	count := 0
-	for tab in d.order {if tab.marked {count += 1}}
-	if len(d.order) - count <= 0 {return true}
-	layout := tab_layout(app, w, true)
-	items := tab_drag_items(w, layout, bar.tab_width, w.scale, d.whole)
+	layout := tab_layout(w, app)
 	// A whole group's block starts at its chip, before its first tab.
 	chip: f32
 	if d.whole {for run in layout.runs {if run.carried {chip = run.width * w.scale; break}}}
-	room := tab_drag_room(w, d, items, bar.tab_width)
-	start := clamp(x - bar.x - d.offset.x - f32(d.rank) * bar.tab_width - chip, 0, room)
-	if !tab_drag_aim(app, w, d, items, start, bar.tab_width) {return true}
-	tab_drag_follow_pointer(w, (start + chip) / bar.tab_width)
+	tab_drag_reorder(app, w, d, {
+		layout = layout,
+		unit   = bar.tab_width,
+		scale  = w.scale,
+		edge   = x - bar.x,
+		offset = d.offset.x,
+		chip   = chip,
+	})
 	return true
 }
 
@@ -170,17 +206,17 @@ tab_drag_move_rail :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	}
 	tab_drag_retarget(app, w, a, Drop_Reorder{})
 	if layout.count == 0 {return true}
-	count := 0
-	for tab in d.order {if tab.marked {count += 1}}
-	if len(d.order) - count <= 0 {return true}
-	items := tab_drag_items(w, tab_layout(nil, w, false), 1, 0, d.whole)
 	// A whole group's block starts at its chip's row, above its first tab.
 	chip := f32(d.whole ? 1 : 0)
-	room := tab_drag_room(w, d, items, 1)
 	first_row := views.rail_row_rect(layout, 0)
-	start := clamp((y - first_row.y) / layout.row_height - d.offset.y - f32(d.rank) - chip, 0, room)
-	if !tab_drag_aim(app, w, d, items, start, 1) {return true}
-	tab_drag_follow_pointer(w, start + chip + (w.rail_scroll - layout.scroll) / layout.row_height)
+	tab_drag_reorder(app, w, d, {
+		layout = tab_layout(w, RAIL_TABS),
+		unit   = 1,
+		edge   = (y - first_row.y) / layout.row_height,
+		offset = d.offset.y,
+		chip   = chip,
+		scroll = (w.rail_scroll - layout.scroll) / layout.row_height,
+	})
 	return true
 }
 

@@ -182,7 +182,7 @@ tab_presentation_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) ->
 	w.presentation.horizontal = w.tabs_horizontal
 	animate := app.animations && !w.presentation.jump
 	w.presentation.jump = false
-	layout := tab_layout(app, w, w.tabs_horizontal)
+	layout := tab_layout_axis(app, w)
 	// D-069: dragged tabs follow the pointer (tab_drag_follow_pointer); the others, and every tab once
 	// dropped, settle into their slots, opening the gap another window's drag asks for.
 	following := tab_drag_active(w)
@@ -286,7 +286,7 @@ tab_presentation_fit :: proc(app: ^App, w: ^Window) {
 		return
 	}
 	if appended >= tab_count {return}
-	places := tab_layout(app, w, w.tabs_horizontal).places
+	places := tab_layout_axis(app, w).places
 	for i in appended ..< min(tab_count, len(places)) {
 		w.tab_positions[i] = {value = places[i].slot, target = places[i].slot}
 		w.tab_offsets[i] = {value = places[i].offset, target = places[i].offset}

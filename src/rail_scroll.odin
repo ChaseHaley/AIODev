@@ -23,6 +23,11 @@ rail_scroll_set :: proc(w: ^Window, scroll: f32) {
 	w.dirty = true
 }
 
+// Stores the rail's scroll clamped to its rows, after the rail's size changed under it.
+rail_scroll_clamp :: proc(w: ^Window) {
+	if layout, ok := rail_layout_query(w); ok {w.rail_scroll = layout.scroll}
+}
+
 // Glides the rail's scroll to `target`, from where it shows now; at once without animations.
 rail_scroll_glide :: proc(app: ^App, w: ^Window, target: f32) {
 	glide := &w.rail_glide

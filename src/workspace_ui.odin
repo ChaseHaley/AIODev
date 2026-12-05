@@ -203,7 +203,7 @@ workspace_button_left :: proc(app: ^App, w: ^Window) -> f32 {
 // name. While the chip holds the name field it fits the typed text instead.
 workspace_button_width :: proc(app: ^App, w: ^Window) -> f32 {
 	left := workspace_button_left(app, w)
-	available := max(0, f32(w.width) - window_caption_reserve(w) - left)
+	available := strip_usable_width(w, left)
 	limit := min(184 * w.scale, available, max(40 * w.scale, available * 0.35))
 	if w.workspace == nil || w.ui_text.fonts == nil {return left + limit}
 	label := chip_name_shown(w) ? ui.field_string(&w.rename) : w.workspace.name

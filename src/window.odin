@@ -509,7 +509,7 @@ window_relayout :: proc(app: ^App, w: ^Window) {
 		i32(window_title_controls_end(app, w)),
 	)
 	// The rail owner stores its scroll clamp for the new size.
-	_, _ = rail_current_layout(w)
+	rail_scroll_clamp(w)
 	pane_header_relayout_reset(w)
 	shown := pane_motion_shown(w)
 	g := window_geometry(app, w, w.pane_fill)
