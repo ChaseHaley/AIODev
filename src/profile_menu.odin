@@ -92,8 +92,9 @@ profile_menu_shortcut :: proc(app: ^App, menu: ^Profile_Menu, slot: int, action:
 	return action_shortcut_text(app, action, menu.shortcuts[slot][:])
 }
 
-profile_menu_entry_id :: proc(action: Profile_Menu_Action) -> string {
-	profile, is_profile := action.(Profile_Menu_Profile)
+// The profile id a row runs, borrowed from `action`; empty for any other row.
+profile_menu_entry_id :: proc(action: ^Profile_Menu_Action) -> string {
+	profile, is_profile := &action.(Profile_Menu_Profile)
 	if !is_profile {return ""}
 	return string(profile.id[:profile.id_length])
 }
@@ -209,10 +210,10 @@ profile_menu_choose :: proc(app: ^App, w: ^Window) {
 	switch choice in action {
 	case Profile_Menu_Profile:
 		if _, new_tab := shown.mode.(Profile_Menu_New_Tab); new_tab {
-			tab_new_profile_id(app, w, profile_menu_entry_id(action))
+			tab_new_profile_id(app, w, profile_menu_entry_id(&action))
 			rail_overlay_dismiss(app, w)
 		} else {
-			pane_content_menu_choose(app, w, shown.mode, .Terminal, profile_menu_entry_id(action))
+			pane_content_menu_choose(app, w, shown.mode, .Terminal, profile_menu_entry_id(&action))
 		}
 	case layout.Content_Kind:
 		switch choice {
