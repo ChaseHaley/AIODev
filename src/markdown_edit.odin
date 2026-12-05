@@ -110,9 +110,7 @@ markdown_document_replace :: proc(
 	markdown.document_destroy(&loaded.document)
 	delete(loaded.source)
 	loaded.document, loaded.source = document, source
-	pane.revision += 1
-	views.markdown_selection_clear(&pane.view)
-	markdown.search_restart(&pane.search)
+	markdown_view_reset(pane)
 	return true
 }
 
@@ -144,11 +142,7 @@ markdown_edit_end :: proc(app: ^App, pane: ^Markdown_Pane) {
 			}
 		}
 	}
-	if !replaced {
-		pane.revision += 1
-		views.markdown_selection_clear(&pane.view)
-		markdown.search_restart(&pane.search)
-	}
+	if !replaced {markdown_view_reset(pane)}
 	pane.editor = nil
 	// A new editor numbers its revisions from the start again, so nothing may stay marked as followed.
 	for other in app.markdown_panes {
@@ -207,16 +201,17 @@ markdown_edited :: proc(app: ^App, pane: ^Markdown_Pane) {
 }
 
 // Writes the edits to the file. The stamp the poll compares becomes the written file's, so the pane
-// does not read its own save back.
-@(private)
-markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane, notify_failure := true) -> bool {
+// does not read its own save back. `first_failure` says whether a failed write is that edit session's
+// first, which is the one worth reporting.
+@(private, require_results)
+markdown_edit_write :: proc(app: ^App, pane: ^Markdown_Pane) -> (saved: bool, first_failure: bool) {
 	e := pane.editor
 	if write_error := os.write_entire_file(pane.path, e.buffer.text[:]); write_error != nil {
 		log.errorf("saving the Markdown file failed: %v", write_error)
 		e.save_at = time.tick_add(host.clock_now(&app.clock), MARKDOWN_SAVE_RETRY)
-		if notify_failure && !e.save_failed {notify(app, .Error, "Could not save the file; trying again.")}
+		first_failure = !e.save_failed
 		e.save_failed = true
-		return false
+		return
 	}
 	e.save_at, e.save_failed = {}, false
 	if info, stat_error := os.stat(pane.path, context.temp_allocator); stat_error == nil {
@@ -229,7 +224,15 @@ markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane, notify_failure := tr
 			}
 		}
 	}
-	return true
+	return true, false
+}
+
+// Writes the edits to the file, reporting a failure once.
+@(private, require_results)
+markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane) -> bool {
+	saved, first_failure := markdown_edit_write(app, pane)
+	if first_failure {notify(app, .Error, "Could not save the file; trying again.")}
+	return saved
 }
 
 // What a reading pane shows of an editor's text: the editing pane and the buffer's revision.

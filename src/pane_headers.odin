@@ -64,18 +64,10 @@ pane_header_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 	directory := term.working_directory(entry.session)
 	label, err := localpath.directory_label(directory)
 	if err != nil {log.error("caching the reported pane directory failed")}
-	if title != header.reported_title {
-		app_event_push(app, .Pane_Title_Changed, Event_Pane_Title{entry.id, title})
-	}
-	if directory != header.reported_directory {
-		app_event_push(app, .Pane_Cwd_Changed, Event_Pane_Cwd{entry.id, directory})
-	}
+	pane_header_report(app, header, entry.id, title, directory)
 	delete(header.title)
 	delete(header.directory)
 	header.title, header.directory = display_title(title), label
-	delete(header.reported_title)
-	delete(header.reported_directory)
-	header.reported_title, header.reported_directory = title, directory
 }
 
 // A program-supplied or user-typed title as shown: control characters dropped, capped at 1024

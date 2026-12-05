@@ -467,6 +467,21 @@ pane_workspace_titles_changed :: proc(app: ^App, workspace: ^Workspace, content:
 	}
 }
 
+// Takes what a pane reports as owned, announcing a title or working directory that changed since the
+// header last reported it, as a terminal's and a Neovim pane's both do.
+@(private)
+pane_header_report :: proc(app: ^App, header: ^Pane_Header_Metadata, id: u32, title, directory: string) {
+	if title != header.reported_title {
+		app_event_push(app, .Pane_Title_Changed, Event_Pane_Title{id, title})
+	}
+	if directory != header.reported_directory {
+		app_event_push(app, .Pane_Cwd_Changed, Event_Pane_Cwd{id, directory})
+	}
+	delete(header.reported_title)
+	delete(header.reported_directory)
+	header.reported_title, header.reported_directory = title, directory
+}
+
 // A pane's bell: scripts hear it, and an unfocused window flashes.
 @(private)
 pane_bell :: proc(app: ^App, pane: u32) {

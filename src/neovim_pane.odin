@@ -48,6 +48,12 @@ Neovim_App :: struct {
 	neovim_found:    Maybe(bool),
 }
 
+// The grid Neovim's screen has, for a preview of the pane.
+@(require_results)
+neovim_screen_size :: proc(pane: ^Neovim_Pane) -> (columns, rows: int) {
+	return int(pane.client.screen.columns), int(pane.client.screen.rows)
+}
+
 // Whether an `nvim` is on PATH. Without one, nothing offers Neovim: its commands leave the palette and their
 // keys go to the pane, menus have no Neovim row, Agent changes has no Edit in Neovim button and `aio
 // pane.open_neovim` fails (WORK-650). Looked up once, as a Neovim pane and a dropped file's Neovim start
@@ -63,6 +69,14 @@ neovim_installed :: proc(app: ^App) -> bool {
 }
 
 NEOVIM_MISSING :: "Neovim is not installed: no nvim is on PATH."
+
+// What a term_view Neovim window hook needs to draw and hit its pane's grid.
+@(private)
+Neovim_Draw_Ctx :: struct {
+	app:  ^App,
+	w:    ^Window,
+	pane: ^Neovim_Pane,
+}
 
 @(private)
 Neovim_Drag :: struct {
@@ -170,7 +184,6 @@ neovim_pane_create :: proc(
 	term.configure(store, neovim_status_options(app))
 	pane.status.session = store
 	pane.status.header.executable = header_clone(NEOVIM_PROGRAM)
-	neovim_status_name(pane)
 	if _, append_error := append(&app.neovim_panes, pane); append_error != nil {
 		neovim_pane_destroy(pane)
 		return nil
@@ -179,6 +192,7 @@ neovim_pane_create :: proc(
 	pane.id = app.next_neovim_id
 	app.next_session_id += 1
 	pane.status.id = app.next_session_id
+	neovim_status_name(app, pane)
 	if app.neovim_deadline == {} {app.neovim_deadline = time.tick_add(host.clock_now(&app.clock), NEOVIM_SWEEP)}
 	return pane
 }
@@ -339,7 +353,7 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 	}
 	if polled.title_changed || polled.directory_changed || polled.buffer_changed {
 		layout_state_touch(app)
-		neovim_status_name(pane)
+		neovim_status_name(app, pane)
 		pane_titles_changed(app, content)
 	}
 	if polled.status {
@@ -348,7 +362,7 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 		neovim_status_changed(app, pane)
 	}
 	if polled.bell {
-		pane_bell(app, pane.status.id)
+		pane_bell(app, pane.id)
 	}
 	if polled.quit_cancelled {pane.closing = false}
 	if polled.exited {
@@ -369,13 +383,15 @@ neovim_status_options :: proc(app: ^App) -> term.Options {
 
 // Names the pane's status entry as the pane is named, for the lists and notices that show its reports.
 @(private = "file")
-neovim_status_name :: proc(pane: ^Neovim_Pane) {
+neovim_status_name :: proc(app: ^App, pane: ^Neovim_Pane) {
 	header := &pane.status.header
-	if title := neovim_title(pane); header.title != title {
+	title, directory := neovim_title(pane), neovim_directory(pane)
+	pane_header_report(app, header, pane.id, header_clone(title), header_clone(directory))
+	if header.title != title {
 		delete(header.title)
 		header.title = header_clone(title)
 	}
-	if directory := neovim_directory(pane); header.directory != directory {
+	if header.directory != directory {
 		delete(header.directory)
 		header.directory = header_clone(directory)
 	}
@@ -483,7 +499,7 @@ neovim_pane_draw :: proc(
 	box := neovim_box(app, w, rect)
 	clip := render.Rect{rect.rect.x, rect.rect.y, rect.rect.width, rect.rect.height}
 	if render.push_layer(&w.list, clip, window_pane_radius(app, w)) != .None {return}
-	md_ctx := Neovim_Md_Draw_Ctx{app = app, w = w, pane = pane}
+	md_ctx := Neovim_Draw_Ctx{app = app, w = w, pane = pane}
 	hook := neovim_markdown_hook(&md_ctx)
 	hook.window_drawn = neovim_scrollbar_hook_draw
 	frame, result = term_view.neovim_build(&pane.view, &pane.client, app.fonts, &app.cache, &w.list,
@@ -508,6 +524,34 @@ neovim_focused_directory :: proc(app: ^App, w: ^Window) -> string {
 	return home_directory()
 }
 
+// Creates a Neovim pane and places it at `placement` beside `node` of the workspace's tab at
+// `tab_index`; a pane that cannot be placed is removed. Returns the pane, nil when it could not open.
+@(private, require_results)
+neovim_pane_place :: proc(
+	app: ^App,
+	w: ^Window,
+	workspace: ^Workspace,
+	tab_index: int,
+	node: layout.Node_Id,
+	path, directory: string,
+	line: int,
+	markdown_pane: bool,
+	placement: Pane_Placement,
+	focus: bool,
+	ratio: f32,
+	direction: Maybe(layout.Direction),
+) -> ^Neovim_Pane {
+	pane := neovim_pane_create(app, path, directory, line, markdown_pane)
+	if pane == nil {return nil}
+	content := layout.Content{.Neovim, pane.id}
+	if !pane_place(app, w, workspace, tab_index, node, content, placement, focus, ratio, direction) {
+		neovim_pane_remove(app, pane.id)
+		return nil
+	}
+	if w != nil {w.dirty = true}
+	return pane
+}
+
 // Opens Neovim on `file` beside the pane at `node` of w. Returns false only when it could not be placed.
 @(require_results)
 neovim_open_placed :: proc(
@@ -520,15 +564,10 @@ neovim_open_placed :: proc(
 ) -> bool {
 	acting, beside, found := pane_placement_window(app, w, node, placement)
 	if !found {return false}
-	pane := neovim_pane_create(app, file, directory, line)
-	if pane == nil {return false}
-	tab := acting.workspace.selected
-	if !pane_place(app, acting, acting.workspace, tab, beside, {.Neovim, pane.id}, placement, true) {
-		neovim_pane_remove(app, pane.id)
-		return false
-	}
-	acting.dirty = true
-	return true
+	return neovim_pane_place(
+		app, acting, acting.workspace, acting.workspace.selected, beside, file, directory, line, false,
+		placement, true, commands.SPLIT_DEFAULT.ratio, nil,
+	) != nil
 }
 
 // The palette's and keys' Open Neovim: an empty buffer beside the focused pane, in its folder.
@@ -598,15 +637,12 @@ control_neovim_open :: proc(
 		return {}
 	}
 	placement: Pane_Placement = .Float in invocation.given ? .Float : .Split_Auto
-	pane := neovim_pane_create(app, file, directory)
-	if pane == nil {return outcome_failure(.Failed, "could not open Neovim")}
-	content := layout.Content{.Neovim, pane.id}
-	if !pane_place(app, w, target.workspace, target.pane.tab, target.pane.node, content, placement,
-		invocation.focus, invocation.ratio, commands.given_direction(invocation)) {
-		neovim_pane_remove(app, pane.id)
+	if neovim_pane_place(
+		app, w, target.workspace, target.pane.tab, target.pane.node, file, directory, 0, false,
+		placement, invocation.focus, invocation.ratio, commands.given_direction(invocation),
+	) == nil {
 		return outcome_failure(.Failed, "could not open Neovim")
 	}
-	if w != nil {w.dirty = true}
 	return {}
 }
 
@@ -678,6 +714,50 @@ neovim_paste :: proc(app: ^App, w: ^Window) {
 }
 
 // --- Pointer ---
+
+// The topmost grid of `pane` that takes the mouse at (x, y), and where it is drawn: a float that takes no
+// input, or that rich Markdown hides, lets the point through, and the base grid is never the one. Respects
+// ext_multigrid z-order, so focusable floats (Snacks, Telescope, completion) win over the windows below.
+@(private)
+neovim_grid_at :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Neovim_Pane,
+	origin: [2]f32,
+	x, y: f32,
+) -> (
+	grid: ^neovim.Grid_View,
+	rect: render.Rect,
+) {
+	s := &pane.client.screen
+	cw, ch := w.metrics.cell_width, w.metrics.cell_height
+	rich := neovim_pane_rich(app, pane)
+	#reverse for &candidate in s.grids {
+		if candidate.kind == .Base {continue}
+		off: [2]f32
+		if candidate.kind == .Float {
+			if !candidate.focusable {continue}
+			if rich && neovim.markdown_float_hidden(&pane.client.markdown, candidate.window) {continue}
+			off = neovim_md_float_offset(app, w, pane, &candidate, s, origin, w.metrics)
+		}
+		r := render.Rect {
+			origin.x + f32(candidate.column) * cw + off.x,
+			origin.y + f32(candidate.row) * ch + off.y,
+			f32(candidate.columns) * cw,
+			f32(candidate.rows) * ch,
+		}
+		if render.rect_contains(r, x, y) {return &candidate, r}
+	}
+	return
+}
+
+// The viewport of a Window grid drawn at `rect`: its rows between the top and bottom margins.
+@(private)
+neovim_window_viewport :: proc(w: ^Window, grid: ^neovim.Grid_View, rect: render.Rect) -> render.Rect {
+	top, rows := term_view.neovim_viewport(grid)
+	ch := w.metrics.cell_height
+	return {rect.x, rect.y + f32(top) * ch, rect.width, f32(rows) * ch}
+}
 
 // The Neovim pane under (x, y) and the grid cell there, clamped to the grid; ok is false off a Neovim
 // pane's body.

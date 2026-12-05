@@ -53,32 +53,15 @@ Missing_Target :: struct {}
 // Files a target opens in a Markdown pane instead of the system's handler, and what the Markdown
 // picker offers. Explicit rendering (markdown.open, restored panes) accepts other safe files too.
 @(private)
-MARKDOWN_SHORT :: ".md"
-@(private)
-MARKDOWN_LONG :: ".markdown"
-@(private)
-MARKDOWN_EXTENSIONS :: [?]string{MARKDOWN_SHORT, MARKDOWN_LONG}
-@(private)
-MARKDOWN_FILTER :: "*" + MARKDOWN_SHORT + ";*" + MARKDOWN_LONG
+MARKDOWN_FILTER :: "*" + links.MARKDOWN_EXTENSION + ";*" + links.MARKDOWN_LONG_EXTENSION
 
 markdown_is_path :: proc(path: string) -> bool {
-	extension := filepath.ext(path)
-	for markdown in MARKDOWN_EXTENSIONS {
-		if strings.equal_fold(extension, markdown) {return true}
-	}
-	return false
+	return links.ends_with_extension(path, links.MARKDOWN_EXTENSIONS[:])
 }
 
 // Files a target opens in a web pane instead of the system's handler while pane.html_files is on.
-@(private)
-HTML_EXTENSIONS :: [?]string{".html", ".htm"}
-
 html_is_path :: proc(path: string) -> bool {
-	extension := filepath.ext(path)
-	for html in HTML_EXTENSIONS {
-		if strings.equal_fold(extension, html) {return true}
-	}
-	return false
+	return links.ends_with_extension(path, links.HTML_EXTENSIONS[:])
 }
 
 // Whether a file opens in a web pane rather than with the system's handler: an HTML file while

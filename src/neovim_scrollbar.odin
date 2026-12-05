@@ -119,7 +119,7 @@ neovim_scrollbar_hook_draw :: proc(
 	viewport: render.Rect,
 	list: ^render.Draw_List,
 ) {
-	ctx := (^Neovim_Md_Draw_Ctx)(data)
+	ctx := (^Neovim_Draw_Ctx)(data)
 	bar, visible := neovim_scrollbar_place(ctx.app, ctx.w, ctx.pane, grid, viewport)
 	if !visible {return}
 	state := pane_scrollbar_state(ctx.w, {.Neovim, ctx.pane.id}, grid.window)

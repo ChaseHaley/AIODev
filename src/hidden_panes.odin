@@ -162,7 +162,7 @@ hidden_pane_grid_size :: proc(
 	case .Neovim:
 		pane := neovim_find(app, content.id)
 		if pane == nil || pane.exited {return}
-		columns, rows = int(pane.client.screen.columns), int(pane.client.screen.rows)
+		columns, rows = neovim_screen_size(pane)
 		insets = neovim_insets(app, w)
 	case .Settings, .Markdown, .Changes, .Web:
 		return

@@ -90,7 +90,8 @@ view_content_reports :: proc(app: ^App) -> []cli_protocol.View_Content_Report {
 			case .Neovim:
 				if neovim := neovim_find(app, content.id); neovim != nil {
 					report.file, report.directory = neovim_file(neovim), neovim_directory(neovim)
-					report.shell, report.unsaved = neovim.shell, neovim.client.unsaved
+					report.shell = neovim.shell
+					report.unsaved = neovim_unsaved_buffers(neovim)
 					report.exited, report.markdown = neovim.exited, neovim.markdown_pane
 				}
 			}

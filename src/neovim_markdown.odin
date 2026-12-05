@@ -12,7 +12,6 @@ import "core:strings"
 import "core:time"
 import "cosmos:colour"
 import "cosmos:input"
-import "cosmos:platform"
 import "cosmos:render"
 import "cosmos:ui"
 
@@ -97,13 +96,6 @@ Neovim_Md_Drag :: struct {
 }
 
 @(private)
-Neovim_Md_Draw_Ctx :: struct {
-	app:  ^App,
-	w:    ^Window,
-	pane: ^Neovim_Pane,
-}
-
-@(private)
 neovim_markdown_destroy :: proc(m: ^Neovim_Markdown) {
 	for win in m.windows {neovim_md_win_destroy(win)}
 	delete(m.windows)
@@ -161,10 +153,16 @@ neovim_md_active :: proc(app: ^App, mw: ^neovim.Markdown_Window) -> bool {
 	return mw != nil && mw.enabled && app.settings.neovim.rich_markdown
 }
 
+// Whether rich Markdown is on for `pane`: the setting is on and its Neovim runs.
+@(require_results)
+neovim_pane_rich :: proc(app: ^App, pane: ^Neovim_Pane) -> bool {
+	return pane != nil && pane.started && !pane.exited && app.settings.neovim.rich_markdown
+}
+
 // Whether the focused window of `pane` currently renders as rich Markdown.
 @(require_results)
 neovim_pane_rich_markdown :: proc(app: ^App, pane: ^Neovim_Pane) -> bool {
-	if pane == nil || !pane.started || pane.exited || !app.settings.neovim.rich_markdown {return false}
+	if !neovim_pane_rich(app, pane) {return false}
 	mw := neovim.markdown_window_find(&pane.client.markdown, pane.client.markdown.current_win)
 	return neovim_md_active(app, mw)
 }
@@ -349,7 +347,7 @@ neovim_md_fit_window :: proc(
 
 // Builds the term_view window hook for `pane`.
 @(private)
-neovim_markdown_hook :: proc(ctx: ^Neovim_Md_Draw_Ctx) -> term_view.Neovim_Window_Hook {
+neovim_markdown_hook :: proc(ctx: ^Neovim_Draw_Ctx) -> term_view.Neovim_Window_Hook {
 	return {
 		data          = ctx,
 		draw_viewport = neovim_md_hook_draw,
@@ -362,8 +360,8 @@ neovim_markdown_hook :: proc(ctx: ^Neovim_Md_Draw_Ctx) -> term_view.Neovim_Windo
 @(private = "file")
 neovim_md_hook_hide_grid :: proc(data: rawptr, grid: ^neovim.Grid_View) -> bool {
 	if grid.kind != .Float {return false}
-	ctx := (^Neovim_Md_Draw_Ctx)(data)
-	if !ctx.app.settings.neovim.rich_markdown {return false}
+	ctx := (^Neovim_Draw_Ctx)(data)
+	if !neovim_pane_rich(ctx.app, ctx.pane) {return false}
 	return neovim.markdown_float_hidden(&ctx.pane.client.markdown, grid.window)
 }
 
@@ -375,14 +373,14 @@ neovim_md_hook_grid_offset :: proc(
 	origin: [2]f32,
 	metrics: term_view.Metrics,
 ) -> [2]f32 {
-	ctx := (^Neovim_Md_Draw_Ctx)(data)
+	ctx := (^Neovim_Draw_Ctx)(data)
 	return neovim_md_float_offset(ctx.app, ctx.w, ctx.pane, grid, screen, origin, metrics)
 }
 
 // Computes the pixel shift for a cursor-anchored float (completion menu, child docs, scrollbars,
 // LSP hover) bound to a rich-Markdown window so the whole cluster tracks the proportional Markdown
 // cursor and stays clamped inside the Neovim screen.
-@(private = "file")
+@(private)
 neovim_md_float_offset :: proc(
 	app: ^App,
 	w: ^Window,
@@ -392,7 +390,7 @@ neovim_md_float_offset :: proc(
 	origin: [2]f32,
 	metrics: term_view.Metrics,
 ) -> [2]f32 {
-	if grid.kind != .Float || !app.settings.neovim.rich_markdown {return {}}
+	if grid.kind != .Float || !neovim_pane_rich(app, pane) {return {}}
 	target_win, anchored := neovim.markdown_float_anchor(&pane.client.markdown, grid.window)
 	if !anchored {return {}}
 	mw := neovim.markdown_window_find(&pane.client.markdown, target_win)
@@ -501,7 +499,7 @@ neovim_md_unmap_float_point :: proc(
 ) -> (
 	px, py: f32,
 ) {
-	if !app.settings.neovim.rich_markdown || !pane.started || pane.exited {return x, y}
+	if !neovim_pane_rich(app, pane) {return x, y}
 	s := &pane.client.screen
 	cw, ch := w.metrics.cell_width, w.metrics.cell_height
 	#reverse for &grid in s.grids {
@@ -529,7 +527,7 @@ neovim_md_hook_cursor :: proc(
 	hidden: bool,
 	override: bool,
 ) {
-	ctx := (^Neovim_Md_Draw_Ctx)(data)
+	ctx := (^Neovim_Draw_Ctx)(data)
 	mw := neovim.markdown_window_find(&ctx.pane.client.markdown, grid.window)
 	if !neovim_md_active(ctx.app, mw) {return}
 	buf := neovim.markdown_buffer_find(&ctx.pane.client.markdown, mw.buffer)
@@ -564,7 +562,7 @@ neovim_md_hook_draw :: proc(
 	handled: bool,
 	result: render.Build_Status,
 ) {
-	ctx := (^Neovim_Md_Draw_Ctx)(data)
+	ctx := (^Neovim_Draw_Ctx)(data)
 	app, w, pane := ctx.app, ctx.w, ctx.pane
 	mw := neovim.markdown_window_find(&pane.client.markdown, grid.window)
 	if !neovim_md_active(app, mw) {return false, .Ok}
@@ -752,50 +750,6 @@ neovim_md_reset_goal :: proc(pane: ^Neovim_Pane) {
 
 // --- Mouse hit-testing & interaction ---
 
-// The topmost grid of `pane` that takes the mouse at (x, y), and where it is drawn: a float that takes no
-// input, or that rich Markdown hides, lets the point through, and the base grid is never the one. Respects
-// ext_multigrid z-order, so focusable floats (Snacks, Telescope, completion) win over the windows below.
-@(private)
-neovim_grid_at :: proc(
-	app: ^App,
-	w: ^Window,
-	pane: ^Neovim_Pane,
-	origin: [2]f32,
-	x, y: f32,
-) -> (
-	grid: ^neovim.Grid_View,
-	rect: render.Rect,
-) {
-	s := &pane.client.screen
-	cw, ch := w.metrics.cell_width, w.metrics.cell_height
-	rich := app.settings.neovim.rich_markdown
-	#reverse for &candidate in s.grids {
-		if candidate.kind == .Base {continue}
-		off: [2]f32
-		if candidate.kind == .Float {
-			if !candidate.focusable {continue}
-			if rich && neovim.markdown_float_hidden(&pane.client.markdown, candidate.window) {continue}
-			off = neovim_md_float_offset(app, w, pane, &candidate, s, origin, w.metrics)
-		}
-		r := render.Rect {
-			origin.x + f32(candidate.column) * cw + off.x,
-			origin.y + f32(candidate.row) * ch + off.y,
-			f32(candidate.columns) * cw,
-			f32(candidate.rows) * ch,
-		}
-		if render.rect_contains(r, x, y) {return &candidate, r}
-	}
-	return
-}
-
-// The viewport of a Window grid drawn at `rect`: its rows between the top and bottom margins.
-@(private)
-neovim_window_viewport :: proc(w: ^Window, grid: ^neovim.Grid_View, rect: render.Rect) -> render.Rect {
-	top, rows := term_view.neovim_viewport(grid)
-	ch := w.metrics.cell_height
-	return {rect.x, rect.y + f32(top) * ch, rect.width, f32(rows) * ch}
-}
-
 // The page a rich-Markdown window shows, or nil while Neovim draws the window itself.
 @(private)
 neovim_md_view :: proc(app: ^App, pane: ^Neovim_Pane, window: i64) -> ^views.Markdown_View {
@@ -820,7 +774,7 @@ neovim_md_window_at :: proc(
 	g: views.Markdown_Geometry,
 	ok: bool,
 ) {
-	if !app.settings.neovim.rich_markdown || !pane.started || pane.exited {return}
+	if !neovim_pane_rich(app, pane) {return}
 	box := neovim_box(app, w, shown)
 	grid, rect := neovim_grid_at(app, w, pane, box.origin, x, y)
 	if grid == nil || grid.kind != .Window {return}
@@ -845,32 +799,27 @@ neovim_md_leave :: proc(w: ^Window) {
 	neovim_md_hover_set(w, nil)
 }
 
-@(private = "file")
-neovim_md_outline_under :: proc(
+// The rich-Markdown window as the page interaction sees it.
+@(private = "file", require_results)
+neovim_md_page :: proc(
 	w: ^Window,
 	pane: ^Neovim_Pane,
 	win: ^Neovim_Markdown_Win,
 	g: views.Markdown_Geometry,
-	x, y: f32,
-) -> (
-	heading: int,
-	over: bool,
-) {
+) -> Markdown_Page {
 	views.markdown_outline_sync(&win.outline, &win.view, &win.document)
-	column, visible := views.markdown_outline_column(&win.outline, g, w.scale)
-	if !visible {return -1, false}
-	h, is_open := w.neovim_md_hover.(Neovim_Md_Outline_Hover)
-	open := is_open && h.pane == pane.id && h.window == win.window
-	bar := views.markdown_outline_bar_at(column, x, y)
-	if !open && bar < 0 {return -1, false}
-	panel := views.markdown_outline_panel(&win.outline, &win.document, column, g.area, &w.ui_text, w.scale)
-	if !open {
-		views.markdown_outline_reveal(
-			&win.outline, panel, views.markdown_outline_current(&win.outline, &win.view), w.scale,
-		)
+	hover, open := w.neovim_md_hover.(Neovim_Md_Outline_Hover)
+	return Markdown_Page {
+		outline = &win.outline,
+		view = &win.view,
+		document = &win.document,
+		g = g,
+		text = &w.ui_text,
+		scale = w.scale,
+		open = open && hover.pane == pane.id && hover.window == win.window,
+		source_from = win.built_from,
+		source_to = win.built_to,
 	}
-	if bar >= 0 {return views.markdown_outline_bar_heading(&win.outline, column, bar), true}
-	return views.markdown_outline_row_at(&win.outline, panel, x, y, w.scale)
 }
 
 @(private = "file")
@@ -948,22 +897,17 @@ neovim_md_hover :: proc(
 		return false
 	}
 	hover: Neovim_Markdown_Hover
-	shape := platform.Cursor_Shape.Text
-	if heading, over := neovim_md_outline_under(w, pane, win, g, x, y); over {
-		hover = Neovim_Md_Outline_Hover{pane.id, mw.window, heading}
-		shape = heading >= 0 ? .Hand : .Arrow
-	} else if link := markdown_link_clicked(
-		&win.view, &win.document, g, x, y, .Control in e.modifiers, win.built_from, win.built_to,
-	); link >= 0 {
-		hover, shape = Neovim_Md_Link_Hover{pane.id, mw.window, link}, .Hand
-	} else if views.markdown_task_at(&win.view, &win.document, g, x, y) != markdown.NO_SOURCE {
-		shape = .Hand
-	} else if folding, on_chevron := views.markdown_fold_at(&win.view, &win.document, g, x, y); folding >= 0 {
-		hover = Neovim_Md_Fold_Hover{pane.id, mw.window, folding}
-		if on_chevron {shape = .Hand}
+	hit := markdown_page_hit(neovim_md_page(w, pane, win, g), .Control in e.modifiers, x, y)
+	switch {
+	case hit.outline:
+		hover = Neovim_Md_Outline_Hover{pane.id, mw.window, hit.heading}
+	case hit.link >= 0:
+		hover = Neovim_Md_Link_Hover{pane.id, mw.window, hit.link}
+	case hit.fold >= 0:
+		hover = Neovim_Md_Fold_Hover{pane.id, mw.window, hit.fold}
 	}
 	neovim_md_hover_set(w, hover)
-	pointer_set(app, w, shape)
+	pointer_set(app, w, hit.shape)
 	return true
 }
 
@@ -979,9 +923,10 @@ neovim_md_press :: proc(
 	x, y := f32(e.x), f32(e.y)
 	mw, buf, win, g, ok := neovim_md_window_at(app, w, pane, shown, x, y)
 	if !ok {return false}
+	page := neovim_md_page(w, pane, win, g)
 	if e.button == .Right {
 		path := buf.path != "" ? buf.path : pane.file
-		if markdown_link_menu_at(app, w, shown.content, &win.document, path, &win.view, g, x, y) {
+		if markdown_page_link_menu(app, w, shown.content, &win.document, path, &win.view, g, x, y) {
 			gesture_swallow(w, .Right, .Neovim_Page)
 			return true
 		}
@@ -991,9 +936,8 @@ neovim_md_press :: proc(
 	w.dirty = true
 	neovim_md_reset_goal(pane)
 	// Outline click jumps to heading and moves Neovim cursor there.
-	if heading, over := neovim_md_outline_under(w, pane, win, g, x, y); over {
-		if heading >= 0 {
-			start := win.outline.headings[heading].start
+	if start, handled := markdown_page_outline_click(page, x, y); handled {
+		if start >= 0 {
 			if markdown_fold_reveal_doc(&win.folds, &win.document, &win.revision, start) {
 				markdown_folds_sync_doc(&win.folds, &win.document, win.revision)
 				views.markdown_view_fit(
@@ -1017,7 +961,7 @@ neovim_md_press :: proc(
 	}
 	// Link click (plain on rendered lines, Ctrl+click anywhere).
 	if .Shift not_in e.modifiers || .Control in e.modifiers {
-		if link := markdown_link_clicked(
+		if link := markdown_page_link_clicked(
 			&win.view, &win.document, g, x, y, .Control in e.modifiers, win.built_from, win.built_to,
 		); link >= 0 {
 			neovim_md_link_open(app, w, pane, mw, buf, win, link)
@@ -1113,20 +1057,13 @@ neovim_md_wheel :: proc(
 	rows := wheel_lines(&pane.wheel_remainder.y, e.delta_y)
 	if rows == 0 {return true}
 	// If the outline panel is open and overflows under the pointer, scroll it first.
-	if h, open := w.neovim_md_hover.(Neovim_Md_Outline_Hover);
-	   open && h.pane == pane.id && h.window == mw.window {
-		if column, visible := views.markdown_outline_column(&win.outline, g, w.scale); visible {
-			panel := views.markdown_outline_panel(&win.outline, &win.document, column, g.area, &w.ui_text, w.scale)
-			if _, inside := views.markdown_outline_row_at(&win.outline, panel, x, y, w.scale); inside &&
-			   views.markdown_outline_scrollable(panel) {
-				if views.markdown_outline_wheel(&win.outline, panel, rows, w.scale) {
-					row, _ := views.markdown_outline_row_at(&win.outline, panel, x, y, w.scale)
-					neovim_md_hover_set(w, Neovim_Md_Outline_Hover{pane.id, mw.window, row})
-					w.dirty = true
-				}
-				return true
-			}
+	if handled, moved, row := markdown_page_outline_wheel(neovim_md_page(w, pane, win, g), x, y, rows);
+	   handled {
+		if moved {
+			neovim_md_hover_set(w, Neovim_Md_Outline_Hover{pane.id, mw.window, row})
+			w.dirty = true
 		}
+		return true
 	}
 	before := win.view.scroll
 	if views.markdown_scroll_by(&win.view, -rows * views.markdown_line(&win.view), int(g.area.height)) {
@@ -1223,15 +1160,12 @@ neovim_markdown_place :: proc(
 	direction: Maybe(layout.Direction) = nil,
 	heading := "",
 ) -> bool {
-	pane := neovim_pane_create(app, path, filepath_dir_or_home(path), markdown_pane = true)
+	pane := neovim_pane_place(
+		app, w, workspace, tab_index, node, path, filepath_dir_or_home(path), 0, true, placement,
+		focus, ratio, direction,
+	)
 	if pane == nil {return false}
 	if heading != "" {pane.markdown.pending_heading, _ = strings.clone(heading)}
-	content := layout.Content{.Neovim, pane.id}
-	if !pane_place(app, w, workspace, tab_index, node, content, placement, focus, ratio, direction) {
-		neovim_pane_remove(app, pane.id)
-		return false
-	}
-	if w != nil {w.dirty = true}
 	return true
 }
 

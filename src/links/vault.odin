@@ -37,8 +37,9 @@ resolve_wiki :: proc(name, document: string, buffer: []u8) -> (string, bool) {
 	count := 0
 	extension := filepath.ext(name)
 	if extension != "" {spellings[count], count = backslashed(name), count + 1}
-	if !strings.equal_fold(extension, ".md") {
-		spellings[count], count = backslashed(strings.concatenate({name, ".md"}, context.temp_allocator)), count + 1
+	if !strings.equal_fold(extension, MARKDOWN_EXTENSION) {
+		spellings[count] = backslashed(strings.concatenate({name, MARKDOWN_EXTENSION}, context.temp_allocator))
+		count += 1
 	}
 
 	if strings.index_any(name, `/\`) >= 0 {

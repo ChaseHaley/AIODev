@@ -196,12 +196,18 @@ neovim_shell_take :: proc(app: ^App, pane: ^Neovim_Pane) -> u32 {
 
 // --- Unsaved buffers ---
 
+// The changed buffers a running Neovim would ask about before quitting.
+@(require_results)
+neovim_unsaved_buffers :: proc(pane: ^Neovim_Pane) -> int {
+	if pane == nil || !pane.started || pane.exited {return 0}
+	return pane.client.unsaved
+}
+
 // A running Neovim with buffers it would ask about before quitting.
 @(private, require_results)
 neovim_unsaved :: proc(app: ^App, content: layout.Content) -> bool {
 	if content.kind != .Neovim {return false}
-	pane := neovim_find(app, content.id)
-	return pane != nil && pane.started && !pane.exited && pane.client.unsaved > 0
+	return neovim_unsaved_buffers(neovim_find(app, content.id)) > 0
 }
 
 // Whether a pane of `tree` shows a Neovim with unsaved buffers.
@@ -254,7 +260,7 @@ neovim_close_deferred :: proc(
 neovim_unsaved_count :: proc(app: ^App) -> int {
 	count := 0
 	for pane in app.neovim_panes {
-		if pane.started && !pane.exited && pane.client.unsaved > 0 {count += 1}
+		if neovim_unsaved_buffers(pane) > 0 {count += 1}
 	}
 	return count
 }

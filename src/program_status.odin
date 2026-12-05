@@ -45,7 +45,7 @@ status_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 	if err != nil {return}
 	previous := entry.statuses
 	entry.statuses = next
-	if events.wants(&app.events, .Pane_Status_Changed) && status_find(app, entry.id) == entry {
+	if events.wants(&app.events, .Pane_Status_Changed) {
 		words := EVENT_STATUS_WORDS
 		for record in next {
 			changed := true

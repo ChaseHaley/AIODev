@@ -184,7 +184,7 @@ markdown_pane_destroy :: proc(app: ^App, pane: ^Markdown_Pane) {
 	documents_destroy(&pane.documents)
 	if e := pane.editor; e != nil {
 		// The pane closing is the last chance to keep its edits, and has no one to tell if it cannot.
-		if e.save_at != {} {_ = markdown_edit_save(app, pane, false)}
+		if e.save_at != {} {_, _ = markdown_edit_write(app, pane)}
 		markdown_editor_destroy(e)
 	}
 	if loaded, ok := &pane.load.(Markdown_Loaded); ok {
@@ -273,6 +273,14 @@ markdown_document :: proc(pane: ^Markdown_Pane) -> ^markdown.Document {
 	return ok ? &loaded.document : nil
 }
 
+// The pane shows a new document: its view starts over, showing no selection and no search.
+@(private)
+markdown_view_reset :: proc(pane: ^Markdown_Pane) {
+	pane.revision += 1
+	views.markdown_selection_clear(&pane.view)
+	markdown.search_restart(&pane.search)
+}
+
 // The only writer of pane.load. Leaving Loaded frees the document; entering it starts the view's
 // layout, the selection and any search over for the new text. Returns whether the pane shows
 // something new.
@@ -304,11 +312,9 @@ markdown_load_enter :: proc(pane: ^Markdown_Pane, next: Markdown_Load) -> bool {
 	}
 	pane.load = next
 	if _, loaded := next.(Markdown_Loaded); loaded {
-		pane.revision += 1
 		// The file's text is now what the pane shows, not an editor's.
 		pane.followed = {}
-		views.markdown_selection_clear(&pane.view)
-		markdown.search_restart(&pane.search)
+		markdown_view_reset(pane)
 	}
 	return changed
 }
@@ -495,6 +501,7 @@ markdown_open_placed :: proc(
 	path: string,
 	placement: Pane_Placement,
 	heading := "",
+	focus := true,
 ) -> bool {
 	if markdown_uses_neovim(app) {
 		return neovim_markdown_open_placed(app, w, node, path, placement, heading)
@@ -506,7 +513,7 @@ markdown_open_placed :: proc(
 	markdown_heading_request(pane, heading)
 	content := layout.Content{.Markdown, pane.id}
 	tab := acting.workspace.selected
-	return pane_place(app, acting, acting.workspace, tab, beside, content, placement, true)
+	return pane_place(app, acting, acting.workspace, tab, beside, content, placement, focus)
 }
 
 // Shows a file the focused pane asked for, scrolled to `heading` when it names one. The caller has
@@ -560,19 +567,9 @@ control_markdown_open :: proc(
 	if file.confirm {return outcome_failure(.Failed, "that file type is not shown as Markdown")}
 	// An explicit --float adds a float even beside a floating pane, in either Markdown editor.
 	if .Float in invocation.given {
-		if markdown_uses_neovim(app) {
-			if !neovim_markdown_place(
-				app, w, target.workspace, target.pane.tab, target.pane.node, file.target, .Float,
-				invocation.focus,
-			) {
-				return outcome_failure(.Failed, "could not open the file")
-			}
-			return {}
-		}
-		pane := markdown_pane_create(app, file.target, true)
-		if pane == nil ||
-		   !pane_place(app, w, target.workspace, target.pane.tab, target.pane.node,
-		               {.Markdown, pane.id}, .Float, invocation.focus) {
+		if !markdown_open_placed(
+			app, w, target.pane.node, file.target, .Float, focus = invocation.focus,
+		) {
 			return outcome_failure(.Failed, "could not open the file")
 		}
 		return {}
@@ -638,28 +635,40 @@ markdown_outline_open :: proc(w: ^Window, id: u32) -> bool {
 	return over && hover.pane == id
 }
 
-// Where the pane's outline bars sit on its page at `g`, with the view laid out and the headings
-// measured for the document it shows now. Not shown while the pane shows a message.
+// The pane as the page interaction sees it, laid out as its next draw lays it out.
 @(private = "file", require_results)
-markdown_outline_of :: proc(
+markdown_page_view :: proc(
 	app: ^App,
 	w: ^Window,
 	pane: ^Markdown_Pane,
-	g: views.Markdown_Geometry,
+	shown: layout.Pane_Rect,
 ) -> (
-	views.Markdown_Outline_Column,
+	Markdown_Page,
 	bool,
 ) {
 	document := markdown_document(pane)
 	if document == nil {return {}, false}
+	g := markdown_geometry_of(app, w, shown)
 	markdown_view_fitted(app, w, pane, document, g)
 	views.markdown_outline_sync(&pane.outline, &pane.view, document)
-	return views.markdown_outline_column(&pane.outline, g, w.scale)
+	page := Markdown_Page {
+		outline     = &pane.outline,
+		view        = &pane.view,
+		document    = document,
+		g           = g,
+		text        = &w.ui_text,
+		scale       = w.scale,
+		open        = markdown_outline_open(w, pane.id),
+		source_from = 0,
+		source_to   = -1,
+	}
+	if editor := pane.editor; editor != nil {
+		page.source_from, page.source_to = editor.built_from, editor.built_to
+	}
+	return page, true
 }
 
-// The heading under a point on the pane's outline: on a bar, or on a row while the panel is open.
-// `over` is whether the point is on the bars' strip or the open panel at all. The panel, about to open
-// when the point is on the strip, is first scrolled to show the section being read.
+// The heading under a point on the pane's outline, as the page interaction finds it.
 @(private = "file", require_results)
 markdown_outline_under :: proc(
 	app: ^App,
@@ -671,19 +680,9 @@ markdown_outline_under :: proc(
 	heading: int,
 	over: bool,
 ) {
-	g := markdown_geometry_of(app, w, shown)
-	column, visible := markdown_outline_of(app, w, pane, g)
-	if !visible {return -1, false}
-	outline := &pane.outline
-	open := markdown_outline_open(w, pane.id)
-	bar := views.markdown_outline_bar_at(column, x, y)
-	if !open && bar < 0 {return -1, false}
-	panel := views.markdown_outline_panel(outline, markdown_document(pane), column, g.area, &w.ui_text, w.scale)
-	if !open {
-		views.markdown_outline_reveal(outline, panel, views.markdown_outline_current(outline, &pane.view), w.scale)
-	}
-	if bar >= 0 {return views.markdown_outline_bar_heading(outline, column, bar), true}
-	return views.markdown_outline_row_at(outline, panel, x, y, w.scale)
+	page, ok := markdown_page_view(app, w, pane, shown)
+	if !ok {return -1, false}
+	return markdown_page_outline_under(page, x, y)
 }
 
 // The wheel over an open panel whose rows overflow scrolls them rather than the page.
@@ -696,17 +695,12 @@ markdown_outline_wheel :: proc(
 	x, y: f32,
 	rows: int,
 ) -> bool {
-	if !markdown_outline_open(w, pane.id) {return false}
-	g := markdown_geometry_of(app, w, shown)
-	column, visible := markdown_outline_of(app, w, pane, g)
-	if !visible {return false}
-	outline := &pane.outline
-	panel := views.markdown_outline_panel(outline, markdown_document(pane), column, g.area, &w.ui_text, w.scale)
-	if _, inside := views.markdown_outline_row_at(outline, panel, x, y, w.scale); !inside {return false}
-	if !views.markdown_outline_scrollable(panel) {return false}
-	if views.markdown_outline_wheel(outline, panel, rows, w.scale) {
+	page, ok := markdown_page_view(app, w, pane, shown)
+	if !ok {return false}
+	handled, moved, row := markdown_page_outline_wheel(page, x, y, rows)
+	if !handled {return false}
+	if moved {
 		// The rows moved under the pointer.
-		row, _ := views.markdown_outline_row_at(outline, panel, x, y, w.scale)
 		markdown_hover_set(w, Markdown_Outline_Hover{pane.id, row})
 		w.dirty = true
 	}
@@ -926,27 +920,6 @@ markdown_link_open :: proc(app: ^App, w: ^Window, pane: ^Markdown_Pane, link: in
 	}
 }
 
-// The link menu at a point on a Markdown page shown from `path`, with the heading a link to this same
-// document names; false when the point is on no link.
-@(private, require_results)
-markdown_link_menu_at :: proc(
-	app: ^App,
-	w: ^Window,
-	content: layout.Content,
-	document: ^markdown.Document,
-	path: string,
-	view: ^views.Markdown_View,
-	g: views.Markdown_Geometry,
-	x, y: f32,
-) -> bool {
-	link := views.markdown_link_at(view, g, x, y)
-	if link < 0 {return false}
-	buffer: [links.TARGET_BYTES]u8 = ---
-	target, heading := target_from_link(document.links[link], path, buffer[:])
-	document_menu_open_target(app, w, content, target, heading, x, y)
-	return true
-}
-
 // Whether a point is on the page's text, not on its scrollbar or its outline bars.
 @(private = "file", require_results)
 markdown_text_at :: proc(
@@ -961,23 +934,6 @@ markdown_text_at :: proc(
 	}
 	_, over := markdown_outline_under(app, w, pane, shown, x, y)
 	return !over
-}
-
-// The link a click at a point opens, or -1. A link on a line shown as source (`from`..`to`) is text to
-// edit there, so only Ctrl+click opens it; `to` before `from` means no line is source.
-@(private, require_results)
-markdown_link_clicked :: proc(
-	view: ^views.Markdown_View,
-	document: ^markdown.Document,
-	g: views.Markdown_Geometry,
-	x, y: f32,
-	control: bool,
-	from, to: int,
-) -> int {
-	link := views.markdown_link_at(view, g, x, y)
-	if link < 0 || control || to < from {return link}
-	source := markdown.live_source(document, views.markdown_offset_at(view, document, g, x, y))
-	return source >= from && source <= to ? -1 : link
 }
 
 // Pointer surface
@@ -1021,22 +977,16 @@ markdown_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mo
 		pane_scrollbar_hover_set(w, Pane_Bar{content = shown.content})
 	} else {
 		pane_scrollbar_hover_leave(w, .Markdown)
-		if heading, over := markdown_outline_under(app, w, pane, shown, x, y); over {
-			hover = Markdown_Outline_Hover{pane.id, heading}
-			if heading >= 0 {shape = .Hand}
-		} else if document := markdown_document(pane); document != nil {
-			g := markdown_geometry_of(app, w, shown)
-			shape = .Text
-			from, to := 0, -1
-			if editor := pane.editor; editor != nil {from, to = editor.built_from, editor.built_to}
-			if link := markdown_link_clicked(&pane.view, document, g, x, y, .Control in e.modifiers, from, to);
-			   link >= 0 {
-				hover, shape = Markdown_Link_Hover{pane.id, link}, .Hand
-			} else if views.markdown_task_at(&pane.view, document, g, x, y) != markdown.NO_SOURCE {
-				shape = .Hand
-			} else if folding, on_chevron := views.markdown_fold_at(&pane.view, document, g, x, y); folding >= 0 {
-				hover = Markdown_Fold_Hover{pane.id, folding}
-				if on_chevron {shape = .Hand}
+		if page, ok := markdown_page_view(app, w, pane, shown); ok {
+			hit := markdown_page_hit(page, .Control in e.modifiers, x, y)
+			shape = hit.shape
+			switch {
+			case hit.outline:
+				hover = Markdown_Outline_Hover{pane.id, hit.heading}
+			case hit.link >= 0:
+				hover = Markdown_Link_Hover{pane.id, hit.link}
+			case hit.fold >= 0:
+				hover = Markdown_Fold_Hover{pane.id, hit.fold}
 			}
 		}
 	}
@@ -1132,7 +1082,7 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if e.button == .Right {
 		document := markdown_document(pane)
 		g := markdown_geometry_of(app, w, shown)
-		menu := document != nil && markdown_link_menu_at(
+		menu := document != nil && markdown_page_link_menu(
 			app, w, shown.content, document, pane.path, &pane.view, g, x, y,
 		)
 		switch {
@@ -1151,13 +1101,14 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	g := markdown_geometry_of(app, w, shown)
 	editing := markdown_editing(pane)
 	// A press on the outline jumps to a heading and never starts a selection.
-	if heading, over := markdown_outline_under(app, w, pane, shown, x, y); over {
-		if heading >= 0 {
-			start := pane.outline.headings[heading].start
-			if markdown_fold_reveal(pane, start) {markdown_view_fitted(app, w, pane, document, g)}
-			views.markdown_scroll_to_offset(&pane.view, start, int(g.area.height))
+	if page, ok := markdown_page_view(app, w, pane, shown); ok {
+		if start, handled := markdown_page_outline_click(page, x, y); handled {
+			if start >= 0 {
+				if markdown_fold_reveal(pane, start) {markdown_view_fitted(app, w, pane, document, g)}
+				views.markdown_scroll_to_offset(&pane.view, start, int(g.area.height))
+			}
+			return
 		}
-		return
 	}
 	if editing && .Shift not_in e.modifiers {
 		if count := ui.click_run_count(w.markdown_clicks, pane.id, x, y, e.time_ns); count > 1 {
@@ -1178,8 +1129,9 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if .Shift not_in e.modifiers || .Control in e.modifiers {
 		from, to := 0, -1
 		if editor := pane.editor; editor != nil {from, to = editor.built_from, editor.built_to}
-		if link := markdown_link_clicked(&pane.view, document, g, x, y, .Control in e.modifiers, from, to);
-		   link >= 0 {
+		if link := markdown_page_link_clicked(
+			&pane.view, document, g, x, y, .Control in e.modifiers, from, to,
+		); link >= 0 {
 			markdown_link_open(app, w, pane, link)
 			return
 		}
@@ -1246,8 +1198,10 @@ when AIO_CONTROL {
 					editing, unsaved, caret = true, e.save_at != {}, e.buffer.caret
 				}
 				if shown, found := markdown_pane_rect(w, pane.id); found {
-					column, visible := markdown_outline_of(app, w, pane, markdown_geometry_of(app, w, shown))
-					if visible {outline = column.count}
+					if page, ok := markdown_page_view(app, w, pane, shown); ok {
+						column, visible := views.markdown_outline_column(page.outline, page.g, w.scale)
+						if visible {outline = column.count}
+					}
 					current = views.markdown_outline_current(&pane.outline, &pane.view)
 				}
 				open = markdown_outline_open(w, pane.id)

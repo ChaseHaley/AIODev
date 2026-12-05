@@ -63,10 +63,10 @@ resolve_obsidian :: proc(uri, app_data: string) -> (string, bool) {
 		}
 	}
 	if !localpath.local_absolute(root) {return "", false}
-	extension := strings.equal_fold(filepath.ext(note), ".md") ? "" : ".md"
+	extension := strings.equal_fold(filepath.ext(note), MARKDOWN_EXTENSION) ? "" : MARKDOWN_EXTENSION
 	path := strings.concatenate({strings.trim_right(root, `/\`), `\`, note, extension}, context.temp_allocator)
 	canonical, admitted := localpath.canonical_file_below(path, root)
-	if !admitted || !strings.equal_fold(filepath.ext(canonical), ".md") {return "", false}
+	if !admitted || !strings.equal_fold(filepath.ext(canonical), MARKDOWN_EXTENSION) {return "", false}
 	return canonical, true
 }
 
