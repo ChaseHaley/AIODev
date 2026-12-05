@@ -219,7 +219,7 @@ app_events_tree_digest :: proc(digest: u64, tree: ^layout.Layout) -> u64 {
 			d = app_events_mix(d, 0)
 		case layout.Pane:
 			d = app_events_mix(d, 1)
-			d = app_events_mix(d, u64(n.content.kind) << 32 | u64(n.content.id))
+			d = app_events_mix(d, layout.content_key(n.content))
 			d = app_events_mix(d, n.order)
 			d = app_events_mix(d, app_events_flags(n.linked, n.floating) | u64(n.hidden) << 2)
 			d = app_events_float_digest(d, n.float)

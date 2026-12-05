@@ -54,7 +54,7 @@ cursor_caret_style :: proc(app: ^App, w: ^Window) -> ui.Caret_Style {
 // The owner of the caret while a terminal pane holds the keyboard. Field carets name themselves by
 // address (ui.caret_owner_of), which never has the top bit.
 terminal_caret_owner :: proc(content: layout.Content) -> ui.Caret_Owner {
-	return ui.Caret_Owner(u64(1) << 63 | u64(content.kind) << 32 | u64(content.id))
+	return ui.Caret_Owner(u64(1) << 63 | layout.content_key(content))
 }
 
 // The pane a terminal owner names; false for every other surface.

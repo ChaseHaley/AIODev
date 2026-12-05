@@ -18,6 +18,12 @@ Content :: struct {
 	id:   u32,
 }
 
+// The key a content's kind and id make, for places that identify content by one number.
+@(require_results)
+content_key :: proc(content: Content) -> u64 {
+	return u64(content.kind) << 32 | u64(content.id)
+}
+
 Axis :: enum u8 {
 	Horizontal,
 	Vertical,

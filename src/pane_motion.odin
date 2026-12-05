@@ -1065,7 +1065,7 @@ pane_places_add :: proc(w: ^Window, places: ^[dynamic]ui.Layout_Place, drawn: bo
 
 @(private)
 pane_motion_key :: proc(content: layout.Content) -> u64 {
-	return u64(content.kind) << 32 | u64(content.id)
+	return layout.content_key(content)
 }
 
 // What a pane draws while its frame moves away from its layout rectangle: the frame, header and

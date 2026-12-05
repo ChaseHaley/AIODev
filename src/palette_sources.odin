@@ -59,7 +59,7 @@ palette_tab_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
 @(private)
 palette_pane_key :: proc(workspace: ^Workspace, content: layout.Content) -> u64 {
 	id := CONTENT_POLICY[content.kind].one_per_workspace ? workspace.id : content.id
-	return u64(content.kind) << 32 | u64(id)
+	return layout.content_key({content.kind, id})
 }
 
 @(private)
@@ -170,8 +170,7 @@ palette_setting_choices :: proc(user: rawptr, key: string) -> (choices, labels: 
 palette_command_available :: proc(user: rawptr, id: commands.Command_Id) -> bool {
 	app := cast(^App)user
 	w := palette_owner_window(app)
-	action, builtin := action_builtin(id)
-	return !builtin || w == nil || action_available(app, w, action)
+	return command_available(app, w, id)
 }
 
 palette_set_sources :: proc(app: ^App) {
