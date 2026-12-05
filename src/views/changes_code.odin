@@ -13,15 +13,12 @@ import "cosmos:ui"
 // and the text selection, so a click lands on the character it is drawn over.
 Code_Column :: struct {
 	old_x, new_x, sign_x, text_x: f32,
-	// The room for text, from `text_x` to the cell's right edge.
 	width:                        f32,
 	// How far the file's text is scrolled left, in pixels: a multiple of a digit's advance. Only
 	// changes_line_code sets it.
 	scroll:                       f32,
 }
 
-// The column of a row or cell `cell` wide, whose number columns are `number_width` wide and whose digits
-// advance `digit`.
 code_column :: proc(cell: render.Rect, number_width, digit, scale: f32, two_numbers: bool) -> Code_Column {
 	c: Code_Column
 	c.old_x = cell.x + ui.SPACE_2 * scale
@@ -32,7 +29,6 @@ code_column :: proc(cell: render.Rect, number_width, digit, scale: f32, two_numb
 	return c
 }
 
-// The width of a file's number columns: room for its biggest line number.
 @(private)
 code_number_width :: proc(f: ^tr.Diff_File, digit: f32) -> f32 {
 	biggest := 0
@@ -202,7 +198,6 @@ Code_Line :: struct {
 	plain:                 int,
 }
 
-// Draws the end of a run: its tint behind the glyphs, then the lines under and through them.
 @(private = "file")
 code_run_draw :: proc(list: ^render.Draw_List, line: Code_Line, run: Code_Run, x0, end: f32) {
 	x1 := min(end, line.x + line.width)
@@ -277,8 +272,6 @@ code_line_draw :: proc(list: ^render.Draw_List, t: ^ui.Text, line: Code_Line) ->
 	return .Ok
 }
 
-// Draws `s` in one colour with its start at `origin`, showing the runes that fit whole between `left` and
-// `right`. A line of plain code text that scrolls: a hunk's header and the "no newline" marker.
 code_text_draw :: proc(
 	list: ^render.Draw_List, t: ^ui.Text, f: Code_Font, s: string, origin, left, right, baseline: f32,
 	color: render.Color,

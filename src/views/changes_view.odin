@@ -35,7 +35,6 @@ CHANGES_SCOPE_LABELS :: [Changes_Scope]string {
 // Whether the scope reads recorded turns rather than asking git.
 changes_scope_turns :: proc(s: Changes_Scope) -> bool {return s == .Agent || s == .Repository}
 
-// Why the diff area shows a message instead of a diff.
 Changes_Notice :: enum u8 {
 	None,
 	Loading,
@@ -57,7 +56,6 @@ Changes_Turn :: struct {
 	agent:                 int,
 }
 
-// What a note asks of the agent: a comment, a quick label's request, or the deletion of its lines.
 Changes_Note_Kind :: enum u8 {
 	Comment,
 	Label,
@@ -98,7 +96,6 @@ Changes_Comment_View :: struct {
 	label_name, label_colour:  string,
 }
 
-// The send bar: how many notes, which agent they go to, and why Send is off when it is.
 Changes_Send_View :: struct {
 	count:    int,
 	target:   string,
@@ -111,11 +108,9 @@ Changes_View :: struct {
 	notice:      Changes_Notice,
 	// Extra notice text, such as the git error.
 	detail:       string,
-	// The label of the source: the agent's name, All agents or the git scope.
 	source_label: string,
 	// The name of the repository a turn scope shows; the harness reports it.
 	repository:   string,
-	// The folder name of the worktree a git scope shows, and whether it was chosen by following the agent.
 	worktree:    string,
 	following:   bool,
 	// The repository's agents, newest first, as the panel lists them, borrowed from the pane; `agent_rows` the
@@ -142,13 +137,10 @@ Changes_View :: struct {
 	worktree_search:     ^ui.Text_Field,
 	worktree_highlight:  int,
 	worktree_search_focused: bool,
-	// Newest first; empty in git scopes.
 	turns:       []Changes_Turn,
 	// The selected inclusive row range of `turns`, -1 when none.
 	first, last: int,
-	// The diff for the selection or git scope.
 	files:       []tr.Diff_File,
-	// Parallel to `files`.
 	marked:      []bool,
 	// Parallel to `files`: a selected change may belong to another agent.
 	ambiguous:   []bool,
@@ -166,7 +158,6 @@ Changes_View :: struct {
 	editor:      ^ui.Text_Area,
 	buffer:      ^textedit.Buffer,
 	draft:       Changes_Note_Kind,
-	// The line numbers and side of the note being written or edited, which the editor's header names.
 	span:        Changes_Span,
 	send:        Changes_Send_View,
 	// The Select lines toggle is on, and Alt is down: either makes a press pick whole lines, and the rows
@@ -222,19 +213,16 @@ Changes_Part :: enum u8 {
 	Hooks,
 	Notice_Button,
 	File_Header,
-	// A file header's Edit in Neovim button.
 	File_Edit,
 	Diff,
 	Strip_Bar,
 	Step_Back,
 	Step_Forward,
-	// A row of the turns under the strip, by its index in `turns`.
 	Turn_Row,
 	Line,
 	// A press that picks a line from its number or sign; one on the code text starts a text selection.
 	Gutter,
 	Hunk_Select,
-	// The note editor's tools and buttons.
 	Editor_Untag,
 	Editor_Bold,
 	Editor_Code,
@@ -242,7 +230,6 @@ Changes_Part :: enum u8 {
 	Editor_Suggest,
 	Editor_Cancel,
 	Editor_Save,
-	// A note card, and the Edit and Remove buttons on it; and the text area of the editor card.
 	Comment_Card,
 	Comment_Edit,
 	Comment_Remove,
@@ -254,8 +241,6 @@ Changes_Part :: enum u8 {
 	Filter_Button,
 	Filter_Field,
 	Filter_Clear,
-	// The field's @ button, a row of the saved filters list, and the buttons that save the text as a filter and
-	// open Settings on the saved filters.
 	Filter_At,
 	Filter_Pick,
 	Filter_Save,
@@ -268,14 +253,12 @@ Changes_Part :: enum u8 {
 	Sticky_Header,
 	Strip_Older,
 	Strip_Newer,
-	// The row's summary, which opens the panel, and the files button, which opens the file list.
 	Summary,
 	Files_Button,
 	// The one ⋯ button that holds the layout, fold and filter buttons when the row is short of room, and the
 	// rows of its menu.
 	Tools_Button,
 	Tools_Row,
-	// The selection toolbar's buttons and its padding, and the label menu's rows and padding (index -1).
 	Toolbar,
 	Toolbar_Delete,
 	Toolbar_Comment,
@@ -293,7 +276,6 @@ Changes_Part :: enum u8 {
 	Worktree_Search,
 	Worktree_Row,
 	Worktree_Other,
-	// The overview strip at the right edge of the diff.
 	Overview,
 	// The scrollbar along the diff's bottom edge, which scrolls the code sideways.
 	H_Scroll,
@@ -332,9 +314,7 @@ Changes_Rows :: struct {
 	header, hunk, line, note, gap, footer:  int,
 	// How far a digit of the diff's text advances, so a hit test can tell the gutter from the code.
 	digit:                                  f32,
-	// The top of each file, then the end of the last one.
 	tops:                                   [dynamic]int,
-	// The height of each comment card, measured by changes_cards_measure.
 	cards:                                  [dynamic]int,
 	// What each saved note's card was laid out as when it was measured, by card number (the editor's and
 	// absent cards' are empty). Its text layout, excerpt and syntax colours live in `notes_arena`, which
@@ -346,9 +326,7 @@ Changes_Rows :: struct {
 	ticks:                                  [dynamic]Changes_Tick,
 	// The "Not in this diff" group at the end of the stream.
 	detached:                               int,
-	// Each file's rows of diff lines, in either layout.
 	pairs:                                  Changes_Pairs,
-	// The widest line of every file, for the sideways scroll.
 	widths:                                 Changes_Widths,
 	// Left cell's width in pixels. Zero in unified view.
 	split_left:                             f32,
@@ -366,7 +344,6 @@ Changes_State :: struct {
 	diff_scroll:              int,
 	// Fraction of the available code width given to the left cell; zero means centered.
 	split:                    f32,
-	// Strip bars hidden at the left.
 	strip_offset:             int,
 	// The strip's room, turn count and selection at the last draw: when any changes, the draw reveals the
 	// selection again, so a resize or a pane drawn after a tab switch keeps it in view. The room, not the
@@ -385,13 +362,9 @@ Changes_State :: struct {
 	hover, press:             Changes_Hit,
 	// The control whose hover and press `motion` plays: it keeps fading after the pointer leaves.
 	lit:                      Changes_Hit,
-	// The panel is open, so the summary's panel stays shown.
 	panel_open:               bool,
-	// The file list is open, so the files button stays lit.
 	files_open:               bool,
-	// The ⋯ menu is open, so its button stays lit.
 	tools_open:               bool,
-	// The filter popover is open, so its button stays outlined.
 	filter_open:              bool,
 	motion:                   ui.Control_Motion,
 	rows:                     Changes_Rows,
@@ -429,15 +402,8 @@ Changes_Geometry :: struct {
 	// How far the row's collapse ladder went, 0 to 5: 1 the buttons became one, 2 the files button lost its
 	// word, 3 the totals went, 4 the agent name, 5 the range got short.
 	row_steps:                                     int,
-	// The ⋯ menu under the tools button and its rows; empty without that button.
 	tools_menu:                                     render.Rect,
 	tools_rows:                                     [CHANGES_TOOLS_ROWS]render.Rect,
-	// The panel under the summary. Its left column holds the search field, the All agents row, the list of
-	// agents with the items it scrolls over (in temporary memory) and their height, a hairline, and the git
-	// scopes' rows. Its right column holds the source's heading, the meta line with Go to pane, the section
-	// caption, the line under the strip that names the selected turns, and the turn rows; or for a git scope
-	// Follow the agent, the worktree search and the worktree list with its items (in temporary memory) and
-	// their height.
 	panel, source_column:                          render.Rect,
 	source_search, source_all, source_list, source_rule: render.Rect,
 	source_scopes:                                  [len(CHANGES_GIT_SCOPES)]render.Rect,
@@ -471,14 +437,11 @@ Changes_Geometry :: struct {
 	filter_picks:                                   []render.Rect,
 	filter_pick_first:                              int,
 	filter_save, filter_manage:                     render.Rect,
-	// The row under the header row while the filter hides files, and its Clear button.
 	filter_bar, filter_bar_clear:                   render.Rect,
-	// The overview strip at the diff's right edge; empty under a notice.
 	overview:                                       render.Rect,
 	scale, turn_row:                                f32,
 	// The strip's room before any marker takes some: it changes only with the pane and the panel.
 	strip_room:                                     f32,
-	// How many bars the strip has room for.
 	strip_bars:                                     int,
 }
 
@@ -501,7 +464,6 @@ CHANGES_AMBIGUOUS_LABEL :: "May include another agent's changes"
 @(private = "file")
 CHANGES_BADGE_MINIMUM_PATH :: f32(96)
 
-// The text of a notice: its title and an optional body.
 changes_notice_text :: proc(view: ^Changes_View) -> (title, body: string) {
 	switch view.notice {
 	case .None:
@@ -641,7 +603,6 @@ Changes_Badge :: enum u8 {
 	Ambiguous,
 }
 
-// How a file header shows a badge: its text, its icon when the path would get too little room, or not at all.
 Changes_Badge_Form :: enum u8 {
 	Hidden,
 	Text,

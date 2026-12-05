@@ -14,17 +14,14 @@ import "cosmos:ui"
 // The diff width from which the toolbar's buttons carry words beside their icons.
 @(private = "file")
 CHANGES_BAR_WORDS :: f32(440)
-// How far the toolbar sits from the selection's first line, or its last when it goes below.
 @(private = "file")
 CHANGES_BAR_LIFT :: f32(6)
-// How much of the selection's first line the toolbar centres over.
 @(private = "file")
 CHANGES_BAR_SPAN :: f32(200)
 @(private = "file")
 CHANGES_MENU_WIDTH :: f32(224)
 @(private = "file")
 CHANGES_SWATCH :: f32(12)
-// The labels that have an Alt+N key: the first nine.
 @(private = "file")
 CHANGES_MENU_KEYS :: 9
 
@@ -32,15 +29,12 @@ CHANGES_MENU_KEYS :: 9
 // rows are the labels `first` on, `shown` of them, one under another in `rows`.
 Changes_Selection_Bar :: struct {
 	bar, delete, comment, label, divider: render.Rect,
-	// Whether the buttons carry words beside their icons.
 	words:                                bool,
 	menu, edit, rule, rows:               render.Rect,
 	row_height:                           f32,
 	first, shown, labels:                 int,
 }
 
-// The colour a note marks its lines with: its label's, the error colour for a deletion, the accent for a
-// comment.
 @(require_results)
 changes_note_color :: proc(theme: Theme, c: Changes_Comment_View) -> render.Color {
 	switch c.kind {
@@ -54,7 +48,6 @@ changes_note_color :: proc(theme: Theme, c: Changes_Comment_View) -> render.Colo
 	return theme.accent
 }
 
-// How many labels the turns.quick_labels value `value` holds.
 @(require_results)
 changes_label_count :: proc(value: string) -> (count: int) {
 	cursor := settings.quick_labels_scan(value)
@@ -62,7 +55,6 @@ changes_label_count :: proc(value: string) -> (count: int) {
 	return
 }
 
-// Label `index` of `value`, as the setting lists them; false past the last.
 @(require_results)
 changes_label_at :: proc(value: string, index: int) -> (label: settings.Quick_Label, ok: bool) {
 	if index < 0 {return}
@@ -75,7 +67,6 @@ changes_label_at :: proc(value: string, index: int) -> (label: settings.Quick_La
 	return
 }
 
-// The text of flat line `line` of `file`; false when there is no such line.
 @(private, require_results)
 line_text :: proc(view: ^Changes_View, file, line: int) -> (text: string, ok: bool) {
 	if file < 0 || file >= len(view.files) {return}
@@ -147,8 +138,6 @@ changes_selection_place :: proc(
 	}
 	if last_y <= visible || first_y >= limit {return}
 
-	// Over the first line's selected start, as much of it as the toolbar is wide. Wrapped, that is the line of
-	// text the start is on, and the toolbar sits over it.
 	line, _ := line_text(view, s.file, s.first)
 	start, span := column.text_x, column.width
 	if s.partial && wrap_valid(rows) {
@@ -199,9 +188,6 @@ changes_selection_place :: proc(
 	return
 }
 
-// The label menu under the toolbar, aligned to its Label button, or above it when the room below is too
-// small and the room above is not. Too many labels for the room show a run of them around the one the keys
-// are on.
 @(private = "file")
 menu_place :: proc(
 	bar: ^Changes_Selection_Bar, g: Changes_Geometry, view: ^Changes_View, text: ^ui.Text, visible, limit: f32,
@@ -252,12 +238,10 @@ menu_place :: proc(
 	bar.edit = {x + pad, end, width - 2 * pad, row}
 }
 
-// The rect of the label menu's `shown`th visible row.
 changes_label_row_rect :: proc(bar: Changes_Selection_Bar, shown: int) -> render.Rect {
 	return {bar.rows.x, bar.rows.y + f32(shown) * bar.row_height, bar.rows.width, bar.row_height}
 }
 
-// What lies at the point on the label menu and the toolbar; the menu is above the toolbar.
 @(private)
 selection_bar_hit :: proc(g: Changes_Geometry, x, y: f32) -> Changes_Hit {
 	bar := g.selection_bar
@@ -283,7 +267,6 @@ selection_bar_hit :: proc(g: Changes_Geometry, x, y: f32) -> Changes_Hit {
 	return {}
 }
 
-// One toolbar button: its surface, its icon, then its word and a chevron when it has them.
 @(private = "file")
 bar_button_draw :: proc(
 	list: ^render.Draw_List,
@@ -330,7 +313,6 @@ bar_button_draw :: proc(
 	return .Ok
 }
 
-// A menu row's surface: the pointer's hover and press, or the lighter fill of the row the keys are on.
 @(private = "file")
 menu_row_surface_draw :: proc(
 	list: ^render.Draw_List, theme: Theme, state: ^Changes_State, rect: render.Rect, hit: Changes_Hit,
@@ -352,8 +334,6 @@ menu_row_surface_draw :: proc(
 	return .None
 }
 
-// Draws the toolbar and the label menu in a layer of their own over the diff, above the pinned file header,
-// so no text shows through them.
 @(private)
 selection_bar_draw :: proc(
 	list: ^render.Draw_List,

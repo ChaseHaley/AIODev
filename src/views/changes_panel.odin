@@ -17,7 +17,6 @@ import "cosmos:ui"
 PANEL_WIDTH :: f32(820)
 @(private = "file")
 PANEL_HEIGHT :: f32(460)
-// The left column: its share of the panel and its bounds, its padding (top, right, bottom, left), its rows.
 @(private = "file")
 SOURCE_SHARE :: f32(0.36)
 @(private = "file")
@@ -32,12 +31,10 @@ SOURCE_ROW :: ui.HEIGHT_TOOLBAR
 SOURCE_ROW_PAD :: f32(8)
 @(private = "file")
 SOURCE_DOT :: f32(8)
-// A group caption's room above and below its text.
 @(private)
 CAPTION_ABOVE :: f32(6)
 @(private)
 CAPTION_BELOW :: f32(2)
-// The right column's padding (top and bottom, sides) and its turn rows.
 @(private = "file")
 DETAIL_PAD :: [2]f32{12, 14}
 @(private = "file")
@@ -76,7 +73,6 @@ Changes_Agent :: struct {
 	turns:                               int,
 	// A turn of it is open; its pane is still open.
 	live, open:                          bool,
-	// Its group's rank and caption.
 	group:                               int,
 	caption:                             string,
 }
@@ -95,7 +91,6 @@ changes_source_rows :: proc(view: ^Changes_View) -> int {
 	return 1 + len(view.agent_rows) + len(CHANGES_GIT_SCOPES)
 }
 
-// What source row `row` picks: All agents, an agent (its index in view.agents) or a git scope.
 changes_source_row_target :: proc(
 	view: ^Changes_View, row: int,
 ) -> (
@@ -116,7 +111,6 @@ changes_source_row_target :: proc(
 	return .Agent, -1, false
 }
 
-// The label of source row `row`.
 changes_source_row_label :: proc(view: ^Changes_View, row: int) -> string {
 	scope, agent, ok := changes_source_row_target(view, row)
 	if !ok {return ""}
@@ -125,7 +119,6 @@ changes_source_row_label :: proc(view: ^Changes_View, row: int) -> string {
 	return labels[scope]
 }
 
-// The source row of what the pane shows, -1 when its agent is not listed.
 changes_source_current :: proc(view: ^Changes_View) -> int {
 	switch view.scope {
 	case .Repository:
@@ -143,7 +136,6 @@ changes_source_current :: proc(view: ^Changes_View) -> int {
 	return -1
 }
 
-// The source row Up and Down have reached, -1 for none.
 @(private = "file")
 source_highlighted :: proc(view: ^Changes_View) -> int {
 	if view.source_highlight < 0 || view.source_highlight >= len(view.agent_rows) {return -1}
@@ -155,15 +147,12 @@ searching :: proc(view: ^Changes_View) -> bool {
 	return view.source_search != nil && len(view.source_search.bytes) > 0
 }
 
-// The agent the right column shows: the pane's own, while the Agent scope shows it; -1 otherwise.
 @(private = "file")
 shown_agent :: proc(view: ^Changes_View) -> int {
 	if view.scope != .Agent || view.source_agent < 0 || view.source_agent >= len(view.agents) {return -1}
 	return view.source_agent
 }
 
-// Places the panel under the summary, from its left edge: up to PANEL_WIDTH wide and PANEL_HEIGHT tall
-// inside the pane, the source column at its left and the source's details at its right.
 @(private)
 panel_place :: proc(
 	g: ^Changes_Geometry, view: ^Changes_View, text, body: ^ui.Text, state: ^Changes_State,
@@ -187,7 +176,6 @@ panel_place :: proc(
 	details_place(g, view, text, body, state, {x + column + s, top, width - column - s, height})
 }
 
-// The left column: the search field, the All agents row, the list and the git scopes pinned at its foot.
 @(private = "file")
 sources_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	s := g.scale
@@ -230,8 +218,6 @@ sources_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text)
 	g.source_total = cursor
 }
 
-// The right column for the source: its heading and meta line, Install turn hooks when offered, then the turn
-// strip and the turn rows of a turn scope, or a git scope's worktrees.
 @(private = "file")
 details_place :: proc(
 	g: ^Changes_Geometry, view: ^Changes_View, text, body: ^ui.Text, state: ^Changes_State, column: render.Rect,
@@ -284,8 +270,6 @@ details_place :: proc(
 	}
 }
 
-// Where the right column's meta line puts its parts: the agent's dot, its details, the warning mark and
-// text, and Go to pane; the details fade before what follows them.
 @(private = "file")
 Meta_Parts :: struct {
 	dot, details, warning, error, go_to_pane: render.Rect,
@@ -345,8 +329,6 @@ meta_parts :: proc(
 	return
 }
 
-// "omp · pane-area-tabs · 8 turns · last 21h": the program, the work tree when it is not the name, the
-// turn count and when the agent last worked, leaving out what is missing.
 @(private = "file")
 agent_meta :: proc(agent: ^Changes_Agent, buf: []u8) -> string {
 	n := 0
@@ -366,8 +348,6 @@ agent_meta :: proc(agent: ^Changes_Agent, buf: []u8) -> string {
 	return string(buf[:n])
 }
 
-// The search field's editing box, between its search icon and its match count; false without an editor or
-// a panel.
 changes_source_search_box :: proc(
 	g: Changes_Geometry, view: ^Changes_View, text: ^ui.Text,
 ) -> (
@@ -385,7 +365,6 @@ changes_source_search_box :: proc(
 	return ui.field_box_standard(view.source_search, text, {start, r.y, max(0, end - start), r.height}, s), true
 }
 
-// The list's room and the content it scrolls over.
 @(private)
 changes_sources_extent :: proc(g: Changes_Geometry, state: ^Changes_State) -> ui.Scroll_Extent {
 	return {int(math.ceil(g.source_total)), int(g.source_list.height), state.source_scroll}
@@ -396,7 +375,6 @@ sources_limit :: proc(g: Changes_Geometry) -> int {
 	return max(0, int(math.ceil(g.source_total)) - int(g.source_list.height))
 }
 
-// The source list's scrollbar in `bar_state`'s look; `visible` is false when its rows fit.
 changes_sources_scrollbar :: proc(
 	state: ^Changes_State, g: Changes_Geometry, bar_state := ui.Scrollbar_State.Collapsed,
 ) -> (bar: ui.Scrollbar, visible: bool) {
@@ -404,7 +382,6 @@ changes_sources_scrollbar :: proc(
 	return ui.scrollbar_layout(g.source_list, changes_sources_extent(g, state), bar_state, g.scale)
 }
 
-// One page of a held track press toward (x, y) on the source list's scrollbar; see scrollbar_page.
 changes_sources_page :: proc(
 	state: ^Changes_State, g: Changes_Geometry, x, y: f32, side: ui.Scroll_Side,
 ) -> ui.Scroll_Page {
@@ -415,15 +392,12 @@ changes_sources_page :: proc(
 	return result
 }
 
-// Scrolls the source list by `delta` pixels; true when it moved.
 changes_scroll_sources :: proc(state: ^Changes_State, g: Changes_Geometry, delta: int) -> bool {
 	before := state.source_scroll
 	state.source_scroll = clamp(before + delta, 0, sources_limit(g))
 	return state.source_scroll != before
 }
 
-// Scrolls the source list just far enough to show source row `row` whole; true when it moved. A row that
-// is not in the list (All agents, a git scope) moves nothing.
 changes_source_reveal :: proc(state: ^Changes_State, g: Changes_Geometry, row: int) -> bool {
 	for item in g.source_items {
 		if item.row != row || item.agent < 0 {continue}
@@ -442,7 +416,6 @@ changes_source_reveal :: proc(state: ^Changes_State, g: Changes_Geometry, row: i
 	return false
 }
 
-// Source row `row` as drawn, cut to the list's room; empty for a row out of view.
 changes_source_row_rect :: proc(
 	g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, row: int,
 ) -> render.Rect {
@@ -470,9 +443,6 @@ clip_rect :: proc(r, to: render.Rect) -> render.Rect {
 	return {x0, y0, x1 - x0, y1 - y0}
 }
 
-// What lies at the point inside the open panel: the search field, a source row, Go to pane, the hooks
-// button, a git scope's worktree parts, the strip and a turn row; nothing on its padding, a caption or a
-// disabled step button.
 @(private)
 panel_hit :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, x, y: f32,
@@ -511,7 +481,6 @@ panel_hit :: proc(
 	return {}
 }
 
-// A section's caption: faint sentence case at the left and an optional note at the right.
 @(private = "file")
 caption_draw :: proc(
 	list: ^render.Draw_List, small: ^ui.Text, theme: Theme, rect: render.Rect, label, note: string, scale: f32,
@@ -525,7 +494,6 @@ caption_draw :: proc(
 	return ui.draw_text(small, list, note, rect.x + rect.width - note_width, rect.y + small.ascent, theme.faint)
 }
 
-// The "Install turn hooks" button.
 @(private = "file")
 hooks_draw :: proc(
 	list: ^render.Draw_List,
@@ -555,7 +523,6 @@ hooks_draw :: proc(
 	)
 }
 
-// An agent's mark: its tint's dot, or the working spinner in its tint while it has a turn open.
 @(private = "file")
 agent_mark_draw :: proc(
 	list: ^render.Draw_List, rect: render.Rect, tint: render.Color, live: bool, phase, scale: f32,
@@ -570,8 +537,6 @@ agent_mark_draw :: proc(
 	ui.draw_rect(list, {rect = rect, color = tint, radius = rect.width / 2})
 }
 
-// The fill behind a row: the selection fill for the current one, the hover fill under the pointer or the
-// keys' highlight.
 @(private)
 row_fill_draw :: proc(
 	list: ^render.Draw_List, theme: Theme, rect: render.Rect, current, lit: bool, scale: f32,
@@ -581,8 +546,6 @@ row_fill_draw :: proc(
 	ui.draw_rect(list, {rect = rect, color = fill, radius = ui.RADIUS_CONTROL * scale})
 }
 
-// One source row: its mark, its label fading before what follows it, an agent's warning mark when its newest
-// title is an error, and the text at its right (when an agent worked, or All agents' count).
 @(private = "file")
 source_row_draw :: proc(
 	list: ^render.Draw_List,
@@ -622,8 +585,6 @@ source_row_draw :: proc(
 	)
 }
 
-// The left column: the search field with its icon and match count, All agents, the list under its group
-// captions with the shared scrollbar, and the git scopes under a hairline.
 @(private = "file")
 sources_draw :: proc(
 	list: ^render.Draw_List,
@@ -715,8 +676,6 @@ sources_draw :: proc(
 	return
 }
 
-// The right column's heading and meta line: the source's name, then for an agent its dot or spinner, its
-// details, its warning and Go to pane, or for All agents its counts.
 @(private = "file")
 heading_draw :: proc(
 	list: ^render.Draw_List,
@@ -778,8 +737,6 @@ heading_draw :: proc(
 	return
 }
 
-// One turn row: its agent's dot in All agents, "Turn N", its title or file count, +A −R and when it ended
-// (the spinner while it is open).
 @(private = "file")
 turn_row_draw :: proc(
 	list: ^render.Draw_List,
@@ -842,8 +799,6 @@ turn_row_draw :: proc(
 	return
 }
 
-// The turn rows under the strip, newest first: the selected run on the selection fill, the row under the
-// pointer on the hover fill, scrolled with the shared scrollbar.
 @(private = "file")
 turn_rows_draw :: proc(
 	list: ^render.Draw_List,
@@ -890,7 +845,6 @@ turn_rows_draw :: proc(
 	return
 }
 
-// Draws the open panel over the pane, clipped to it.
 @(private)
 changes_panel_draw :: proc(
 	list: ^render.Draw_List,

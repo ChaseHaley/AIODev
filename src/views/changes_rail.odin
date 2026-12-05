@@ -27,7 +27,6 @@ Row_Button :: enum u8 {
 @(private)
 CHANGES_TOOLS_ROWS :: len(Row_Button)
 
-// The part each button is hit as.
 CHANGES_ROW_BUTTON_PARTS :: [Row_Button]Changes_Part {
 	.Layout       = .Layout_Button,
 	.Fold         = .Fold_Button,
@@ -50,7 +49,6 @@ Row_Button_Rects :: struct #raw_union {
 
 #assert(size_of(Row_Button_Names) == size_of([Row_Button]render.Rect))
 
-// The button `part` stands for.
 changes_row_button_of :: proc(part: Changes_Part) -> (button: Row_Button, ok: bool) {
 	parts := CHANGES_ROW_BUTTON_PARTS
 	for p, b in parts {
@@ -123,7 +121,6 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 	return {}
 }
 
-// The view button whose rect holds the point, shown or not enabled.
 changes_row_button_at :: proc(g: Changes_Geometry, x, y: f32) -> (button: Row_Button, ok: bool) {
 	for rect, b in g.by_button {
 		if render.rect_contains(rect, x, y) {return b, true}
@@ -252,8 +249,6 @@ row_texts :: proc(
 	return
 }
 
-// The summary's natural width: the dot, then each part behind a divider, then the chevron,
-// inside the button's padding.
 @(private = "file")
 summary_width :: proc(t: Row_Texts, scale: f32) -> f32 {
 	gap := ui.SPACE_2 * scale
@@ -264,8 +259,6 @@ summary_width :: proc(t: Row_Texts, scale: f32) -> f32 {
 	return width
 }
 
-// The row's width at `steps`, the summary's part of it and the files button's: the paddings, the summary,
-// the view buttons and the files button.
 @(private = "file")
 row_width :: proc(
 	view: ^Changes_View, text: ^ui.Text, steps: int, scale: f32, range_buf, count_buf: []u8,
@@ -283,9 +276,6 @@ row_width :: proc(
 	return
 }
 
-// Places the header row's summary and buttons: the whole summary and every button while they fit, else the
-// first collapse step that does. The room is the row's width; the summary sits at the left, the buttons at
-// the right end, and the space between them stays empty.
 @(private)
 row_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	s := g.scale
@@ -322,7 +312,6 @@ row_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	if g.tools_button.width > 0 {tools_place(g, view, text)}
 }
 
-// The ⋯ menu under the tools button, right-aligned to it and kept inside the pane.
 @(private = "file")
 tools_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	s := g.scale
@@ -347,8 +336,6 @@ tools_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	}
 }
 
-// The colour of the source's dot: the agent's tint as the turn strip gives it, the accent for All agents,
-// the muted colour for a git scope.
 @(private)
 source_tint :: proc(theme: Theme, agent: int) -> render.Color {
 	if agent < 0 {return theme.muted}
@@ -367,7 +354,6 @@ summary_dot_color :: proc(theme: Theme, view: ^Changes_View) -> render.Color {
 	return source_tint(theme, view.source_agent)
 }
 
-// A divider between the summary's parts, centred on the summary.
 @(private = "file")
 summary_separator_draw :: proc(list: ^render.Draw_List, theme: Theme, sum: render.Rect, x, scale: f32) {
 	height := math.round(ROW_SEPARATOR_HEIGHT * scale)
@@ -375,8 +361,6 @@ summary_separator_draw :: proc(list: ^render.Draw_List, theme: Theme, sum: rende
 	ui.draw_rect(list, {rect = {x, y, max(1, math.round(scale)), height}, color = theme.border})
 }
 
-// The summary's content: the dot, then the name, the range (behind the working spinner while a turn is
-// live) and the totals, each after a divider and clipped to the room the summary has.
 @(private = "file")
 summary_draw :: proc(
 	list: ^render.Draw_List,
@@ -500,8 +484,6 @@ row_button_draw :: proc(
 	return .None
 }
 
-// The files button: the file icon and the count ("N files", or just "N" once the word is given up), a
-// ghost button like the summary that stays pressed while its list is open and is disabled without files.
 @(private = "file")
 files_button_draw :: proc(
 	list: ^render.Draw_List,
@@ -553,8 +535,6 @@ changes_filter_set :: proc(view: ^Changes_View) -> bool {
 	return view.filter_active || view.filter_invalid
 }
 
-// Draws the header row: the summary, and the icon buttons (or the one ⋯ button), then the files button.
-// `spinning` reports a working spinner in the summary.
 @(private)
 row_draw :: proc(
 	list: ^render.Draw_List,
@@ -613,7 +593,6 @@ row_draw :: proc(
 	return summary_draw(list, text, theme, g, view, phase)
 }
 
-// The open ⋯ menu, with a row for every view button.
 @(private)
 tools_menu_draw :: proc(
 	list: ^render.Draw_List,

@@ -76,8 +76,6 @@ changes_caption :: proc(scope: Changes_Scope) -> string {
 	return fmt.tprintf("With %s changes", word)
 }
 
-// Places Follow the agent, the search field and the list between `y` and `bottom`, `inner` wide from
-// `left`. Nothing is placed where Follow the agent does not fit, and no list where the search does not.
 @(private)
 worktrees_place :: proc(
 	g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text, left, inner, y, bottom: f32,
@@ -136,7 +134,6 @@ worktree_item_rect :: proc(
 	return {list.x, list.y + item.top - f32(state.worktree_scroll), list.width, item.height}
 }
 
-// Listed row `listed` as drawn, cut to the list's room; empty when it is out of view or not listed.
 changes_worktree_row_rect :: proc(g: Changes_Geometry, state: ^Changes_State, listed: int) -> render.Rect {
 	for item in g.worktree_items {
 		if item.kind == .Row && item.listed == listed {
@@ -146,7 +143,6 @@ changes_worktree_row_rect :: proc(g: Changes_Geometry, state: ^Changes_State, li
 	return {}
 }
 
-// The Other worktrees fold as drawn, cut to the list's room; empty while a search lists matches.
 changes_worktree_other_rect :: proc(g: Changes_Geometry, state: ^Changes_State) -> render.Rect {
 	for item in g.worktree_items {
 		if item.kind == .Other {return clip_rect(worktree_item_rect(g, state, item), g.worktree_list)}
@@ -174,7 +170,6 @@ worktrees_hit :: proc(
 	return {}, true
 }
 
-// The worktree search's editing box, between its search icon and its match count; false without a field.
 changes_worktree_search_box :: proc(
 	g: Changes_Geometry, view: ^Changes_View, text: ^ui.Text,
 ) -> (
@@ -193,13 +188,11 @@ changes_worktree_search_box :: proc(
 	return box, true
 }
 
-// The search field's count: its matches while searching, else every worktree.
 @(private = "file")
 worktrees_count :: proc(view: ^Changes_View, buf: []u8) -> string {
 	return fmt.bprintf(buf, "%d", worktrees_searching(view) ? len(view.worktree_list) : len(view.worktree_rows))
 }
 
-// The list's room and the content it scrolls over.
 @(private = "file")
 worktrees_extent :: proc(g: Changes_Geometry, state: ^Changes_State) -> ui.Scroll_Extent {
 	return {int(math.ceil(g.worktree_total)), int(g.worktree_list.height), state.worktree_scroll}
@@ -210,7 +203,6 @@ worktrees_limit :: proc(g: Changes_Geometry) -> int {
 	return max(0, int(math.ceil(g.worktree_total)) - int(g.worktree_list.height))
 }
 
-// The worktree list's scrollbar in `bar_state`'s look; `visible` is false when its rows fit.
 changes_worktrees_scrollbar :: proc(
 	state: ^Changes_State, g: Changes_Geometry, bar_state := ui.Scrollbar_State.Collapsed,
 ) -> (bar: ui.Scrollbar, visible: bool) {
@@ -218,7 +210,6 @@ changes_worktrees_scrollbar :: proc(
 	return ui.scrollbar_layout(g.worktree_list, worktrees_extent(g, state), bar_state, g.scale)
 }
 
-// One page of a held track press toward (x, y) on the worktree list's scrollbar; see scrollbar_page.
 changes_worktrees_page :: proc(
 	state: ^Changes_State, g: Changes_Geometry, x, y: f32, side: ui.Scroll_Side,
 ) -> ui.Scroll_Page {
@@ -229,14 +220,12 @@ changes_worktrees_page :: proc(
 	return result
 }
 
-// Scrolls the worktree list by `delta` pixels; true when it moved.
 changes_scroll_worktrees :: proc(state: ^Changes_State, g: Changes_Geometry, delta: int) -> bool {
 	before := state.worktree_scroll
 	state.worktree_scroll = clamp(before + delta, 0, worktrees_limit(g))
 	return state.worktree_scroll != before
 }
 
-// Scrolls the worktree list just far enough to show listed row `listed` whole; true when it moved.
 changes_worktree_reveal :: proc(state: ^Changes_State, g: Changes_Geometry, listed: int) -> bool {
 	for item in g.worktree_items {
 		if item.kind != .Row || item.listed != listed {continue}
@@ -255,8 +244,6 @@ changes_worktree_reveal :: proc(state: ^Changes_State, g: Changes_Geometry, list
 	return false
 }
 
-// "3 files" in the warning colour, ending at `right`; returns where what precedes it must end. Nothing for a
-// worktree without files or not counted yet.
 @(private = "file")
 files_draw :: proc(
 	list: ^render.Draw_List, small: ^ui.Text, theme: Theme, files: int, right, baseline, scale: f32,
@@ -272,9 +259,6 @@ files_draw :: proc(
 	return right - width - WORKTREE_GAP * scale, status
 }
 
-// One worktree: its name and dimmed folder fading before the merged tag, its file count and when it was last
-// active at the right; the picked one on the selection fill, the one under the pointer or the keys on the
-// hover fill.
 @(private = "file")
 worktree_row_draw :: proc(
 	list: ^render.Draw_List,
@@ -326,8 +310,6 @@ worktree_row_draw :: proc(
 	)
 }
 
-// Follow the agent: its label, then the worktree it leads to (its name and folder) dimmed, and that
-// worktree's file count at the right; on the selection fill while the pane follows the agent.
 @(private = "file")
 follow_draw :: proc(
 	list: ^render.Draw_List,
@@ -365,8 +347,6 @@ follow_draw :: proc(
 	)
 }
 
-// The Other worktrees fold: its chevron, its label and how many it holds; on the hover fill under the
-// pointer.
 @(private = "file")
 other_draw :: proc(
 	list: ^render.Draw_List,
@@ -395,8 +375,6 @@ other_draw :: proc(
 	return ui.draw_fading_text(small, list, WORKTREE_OTHER, x, baseline, theme.muted, max(0, right - width - x))
 }
 
-// Draws Follow the agent, the search field with its icon and count, and the list under its captions with
-// the shared scrollbar.
 @(private)
 worktrees_draw :: proc(
 	list: ^render.Draw_List,

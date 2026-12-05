@@ -27,7 +27,6 @@ STRIP_BAR_MIN :: f32(6)
 STRIP_BAR_MAX :: f32(20)
 @(private = "file")
 STRIP_BETWEEN_MAX :: f32(8)
-// The room under the bars, and between a selected run and its outline.
 @(private = "file")
 STRIP_INSET :: f32(2)
 @(private)
@@ -70,7 +69,6 @@ changes_range_label :: proc(view: ^Changes_View, buf: []u8) -> string {
 	return fmt.bprintf(buf, "Turns %d–%d", count - last, count - view.first)
 }
 
-// The range label for a row short of room: "T7" and "T7–11".
 changes_range_label_short :: proc(view: ^Changes_View, buf: []u8) -> string {
 	count := len(view.turns)
 	if count == 0 {return "No turns"}
@@ -80,8 +78,6 @@ changes_range_label_short :: proc(view: ^Changes_View, buf: []u8) -> string {
 	return fmt.bprintf(buf, "T%d–%d", count - last, count - view.first)
 }
 
-// The line under the turn strip: the title of the one selected turn, or for a run "N turns · first–last",
-// the oldest and newest turn's detail; "" without a selection.
 changes_range_title :: proc(view: ^Changes_View, buf: []u8) -> string {
 	count := len(view.turns)
 	if count == 0 || view.first < 0 || view.last < view.first || view.first >= count {return ""}
@@ -94,7 +90,6 @@ changes_range_title :: proc(view: ^Changes_View, buf: []u8) -> string {
 	return fmt.bprintf(buf, "%d turns · %s–%s", run, oldest, newest)
 }
 
-// Whether ‹ (toward older turns) and › (toward newer turns) can step: not past either end.
 changes_step_enabled :: proc(view: ^Changes_View) -> (back, forward: bool) {
 	count := len(view.turns)
 	if count == 0 {return false, false}
@@ -109,7 +104,6 @@ changes_files_listed :: proc(view: ^Changes_View) -> bool {
 	return len(view.files) > 0 || view.hidden_count > 0
 }
 
-// The first live turn's row, or -1.
 @(private)
 changes_live_index :: proc(view: ^Changes_View) -> int {
 	for &turn, i in view.turns {
@@ -125,8 +119,6 @@ turn_title :: proc(turn: ^Changes_Turn) -> string {
 	return title
 }
 
-// The tooltip of turn `index`'s bar: "<title> · <detail> · +A −R · N files", led by "Working…" for a
-// live turn.
 changes_turn_tooltip :: proc(view: ^Changes_View, index: int, allocator := context.allocator) -> string {
 	if index < 0 || index >= len(view.turns) {return ""}
 	turn := &view.turns[index]
@@ -222,13 +214,11 @@ strip_place :: proc(
 	g.range_label = toolbar_take(&x, right, label, top, control, ui.SPACE_2 * s)
 }
 
-// How many bars fit in `room`, at most CHANGES_STRIP_MAX_BARS and the turn count.
 @(private = "file")
 strip_fit :: proc(room, bar, pitch: f32, count: int) -> int {
 	return clamp(int((room + pitch - bar) / pitch), 0, min(CHANGES_STRIP_MAX_BARS, count))
 }
 
-// The turns the strip can't show: older ones scrolled off its left, newer ones off its right.
 changes_strip_hidden :: proc(
 	g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View,
 ) -> (
@@ -238,7 +228,6 @@ changes_strip_hidden :: proc(
 	return offset, max(0, len(view.turns) - g.strip_bars - offset)
 }
 
-// The "+N" marker of the older (left) or newer (right) side as drawn; empty when that side hides no turn.
 changes_strip_marker_rect :: proc(
 	g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, newer: bool,
 ) -> render.Rect {
@@ -252,7 +241,6 @@ turn_list_limit :: proc(g: Changes_Geometry, view: ^Changes_View) -> int {
 	return max(0, len(view.turns) * int(g.turn_row) - int(g.turn_list.height))
 }
 
-// The turn row at `y`, or -1 past the last.
 @(private)
 turn_list_row_at :: proc(g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, y: f32) -> int {
 	rows := g.turn_list
@@ -261,7 +249,6 @@ turn_list_row_at :: proc(g: Changes_Geometry, state: ^Changes_State, view: ^Chan
 	return row < len(view.turns) ? row : -1
 }
 
-// Turn `index`'s row as drawn, cut to the rows' room; empty when it is out of view.
 changes_turn_row_rect :: proc(
 	g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, index: int,
 ) -> render.Rect {
@@ -273,7 +260,6 @@ changes_turn_row_rect :: proc(
 	return {rows.x, y0, rows.width, y1 - y0}
 }
 
-// The turn rows' scrollbar in `bar_state`'s look; `visible` is false when the rows fit.
 changes_turn_list_scrollbar :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, bar_state := ui.Scrollbar_State.Collapsed,
 ) -> (bar: ui.Scrollbar, visible: bool) {
@@ -286,7 +272,6 @@ changes_turn_list_scrollbar :: proc(
 	return ui.scrollbar_layout(g.turn_list, extent, bar_state, g.scale)
 }
 
-// One page of a held track press toward (x, y) on the turn rows' scrollbar; see scrollbar_page.
 changes_turn_list_page :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, x, y: f32, side: ui.Scroll_Side,
 ) -> ui.Scroll_Page {
@@ -297,7 +282,6 @@ changes_turn_list_page :: proc(
 	return result
 }
 
-// Scrolls the turn rows by `delta` pixels, positive toward older turns; true when they moved.
 changes_scroll_turn_list :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, delta: int,
 ) -> bool {
@@ -306,7 +290,6 @@ changes_scroll_turn_list :: proc(
 	return state.turn_list_scroll != before
 }
 
-// Scrolls the turn rows just far enough to show row `index` whole; true when they moved.
 changes_turn_list_reveal :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, index: int,
 ) -> bool {
@@ -325,7 +308,6 @@ changes_turn_list_reveal :: proc(
 	return moved
 }
 
-// The strip's offset, clamped to the bars there are.
 @(private)
 strip_offset :: proc(g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View) -> int {
 	return clamp(state.strip_offset, 0, max(0, len(view.turns) - g.strip_bars))
@@ -352,7 +334,6 @@ strip_bar_place :: proc(g: Changes_Geometry, turn: ^Changes_Turn, column: int) -
 	return {g.strip.x + f32(column) * pitch, bottom - h, bar, h}
 }
 
-// Turn `index`'s bar as drawn; empty when it is scrolled out of the strip or there is no strip.
 changes_strip_bar_rect :: proc(
 	g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, index: int,
 ) -> render.Rect {
@@ -363,7 +344,6 @@ changes_strip_bar_rect :: proc(
 	return strip_bar_place(g, &view.turns[index], column)
 }
 
-// The turn whose bar column holds `x`, or -1.
 @(private)
 strip_bar_at :: proc(g: Changes_Geometry, state: ^Changes_State, view: ^Changes_View, x: f32) -> int {
 	if g.strip_bars <= 0 || x < g.strip.x {return -1}
@@ -410,7 +390,6 @@ strip_follow :: proc(state: ^Changes_State, g: Changes_Geometry, view: ^Changes_
 	return
 }
 
-// Moves the strip by `delta` bars, positive toward newer turns; true when it moved.
 changes_scroll_strip :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, delta: int,
 ) -> bool {
@@ -497,7 +476,6 @@ step_draw :: proc(
 	return .None
 }
 
-// The range label, led by the working spinner while a turn is live.
 @(private = "file")
 range_label_draw :: proc(
 	list: ^render.Draw_List,
@@ -530,7 +508,6 @@ range_label_draw :: proc(
 	return status, spinning
 }
 
-// The filter bar under the row: its row and the Clear button at the right.
 @(private)
 filter_bar_place :: proc(g: ^Changes_Geometry, text: ^ui.Text, y: f32) {
 	s := g.scale
@@ -544,9 +521,6 @@ filter_bar_place :: proc(g: ^Changes_Geometry, text: ^ui.Text, y: f32) {
 	g.filter_bar_clear = {area.x + area.width - ui.SPACE_2 * s - width, y + (height - button) / 2, width, button}
 }
 
-// The filter popover under the filter circle, or under ⋯ while the circles are collapsed, right-aligned
-// to it inside the pane: the field with its @ button and its clear button while it has text, below it a hint
-// line, then the saved filters list while it is open, then the Save and Manage buttons.
 @(private)
 filter_popover_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text) {
 	s := g.scale
@@ -603,7 +577,6 @@ filter_popover_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^u
 	g.filter_popover = {x, y, width, math.round(cursor + foot + inset - y)}
 }
 
-// The filter field's editing box, short of its @ button and clear button; false without an editor or a field.
 changes_filter_box :: proc(
 	g: Changes_Geometry, view: ^Changes_View, text: ^ui.Text,
 ) -> (
@@ -616,8 +589,6 @@ changes_filter_box :: proc(
 	return ui.field_box_standard(view.filter_editor, text, rect, g.scale), true
 }
 
-// "N of M files hidden · showing +A −R of +A −R", the counts in the added and removed colours as the
-// file headers show them, fading before the Clear button, which always stays.
 @(private)
 filter_bar_draw :: proc(
 	list: ^render.Draw_List,
@@ -689,8 +660,6 @@ filter_bar_draw :: proc(
 	)
 }
 
-// A button at the popover's foot: its label (and keycap), on the hover fill that deepens under the pointer; a
-// button that cannot act is faint and does not light.
 @(private = "file")
 filter_foot_draw :: proc(
 	list: ^render.Draw_List,
@@ -733,9 +702,6 @@ filter_foot_draw :: proc(
 	return ui.keycap_draw(list, &small, theme, key, x, face.y, face.height, scale)
 }
 
-// The rows of the saved filters the list offers: a header, then each as `@label`, its pattern when the filter
-// has a name, and how many files it would hide on its own; the row the keys are on has the hover fill and an
-// accent bar. With nothing to offer the list says so.
 @(private = "file")
 filter_picks_draw :: proc(
 	list: ^render.Draw_List, text: ^ui.Text, theme: Theme, g: Changes_Geometry, view: ^Changes_View,
@@ -795,9 +761,6 @@ filter_picks_draw :: proc(
 	return .Ok
 }
 
-// The open filter popover: the field (outlined in the error colour while the filter is invalid) with the
-// saved filters in it as tokens, its @ and clear buttons, below it the hint, the error or why saving was
-// refused, the saved filters list while it is open, and the Save and Manage buttons.
 @(private)
 filter_popover_draw :: proc(
 	list: ^render.Draw_List,
@@ -827,7 +790,6 @@ filter_popover_draw :: proc(
 		)
 		if status != .Ok {return status}
 	}
-	// The field's @ button, lit under the pointer or while the list is open.
 	if g.filter_at.width > 0 {
 		hover, press := changes_lit(state, {.Filter_At, 0, 0})
 		if view.filter_pick_open {hover = 1}
@@ -871,7 +833,6 @@ filter_popover_draw :: proc(
 	)
 }
 
-// A "+N" marker beside the strip for the `hidden` turns it can't show on that side; nothing when none.
 @(private = "file")
 strip_marker_draw :: proc(
 	list: ^render.Draw_List,
@@ -905,8 +866,6 @@ strip_marker_draw :: proc(
 	)
 }
 
-// The turn strip's row in the panel: ‹, the strip with its "+N" markers, ›, and the range label, led by
-// the working spinner while a turn is live.
 @(private)
 strip_row_draw :: proc(
 	list: ^render.Draw_List,

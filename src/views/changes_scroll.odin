@@ -19,7 +19,6 @@ CHANGES_NO_NEWLINE :: "No newline at end of file"
 @(private)
 CHANGES_HUNK_LABEL_BYTES :: 64
 
-// A hunk's header text before its section: the line ranges between @@ marks.
 @(private)
 hunk_label :: proc(buf: []u8, h: ^tr.Hunk) -> string {
 	return fmt.bprintf(buf, "@@ -%d,%d +%d,%d @@", h.old_start, h.old_count, h.new_start, h.new_count)
@@ -75,7 +74,6 @@ changes_widths_build :: proc(w: ^Changes_Widths, view: ^Changes_View, mono: ^ui.
 	}
 }
 
-// The room each side has for code text, or the unified row's room in the first slot.
 @(private)
 code_rooms :: proc(rows: ^Changes_Rows, f: ^tr.Diff_File, band: f32) -> [2]f32 {
 	number := code_number_width(f, rows.digit)
@@ -89,15 +87,11 @@ code_rooms :: proc(rows: ^Changes_Rows, f: ^tr.Diff_File, band: f32) -> [2]f32 {
 	}
 }
 
-// What a hunk header row's text has room for: the band less its padding at both ends and the room the
-// hunk's select button keeps at the right.
 @(private)
 head_room :: proc(rows: ^Changes_Rows, band: f32) -> f32 {
 	return max(0, band - 2 * ui.SPACE_2 * rows.scale - f32(rows.hunk) - ui.SPACE_1 * rows.scale)
 }
 
-// How many text columns file `file` can scroll: how far its widest code line and hunk header row run past
-// the room each has.
 @(private)
 file_scroll_extent :: proc(
 	rows: ^Changes_Rows, view: ^Changes_View, file: int, band: f32,
@@ -121,7 +115,6 @@ file_scroll_extent :: proc(
 	return int(math.ceil(over / rows.digit - CODE_EDGE)), int(room / rows.digit)
 }
 
-// How many text columns file `file`'s rows are scrolled by: the pane's offset, held at the file's limit.
 @(private)
 changes_h_columns :: proc(state: ^Changes_State, view: ^Changes_View, file: int, band: f32) -> int {
 	if view.wrap {return 0}
@@ -149,8 +142,6 @@ changes_h_extent :: proc(
 	return
 }
 
-// Scrolls the code `delta` columns, right when positive; true when it moved. The offset stays within what
-// the widest file shown scrolls.
 changes_scroll_columns :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, delta: int,
 ) -> bool {
@@ -175,8 +166,6 @@ changes_h_scrollbar :: proc(
 	return ui.scrollbar_layout_horizontal(g.diff, extent, ui.scrollbar_state(hovered, state.h_bar), g.scale)
 }
 
-// One page of a held track press toward (x, y) on the scrollbar along the diff's bottom edge; see
-// scrollbar_page.
 changes_h_page :: proc(
 	state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View, x, y: f32, side: ui.Scroll_Side,
 ) -> ui.Scroll_Page {

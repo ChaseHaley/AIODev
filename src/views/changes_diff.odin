@@ -35,7 +35,6 @@ CHANGES_SYNTAX_PALETTE :: [syntax.Token_Kind]int {
 	.Tag       = 1,
 }
 
-// The diff body of file `i`: its hunks' header rows, their rows, and the comment cards below the rows.
 @(private)
 file_body_height :: proc(rows: ^Changes_Rows, view: ^Changes_View, i: int) -> int {
 	f := &view.files[i]
@@ -45,7 +44,6 @@ file_body_height :: proc(rows: ^Changes_Rows, view: ^Changes_View, i: int) -> in
 	return total
 }
 
-// How many lines of text row `row` of `file` takes: one, or as many as its taller side wraps to.
 @(private)
 row_text_lines :: proc(rows: ^Changes_Rows, file, row: int) -> int {
 	if !wrap_valid(rows) || file < 0 || file + 1 >= len(rows.pairs.file_pairs) || row < 0 {return 1}
@@ -54,7 +52,6 @@ row_text_lines :: proc(rows: ^Changes_Rows, file, row: int) -> int {
 	return int(rows.wrap.before[at + 1] - rows.wrap.before[at])
 }
 
-// How many lines of text the rows of `file` before row `row` take; `row` may be one past the last.
 @(private)
 lines_before :: proc(rows: ^Changes_Rows, file, row: int) -> int {
 	if !wrap_valid(rows) || file < 0 || file + 1 >= len(rows.pairs.file_pairs) {return row}
@@ -63,13 +60,11 @@ lines_before :: proc(rows: ^Changes_Rows, file, row: int) -> int {
 	return int(rows.wrap.before[at + row] - rows.wrap.before[at])
 }
 
-// A row's height, a line's height for each line it wraps to.
 @(private)
 row_height :: proc(rows: ^Changes_Rows, file, row: int) -> int {
 	return row_text_lines(rows, file, row) * rows.line
 }
 
-// The height of hunk `h`'s header row: one line, and one more for each line its section wraps onto.
 @(private)
 hunk_head :: proc(rows: ^Changes_Rows, file, h: int) -> int {
 	if !wrap_valid(rows) || file < 0 || file >= len(rows.pairs.file_hunks) || h < 0 {return rows.hunk}
@@ -78,7 +73,6 @@ hunk_head :: proc(rows: ^Changes_Rows, file, h: int) -> int {
 	return rows.hunk + int(rows.wrap.head[at]) * rows.line
 }
 
-// Hunk `h` of `file`: its header, its rows and the cards below them.
 @(private)
 hunk_height :: proc(rows: ^Changes_Rows, view: ^Changes_View, file, h: int) -> int {
 	base, count := hunk_rows(rows, file, h)
@@ -225,7 +219,6 @@ pairs_fill :: proc(t: ^Changes_Pairs, view: ^Changes_View) -> bool {
 	return err == nil
 }
 
-// How many rows file `file` has.
 @(private = "file")
 file_row_count :: proc(rows: ^Changes_Rows, file: int) -> int {
 	t := &rows.pairs
@@ -251,7 +244,6 @@ row_pair :: proc(rows: ^Changes_Rows, file, row: int) -> Changes_Pair {
 	return rows.pairs.pairs[rows.pairs.file_pairs[file] + row]
 }
 
-// The row that holds flat line `line` of `file`, -1 when there is none.
 @(private)
 line_row :: proc(rows: ^Changes_Rows, file, line: int) -> int {
 	t := &rows.pairs
@@ -321,7 +313,6 @@ comment_attached :: proc(view: ^Changes_View, i: int) -> bool {
 	return view.notice == .None && !c.detached && c.file >= 0 && c.file < len(view.files)
 }
 
-// Whether the new-comment editor is open below the selection.
 @(private = "file")
 writing_new :: proc(view: ^Changes_View) -> bool {
 	s := view.selection
@@ -342,7 +333,6 @@ card_row :: proc(rows: ^Changes_Rows, card: int) -> int {
 	return card < len(rows.pairs.card_rows) ? rows.pairs.card_rows[card] : -1
 }
 
-// The lowest row of `file` that holds any of flat lines `first` through `last`; -1 for none.
 @(private = "file")
 range_row :: proc(rows: ^Changes_Rows, file, first, last: int) -> int {
 	row := -1
@@ -368,7 +358,6 @@ card_gap_below :: proc(rows: ^Changes_Rows) -> int {
 	return int(math.round(CHANGES_CARD_GAP_BELOW * rows.scale))
 }
 
-// The height of the cards below rows `low` through `high` of `file`.
 @(private = "file")
 cards_through :: proc(rows: ^Changes_Rows, view: ^Changes_View, file, low, high: int) -> int {
 	if high < low {return 0}
@@ -409,9 +398,6 @@ changes_comments_key :: proc(view: ^Changes_View) -> u64 {
 	return hash
 }
 
-// Measures each card at the cached width, for changes_layout: comment i's card, then the new-comment
-// editor's (zero when it is closed). The edited comment's card is the editor. Also finds the row each
-// card and the selection end on.
 @(private)
 changes_cards_measure :: proc(rows: ^Changes_Rows, view: ^Changes_View, text, mono: ^ui.Text) {
 	clear(&rows.cards)
@@ -461,7 +447,6 @@ changes_detached_height :: proc(rows: ^Changes_Rows, view: ^Changes_View) -> int
 	return rows.header + total + rows.gap
 }
 
-// What an overview tick marks.
 Changes_Tick_Kind :: enum u8 {
 	Added,
 	Removed,
@@ -491,7 +476,6 @@ tick_add :: proc(rows: ^Changes_Rows, last: ^int, y, height: int, kind: Changes_
 	}
 }
 
-// The kind of flat line `line` of a hunk whose first line is `flat`; Context for a blank cell.
 @(private = "file")
 tick_line_kind :: proc(lines: []tr.Diff_Line, flat: int, line: i32) -> tr.Line_Kind {
 	at := int(line) - flat
@@ -536,8 +520,6 @@ changes_ticks_build :: proc(rows: ^Changes_Rows, view: ^Changes_View) {
 	}
 }
 
-// Where row `i` of a hunk starts below the hunk's header: the rows above it and their cards. `base` is the
-// hunk's first row in its file.
 @(private = "file")
 row_offset :: proc(rows: ^Changes_Rows, view: ^Changes_View, file, base, i: int) -> int {
 	before := lines_before(rows, file, base + i) - lines_before(rows, file, base)
@@ -556,7 +538,6 @@ hunk_row_at :: proc(rows: ^Changes_Rows, view: ^Changes_View, file, base, count,
 	return low
 }
 
-// The stream row where row `row` of `file` starts; false when the file is collapsed or has no such row.
 @(private)
 row_top :: proc(rows: ^Changes_Rows, view: ^Changes_View, file, row: int) -> (y: int, ok: bool) {
 	if file < 0 || file >= len(view.files) || file >= len(rows.tops) - 1 || row < 0 {return}
@@ -605,7 +586,6 @@ changes_anchor_find :: proc(rows: ^Changes_Rows, view: ^Changes_View, scroll: in
 	return {true, file, -1, scroll - top}
 }
 
-// Where in the stream the anchor's row starts now, with its offset; false when its file or row is gone.
 @(private)
 changes_anchor_place :: proc(
 	rows: ^Changes_Rows, view: ^Changes_View, a: Changes_Anchor,
@@ -643,7 +623,6 @@ card_top :: proc(rows: ^Changes_Rows, view: ^Changes_View, card: int) -> (y: int
 	return y + card_gap_above(rows), true
 }
 
-// Where card `card` is in the window, whatever the diff area shows of it; false when it is not in the stream.
 changes_card_rect :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, card: int,
 ) -> (
@@ -658,7 +637,6 @@ changes_card_rect :: proc(
 	return {g.diff.x + span.x, y, span.width, f32(rows.cards[card])}, true
 }
 
-// `r` when any of it is in the diff area's height, else zero.
 @(private = "file")
 diff_visible :: proc(g: Changes_Geometry, r: render.Rect) -> render.Rect {
 	if r.y + r.height <= g.diff.y || r.y >= g.diff.y + g.diff.height {return {}}
@@ -698,7 +676,6 @@ changes_cell_half :: proc(g: Changes_Geometry, state: ^Changes_State, cell: rend
 	return .Left if cell.x <= diff_band(g).x else .Right
 }
 
-// The row of the stream that starts at `top`, `height` tall, across the band.
 @(private = "file")
 row_rect :: proc(g: Changes_Geometry, state: ^Changes_State, top, height: int) -> render.Rect {
 	band := diff_band(g)
@@ -732,8 +709,6 @@ line_cell :: proc(
 	return rect
 }
 
-// The row of flat line `line` of `file` across the file's card; side by side, the cell that holds it, or
-// the whole row for a context line, which fills both. Zero when it is not on screen.
 changes_line_rect :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, file, line: int,
 ) -> render.Rect {
@@ -773,7 +748,6 @@ changes_diff_file_top :: proc(state: ^Changes_State, view: ^Changes_View, file: 
 	return clamp(rows.tops[file], 0, rows.total)
 }
 
-// The file whose header or body is at the top of the visible diff; -1 when none is.
 changes_top_file :: proc(state: ^Changes_State, view: ^Changes_View) -> int {
 	rows := &state.rows
 	if !rows.valid || view.notice != .None {return -1}
@@ -804,8 +778,6 @@ changes_sticky_header :: proc(
 	return at, {g.diff.x, y, g.diff.width, f32(rows.header)}
 }
 
-// The Edit in Neovim button at a file header's right end; empty without Neovim or for a file with no text
-// left to edit.
 @(private = "file")
 file_edit_rect :: proc(view: ^Changes_View, f: ^tr.Diff_File, head: render.Rect, scale: f32) -> render.Rect {
 	if !view.neovim || f.status == .Deleted || f.binary {return {}}
@@ -827,19 +799,16 @@ changes_file_edit_button :: proc(
 	return file_edit_rect(view, &view.files[file], {band.x, top, band.width, f32(rows.header)}, g.scale)
 }
 
-// The select button of a hunk header row, at its right end.
 @(private = "file")
 hunk_select_rect :: proc(header: render.Rect, scale: f32) -> render.Rect {
 	size := header.height
 	return {header.x + header.width - ui.SPACE_1 * scale - size, header.y, size, size}
 }
 
-// The send bar's height: shown while there are comments.
 changes_send_bar_height :: proc(view: ^Changes_View, scale: f32) -> f32 {
 	return view.send.count > 0 ? math.round(CHANGES_SEND_BAR_HEIGHT * scale) : 0
 }
 
-// The send bar's buttons, from the right: Discard, Copy, Send. Zero without a bar.
 changes_send_rects :: proc(g: Changes_Geometry, view: ^Changes_View) -> (send, copy, discard: render.Rect) {
 	bar := g.send_bar
 	if bar.height <= 0 || bar.width <= 0 {return}
@@ -852,7 +821,6 @@ changes_send_rects :: proc(g: Changes_Geometry, view: ^Changes_View) -> (send, c
 	return
 }
 
-// The comment card at the point: the editor's parts, a saved card's buttons, or the card itself.
 @(private = "file")
 comment_hit :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, x, y: f32,
@@ -979,28 +947,23 @@ stats_draw :: proc(
 	return plus_x, status
 }
 
-// The path a file goes by: its new path, or the old one for a deleted file.
 @(require_results)
 changes_file_path :: proc(file: tr.Diff_File) -> string {
 	return file.status == .Deleted || file.new_path == "" ? file.old_path : file.new_path
 }
 
-// The path a renamed or copied file had, which its header shows before the new one; "" for other files.
 @(require_results)
 changes_file_old_path :: proc(file: tr.Diff_File) -> string {
 	moved := file.status == .Renamed || file.status == .Copied
 	return moved && file.old_path != "" && file.old_path != file.new_path ? file.old_path : ""
 }
 
-// The text of a file header: the path, or old and new for a rename or copy.
 @(private = "file")
 file_label :: proc(buf: []u8, f: ^tr.Diff_File) -> string {
 	if old := changes_file_old_path(f^); old != "" {return fmt.bprintf(buf, "%s → %s", old, f.new_path)}
 	return ui.clip_bytes(changes_file_path(f^), len(buf))
 }
 
-// The colour role of a file's status: modified warns, added is a success, deleted an error, and renamed
-// or copied files are informational. The file headers and the file list's badges both read it.
 changes_status_tint :: proc(status: tr.File_Status) -> ui.Dropdown_Tint {
 	switch status {
 	case .Modified:
@@ -1015,7 +978,6 @@ changes_status_tint :: proc(status: tr.File_Status) -> ui.Dropdown_Tint {
 	return .Warning
 }
 
-// The letter a file shows for its status.
 @(require_results)
 changes_file_letter :: proc(status: tr.File_Status) -> string {
 	switch status {
@@ -1048,17 +1010,12 @@ Diff_Paint :: struct {
 	view:                 ^Changes_View,
 	state:                ^Changes_State,
 	pointer:              [2]f32,
-	// The file card's horizontal extent; rows fill it.
 	card_x, card_width:   f32,
-	// The visible part of the diff area, to skip rows outside it.
 	top, bottom:          f32,
 	digit:                f32,
-	// How wide the current file's line number columns are.
 	number_width:         f32,
-	// The text's font, and how far the current file's code is scrolled left, in pixels.
 	font:                 Code_Font,
 	scroll:               f32,
-	// Whether long lines wrap and how tall a line of text is.
 	wrap:                 bool,
 	line_h:               f32,
 }
@@ -1091,7 +1048,6 @@ CHANGES_INK_ADDED_SIGN :: 18
 CHANGES_INK_REMOVED_SIGN :: 19
 CHANGES_INKS :: 20
 
-// The colours the ink table is built from: the ratio, the row fills and the inks.
 Changes_Ink_Key :: struct {
 	ratio:                                   f32,
 	pane, added, removed, selection:         render.Color,
@@ -1114,7 +1070,6 @@ colour_over :: proc(top, bottom: render.Color) -> render.Color {
 	return {top.r * a + bottom.r * (1 - a), top.g * a + bottom.g * (1 - a), top.b * a + bottom.b * (1 - a), 1}
 }
 
-// A stronger pass of the row's own theme colour, only on changed text.
 @(private = "file")
 edit_tint :: proc(tint: render.Color) -> render.Color {
 	out := tint
@@ -1122,7 +1077,6 @@ edit_tint :: proc(tint: render.Color) -> render.Color {
 	return out
 }
 
-// Rebuilds the table when the theme's colours or the ratio changed since the last build.
 @(private)
 changes_inks_refresh :: proc(inks: ^Changes_Inks, theme: Theme, ratio: f32) {
 	key := Changes_Ink_Key {
@@ -1163,7 +1117,6 @@ changes_inks_refresh :: proc(inks: ^Changes_Inks, theme: Theme, ratio: f32) {
 	}
 }
 
-// The inks of a row of `kind`, selected or not.
 @(private = "file")
 row_inks :: proc(p: ^Diff_Paint, kind: tr.Line_Kind, selected: bool) -> ^[CHANGES_INKS]render.Color {
 	background: Changes_Background
@@ -1211,7 +1164,6 @@ changes_half_has :: proc(half: Changes_Half, kind: tr.Line_Kind) -> bool {
 	return true
 }
 
-// Whether flat line `line` of `file`, drawn in `cell`, is in the selection.
 @(private = "file")
 line_selected :: proc(view: ^Changes_View, file, line: int, kind: tr.Line_Kind, cell: Changes_Half) -> bool {
 	s := view.selection
@@ -1219,13 +1171,11 @@ line_selected :: proc(view: ^Changes_View, file, line: int, kind: tr.Line_Kind, 
 	return changes_half_has(s.half, kind) && in_half(s.half, cell)
 }
 
-// Whether flat line `line` of `file` is picked whole: in a selection of lines rather than of text.
 @(private = "file")
 line_picked :: proc(view: ^Changes_View, file, line: int, kind: tr.Line_Kind, cell: Changes_Half) -> bool {
 	return line_selected(view, file, line, kind, cell) && !view.selection.partial
 }
 
-// Whether the pointer is on flat line `line` of `file` while a press picks whole lines.
 @(private = "file")
 line_hovered :: proc(p: ^Diff_Paint, file, line: int) -> bool {
 	if !p.view.select_lines && !p.view.alt {return false}
@@ -1233,7 +1183,6 @@ line_hovered :: proc(p: ^Diff_Paint, file, line: int) -> bool {
 	return (h.part == .Line || h.part == .Gutter) && h.index == file && h.line == line
 }
 
-// The note whose card the pointer is on, -1 for none: its marks in the code draw stronger.
 @(private)
 hot_note :: proc(state: ^Changes_State) -> int {
 	#partial switch state.hover.part {
@@ -1244,8 +1193,6 @@ hot_note :: proc(state: ^Changes_State) -> int {
 	return -1
 }
 
-// How much of its colour a note's marks take: its tint behind text and its row tint, each also while the
-// pointer is on its card, and the line under and through its text.
 @(private = "file")
 CHANGES_MARK_TINT :: f32(0.16)
 @(private = "file")
@@ -1254,7 +1201,6 @@ CHANGES_MARK_TINT_HOT :: f32(0.30)
 CHANGES_MARK_ROW_HOT :: f32(0.12)
 @(private = "file")
 CHANGES_MARK_LINE :: f32(0.8)
-// How strongly the line under the pointer shows in line mode.
 @(private = "file")
 CHANGES_LINE_HOVER :: f32(0.55)
 
@@ -1354,7 +1300,6 @@ line_runs :: proc(
 	for i in 1 ..< count {
 		for j := i; j > 0 && edges[j] < edges[j - 1]; j -= 1 {edges[j], edges[j - 1] = edges[j - 1], edges[j]}
 	}
-	// Merge the already sorted diff edges into the note edges, from right to left.
 	total := count + 2 * len(changes)
 	for edge, at := 2 * len(changes) - 1, total - 1; edge >= 0; at -= 1 {
 		change := changes[edge / 2]
@@ -1399,8 +1344,6 @@ line_runs :: proc(
 	return out[:runs]
 }
 
-// A row's marks under its text: the tint of a whole-line note the pointer is on, and the note's bar at the
-// row's left.
 @(private = "file")
 marks_draw :: proc(p: ^Diff_Paint, marks: Line_Marks, row: render.Rect) {
 	if marks.tint.a > 0 {ui.draw_rect(p.list, {rect = row, color = marks.tint})}
@@ -1410,8 +1353,6 @@ marks_draw :: proc(p: ^Diff_Paint, marks: Line_Marks, row: render.Rect) {
 	}
 }
 
-// The selection over a row picked whole, its bar at the left; or, while presses pick lines, the faint bar of
-// the line under the pointer.
 @(private = "file")
 row_pick_draw :: proc(p: ^Diff_Paint, file, line: int, picked: bool, row: render.Rect) {
 	t := p.theme
@@ -1505,7 +1446,6 @@ paint_code :: proc(
 	return .Ok
 }
 
-// The "no newline" marker in `column`, scrolled with the code, or wrapped like any other text.
 @(private = "file")
 paint_marker :: proc(
 	p: ^Diff_Paint, file, flat: int, column: Code_Column, baseline: f32,
@@ -1560,8 +1500,6 @@ paint_line :: proc(
 	return paint_code(p, line, file, flat, picked, &marks, column, row, baseline, edit_ranges(h, at, line.kind))
 }
 
-// One cell of a side-by-side row: flat line `line` of the hunk whose first line is flat line `flat`, with
-// its old line number on the left and its new one on the right; a blank cell for -1.
 @(private = "file")
 paint_cell :: proc(
 	p: ^Diff_Paint, h: ^tr.Hunk, file, flat, line: int, old: bool, cell: render.Rect,
@@ -1574,7 +1512,6 @@ paint_cell :: proc(
 	}
 	d := &h.lines[at]
 	column := code_column(cell, p.number_width, p.digit, s, false)
-	// Wrapped, the row is as tall as its taller cell, and this cell's fill stops where its own text does.
 	own := cell
 	if p.wrap {
 		text := d.kind == .No_Newline ? CHANGES_NO_NEWLINE : d.text
@@ -1602,7 +1539,6 @@ paint_cell :: proc(
 	return paint_code(p, d, file, line, picked, &marks, column, cell, baseline, edit_ranges(h, at, d.kind))
 }
 
-// Hunk `index` of `file`, whose first line is flat line `flat`: its header row, then its rows.
 @(private = "file")
 paint_hunk :: proc(
 	p: ^Diff_Paint, rows: ^Changes_Rows, h: ^tr.Hunk, file, index, flat: int, y: f32,
@@ -1778,7 +1714,6 @@ paint_file :: proc(p: ^Diff_Paint, rows: ^Changes_Rows, i: int, y: f32) -> rende
 	return .Ok
 }
 
-// A comment's card: its note, or the editor while it is being written.
 @(private = "file")
 paint_card :: proc(p: ^Diff_Paint, rect: render.Rect, card: int) -> render.Build_Status {
 	if card == p.view.editing {return paint_editor_card(p, rect, card)}
@@ -1786,7 +1721,6 @@ paint_card :: proc(p: ^Diff_Paint, rect: render.Rect, card: int) -> render.Build
 	return paint_note_card(p, rect, card)
 }
 
-// The cards and the "Not in this diff" heading, over the rows they belong to.
 @(private = "file")
 paint_comments :: proc(p: ^Diff_Paint, g: Changes_Geometry, rows: ^Changes_Rows) -> render.Build_Status {
 	view, state := p.view, p.state
@@ -1807,7 +1741,6 @@ paint_comments :: proc(p: ^Diff_Paint, g: Changes_Geometry, rows: ^Changes_Rows)
 	return .Ok
 }
 
-// Draws the diff stream; under a notice only its comments, which are all in the "Not in this diff" group.
 @(private)
 diff_draw :: proc(
 	list: ^render.Draw_List,

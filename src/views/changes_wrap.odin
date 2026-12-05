@@ -11,7 +11,6 @@ import "cosmos:ui"
 // or the font change, into buffers that are kept, and a line of plain printable ASCII in a monospace font
 // is counted by its length alone, so a resize costs one step per row and a walk only for the odd line.
 
-// What the wrap table holds and was built for.
 Changes_Wrap :: struct {
 	// Whether the table matches the rows of the pairs it was built beside: while it does not, every row
 	// is one line.
@@ -22,7 +21,6 @@ Changes_Wrap :: struct {
 	plain_built:                   bool,
 	plain_revision:                u64,
 	plain_files:                   int,
-	// What the heights were built for.
 	built, side_by_side:           bool,
 	revision:                      u64,
 	files:                         int,
@@ -48,7 +46,6 @@ wrap_free :: proc(w: ^Changes_Wrap) {
 	w^ = {}
 }
 
-// The length of `s` when every byte is printable ASCII, else -1.
 @(private = "file")
 plain_length :: proc(s: string) -> i32 {
 	for b in transmute([]u8)s {
@@ -57,7 +54,6 @@ plain_length :: proc(s: string) -> i32 {
 	return i32(len(s))
 }
 
-// How many columns of a monospace font's cells a wrapped row holds in `room`.
 @(private)
 code_cols :: proc(f: Code_Font, room: f32) -> int {
 	if f.cell <= 0 {return 1}
@@ -68,7 +64,6 @@ code_cols :: proc(f: Code_Font, room: f32) -> int {
 	return cols
 }
 
-// How many lines `text` takes in `room`; `plain` is its length when it is printable ASCII, else -1.
 @(private)
 wrap_line_rows :: proc(t: ^ui.Text, f: Code_Font, text: string, plain: int, room: f32) -> int {
 	if len(text) == 0 {return 1}
@@ -107,8 +102,6 @@ wrap_row :: proc(
 	return
 }
 
-// The line of `text` the boundary at byte `offset` is on, and its bytes: a boundary between two lines is the
-// start of the second, and the end of the text is the end of the last.
 @(private)
 wrap_row_of :: proc(
 	t: ^ui.Text, f: Code_Font, text: string, plain: int, room: f32, offset: int,
@@ -122,8 +115,6 @@ wrap_row_of :: proc(
 	}
 }
 
-// How many lines the header of hunk `h` takes in `room`: its label, a space and its section, the section
-// continuing on lines of their own from the left.
 @(private)
 head_rows :: proc(t: ^ui.Text, f: Code_Font, h: ^tr.Hunk, room: f32) -> int {
 	if h.section == "" {return 1}
@@ -139,7 +130,6 @@ head_rows :: proc(t: ^ui.Text, f: Code_Font, h: ^tr.Hunk, room: f32) -> int {
 	return rows
 }
 
-// The plain length of flat line `line` of `file`, -1 when the line is not plain or unknown.
 @(private)
 wrap_plain :: proc(rows: ^Changes_Rows, file, line: int) -> int {
 	t, w := &rows.pairs, &rows.wrap
@@ -148,8 +138,6 @@ wrap_plain :: proc(rows: ^Changes_Rows, file, line: int) -> int {
 	return at < len(w.plain) ? int(w.plain[at]) : -1
 }
 
-// Lays the wrap table out for the rows `changes_pairs_build` just made, unless it already is for them at this
-// width, scale and font. `band` is the width every row fills.
 @(private)
 changes_wrap_build :: proc(rows: ^Changes_Rows, view: ^Changes_View, mono: ^ui.Text, band: f32) {
 	w, t := &rows.wrap, &rows.pairs

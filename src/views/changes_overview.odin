@@ -22,10 +22,8 @@ OVERVIEW_TICK_MINIMUM :: f32(2)
 OVERVIEW_COMMENT_MINIMUM :: f32(4)
 @(private = "file")
 OVERVIEW_SEGMENT_ALPHA :: f32(0.5)
-// How much of a tick's strength remains outside the thumb.
 @(private = "file")
 OVERVIEW_DIM_ALPHA :: f32(0.45)
-// The thumb's outline, by state: at rest, under the pointer, held.
 @(private = "file")
 @(rodata)
 OVERVIEW_OUTLINE_ALPHA := [ui.Scrollbar_State]f32{.Collapsed = 0.55, .Hovered = 0.75, .Active = 0.95}
@@ -53,13 +51,11 @@ changes_overview_bar :: proc(
 	return bar, true
 }
 
-// The thumb over the part of the diff on screen; empty while the stream fits.
 changes_overview_thumb :: proc(state: ^Changes_State, g: Changes_Geometry) -> render.Rect {
 	bar, visible := changes_overview_bar(state, g)
 	return visible ? bar.thumb : {}
 }
 
-// What the strip's thumb shows: at rest, under the pointer, or held.
 changes_overview_state :: proc(
 	state: ^Changes_State,
 	g: Changes_Geometry,
@@ -68,22 +64,18 @@ changes_overview_state :: proc(
 	return ui.scrollbar_state(render.rect_contains(g.overview, pointer.x, pointer.y), state.overview_drag)
 }
 
-// A press on the lane at `y`: a press on the thumb holds it where it was grabbed, and one on the track
-// pages toward the pointer. Returns the diff scroll.
 changes_overview_press :: proc(state: ^Changes_State, g: Changes_Geometry, y: f32) -> int {
 	bar, visible := changes_overview_bar(state, g)
 	if !visible {return state.diff_scroll}
 	return ui.scrollbar_press(&state.overview_drag, bar, y)
 }
 
-// The diff scroll while the held thumb is dragged to `y`.
 changes_overview_drag :: proc(state: ^Changes_State, g: Changes_Geometry, y: f32) -> int {
 	bar, visible := changes_overview_bar(state, g)
 	if !visible {return state.diff_scroll}
 	return ui.scrollbar_drag(state.overview_drag, bar, y)
 }
 
-// One page of a held track press toward (x, y) on the strip; see scrollbar_page.
 changes_overview_page :: proc(
 	state: ^Changes_State,
 	g: Changes_Geometry,
@@ -123,7 +115,6 @@ overview_tick_draw :: proc(
 	}
 }
 
-// Draws the strip: its lane, each file's segment, the ticks and the thumb.
 @(private)
 overview_draw :: proc(
 	list: ^render.Draw_List,

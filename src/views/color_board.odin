@@ -31,7 +31,6 @@ BOARD_TILE_WIDTH :: f32(64)
 BOARD_TILE_GAP :: ui.SPACE_2
 @(private)
 BOARD_SWATCH :: f32(36)
-// Two Detail lines of label under the swatch.
 @(private)
 BOARD_LABEL :: f32(28)
 // A line of tiles with its labels and the gap under them. With its heading, a group of one line is two
@@ -114,7 +113,6 @@ Board_Target :: enum u8 {
 	Card_Reset,
 }
 
-// A part of the board under a point, with the page line it acts on.
 @(private)
 Board_Hit :: struct {
 	target: Board_Target,
@@ -139,12 +137,10 @@ Color_Board :: struct {
 	marker:                       ui.Motion,
 	marker_from, marker_to:       [3]f32,
 	marker_shown:                 bool,
-	// The tile under the pointer lights up, and the one it left fades out.
 	hover, fade:                  ui.Motion,
 	hover_row, fade_row:          int,
 	hovered, faded:               bool,
 	hover_hit:                    Board_Hit,
-	// The colors the inspector's source dropdown offers while it is open.
 	links:                        Board_Links,
 }
 
@@ -152,7 +148,6 @@ Color_Board :: struct {
 Board_Place :: struct {
 	item: int,
 	rect: render.Rect,
-	// A glass control inside its card row: its switch or slider and its reset button.
 	reset, toggle, slider: render.Rect,
 }
 
@@ -260,7 +255,6 @@ board_tile_item :: proc(p: ^Editor, index: int) -> bool {
 	return index >= 0 && index < len(p.items) && board_tile_row(p, p.items[index].row)
 }
 
-// A row of the board's section outside its groups: one of the card's controls.
 @(private)
 board_card_item :: proc(p: ^Editor, index: int) -> bool {
 	if p.board.group_count == 0 || index < 0 || index >= len(p.items) || p.items[index].row < 0 {
@@ -271,7 +265,6 @@ board_card_item :: proc(p: ^Editor, index: int) -> bool {
 	return !grouped && p.groups[group].section == p.groups[p.board.groups[0].group].section
 }
 
-// The color row the inspector shows: the last tile selected, or the board's first.
 @(private)
 board_token :: proc(p: ^Editor) -> int {
 	if board_tile_row(p, p.board.row) {return p.board.row}
@@ -286,13 +279,11 @@ board_item_of :: proc(p: ^Editor, row: int) -> int {
 	return -1
 }
 
-// The key of the row the inspector shows, or "".
 color_board_token_key :: proc(p: ^Editor) -> string {
 	row := board_token(p)
 	return row >= 0 ? p.rows[row].key : ""
 }
 
-// The page line that opens the board: the color the inspector last showed.
 @(private)
 color_board_first :: proc(p: ^Editor) -> int {
 	return board_item_of(p, board_token(p))
@@ -388,8 +379,6 @@ color_board_layout :: proc(p: ^Editor, l: Editor_Layout) -> (b: Board_Layout) {
 	return
 }
 
-// Places the headings and tiles from the content origin, groups flowing left to right and wrapping
-// below; returns the board's height in pixels.
 @(private)
 board_flow :: proc(p: ^Editor, b: ^Board_Layout, t: Board_Tiling, width, s: f32) -> f32 {
 	per_line := max(1, int((width + t.gap) / (t.tile + t.gap)))
@@ -443,8 +432,6 @@ board_flow :: proc(p: ^Editor, b: ^Board_Layout, t: Board_Tiling, width, s: f32)
 	return (y + band) * s
 }
 
-// The inspector from its own top left: the theme's card with its fields and buttons, then the color's
-// title, picker, base value and the colors that share its value.
 @(private)
 board_inspector_layout :: proc(p: ^Editor, width, s: f32) -> (b: Board_Inspector) {
 	pad := BOARD_PAD
@@ -475,7 +462,6 @@ board_inspector_layout :: proc(p: ^Editor, width, s: f32) -> (b: Board_Inspector
 			ui.HEIGHT_STANDARD * s,
 		}
 		place := Board_Place{item = index, rect = field}
-		// A glass row carries its own switch or slider and its reset button, as a page row does.
 		if glass {
 			place.reset = reset_slot(field, s)
 			right := place.reset.x - ui.SPACE_2 * s
@@ -523,9 +509,7 @@ board_inspector_layout :: proc(p: ^Editor, width, s: f32) -> (b: Board_Inspector
 	top := y
 	y += pad
 	b.token_y = y * s
-	// The title, then two lines of description.
 	y += BOARD_GROUP_HEADING + 2 * BOARD_TEXT_LINE
-	// The color's source: a field naming the color it follows, with Unlink beside it while it follows one.
 	linked := b.row >= 0 && p.rows[b.row].link != ""
 	if b.row >= 0 {
 		field_x := pad + BOARD_FIELD_LABEL
@@ -670,8 +654,6 @@ board_choose :: proc(p: ^Editor, item: int, control: Board_Control) {
 	}
 }
 
-// Whether the hex field has the keyboard: the picker is held or was last used, or the field was
-// focused.
 @(private)
 board_hex_focused :: proc(p: ^Editor) -> bool {
 	if !board_tile_item(p, p.selected) {return false}
@@ -792,7 +774,6 @@ color_board_press :: proc(
 	return .Changed, true
 }
 
-// The hover over the board; true when it changed.
 @(private)
 color_board_hover :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 	hit: Board_Hit
@@ -860,8 +841,6 @@ color_board_over_text :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 	return hit.target == .Hex
 }
 
-// The parts editor_row_parts reports for a board line: a tile's rect with the inspector's hex field
-// and Reset, or a card control as its field.
 @(private)
 color_board_row_parts :: proc(p: ^Editor, l: Editor_Layout, index: int) -> (parts: Row_Parts, ok: bool) {
 	if !color_board_shown(p) {return}
@@ -892,7 +871,6 @@ color_board_row_parts :: proc(p: ^Editor, l: Editor_Layout, index: int) -> (part
 	return {row = b.inspector.card}, true
 }
 
-// The picker while the board's hex field is being edited: the inspector's, at its fixed place.
 @(private)
 color_board_popup_rect :: proc(p: ^Editor, l: Editor_Layout) -> render.Rect {
 	if board_link_open(p) {
@@ -911,19 +889,16 @@ color_board_max_scroll :: proc(p: ^Editor) -> int {
 	return max(0, color_board_lines(p, l) - max(1, l.rows))
 }
 
-// How many page lines the board and its inspector take, for the page's scrollbar and reports.
 color_board_lines :: proc(p: ^Editor, l: Editor_Layout) -> int {
 	b := color_board_layout(p, l)
 	return b.lines
 }
 
-// The pixel distance from the top of the content to `y` on screen.
 @(private)
 board_content_y :: proc(p: ^Editor, l: Editor_Layout, y: f32) -> f32 {
 	return y - l.list.y + editor_scroll_lines(p) * l.row_height
 }
 
-// Scrolls the selected tile into view, with its group's heading when it is the first line.
 @(private)
 color_board_reveal :: proc(p: ^Editor) {
 	l := p.fit_layout
@@ -944,8 +919,6 @@ color_board_reveal :: proc(p: ^Editor) {
 	}
 }
 
-// The scroll line that shows group header `header` at the top, with its side's heading over the
-// side's first group.
 @(private)
 color_board_line :: proc(p: ^Editor, header: int) -> int {
 	l := p.fit_layout
@@ -962,7 +935,6 @@ color_board_line :: proc(p: ^Editor, header: int) -> int {
 	return 0
 }
 
-// The group at the top of the board, or the card's at the very top.
 @(private)
 color_board_group_at :: proc(p: ^Editor) -> int {
 	l := p.fit_layout
@@ -992,15 +964,11 @@ color_board_text :: proc(p: ^Editor) -> bool {
 	return false
 }
 
-// Leaves the hex field without saving, back on its tile.
 @(private)
 board_hex_cancel :: proc(p: ^Editor) {
 	board_choose(p, p.selected, .Tile)
 }
 
-// Keys while the board is shown. Arrows move between tiles, Enter or Space edits the focused tile's
-// hex value or presses the focused button, Escape leaves the hex field and Tab walks the board as a
-// browser walks a form. Keys it leaves go on to the page.
 @(private)
 color_board_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (Editor_Outcome, bool) {
 	if !color_board_shown(p) || board_link_open(p) || .Alt in e.modifiers {return .None, false}
@@ -1060,9 +1028,6 @@ color_board_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (Ed
 	return .None, false
 }
 
-// Moves the selection to another tile: along the board's order for Left, Right, Home and End, and to
-// the nearest tile of the line above or below for Up, Down and the page keys. From a card control it
-// returns to the inspector's tile first.
 @(private)
 board_move :: proc(p: ^Editor, key: input.Key) -> Editor_Outcome {
 	l := p.fit_layout
@@ -1102,7 +1067,6 @@ board_move :: proc(p: ^Editor, key: input.Key) -> Editor_Outcome {
 	return .Changed
 }
 
-// The tile in the nearest line above or below `from` closest to it horizontally, or `from` itself.
 @(private)
 board_line_step :: proc(b: ^Board_Layout, from: int, up: bool) -> int {
 	origin := b.tiles[from].rect
@@ -1117,7 +1081,6 @@ board_line_step :: proc(b: ^Board_Layout, from: int, up: bool) -> int {
 	return best
 }
 
-// Moves between the card's controls, which stay in their own column.
 @(private)
 board_card_step :: proc(p: ^Editor, step: int) -> Editor_Outcome {
 	for index := p.selected + step; index >= 0 && index < len(p.items); index += step {
@@ -1149,9 +1112,6 @@ Board_Stop :: struct {
 	item: int,
 }
 
-// Tab and Shift+Tab over the board: the search, the board as one stop on its chosen tile, each card
-// control, the hex field, No Color for a color that may have none, Reset while the color differs from
-// its base, then Reset to Defaults, and round again.
 @(private)
 board_tab :: proc(p: ^Editor, back: bool) -> Editor_Outcome {
 	stops: [BOARD_CARD_LIMIT + 8]Board_Stop
@@ -1284,7 +1244,6 @@ board_marker_drawn :: proc(b: ^Color_Board) -> [3]f32 {
 	return b.marker_from + (b.marker_to - b.marker_from) * b.marker.value
 }
 
-// The swatch of the tile showing `row`.
 @(private)
 board_swatch_rect :: proc(b: ^Board_Layout, p: ^Editor, row: int) -> render.Rect {
 	for tile in b.tiles[:b.tile_count] {
@@ -1294,7 +1253,6 @@ board_swatch_rect :: proc(b: ^Board_Layout, p: ^Editor, row: int) -> render.Rect
 	return {}
 }
 
-// The selection ring as drawn on its way to `row`'s tile: sliding from where it was while it moves.
 @(private)
 board_ring_toward :: proc(p: ^Editor, b: ^Board_Layout, row: int) -> render.Rect {
 	board := &p.board
@@ -1410,7 +1368,6 @@ color_board_rect :: proc(p: ^Editor, l: Editor_Layout, part: Board_Part) -> rend
 	return {}
 }
 
-// Splits a label into the line that fits `width`, broken at a space, and the rest.
 @(private)
 board_label_split :: proc(t: ^ui.Text, s: string, width: f32) -> (first, rest: string) {
 	if ui.text_width(t, s) <= width {return s, ""}
@@ -1430,7 +1387,6 @@ board_clip :: proc(r, clip: render.Rect) -> render.Rect {
 	return {left, top, max(0, right - left), max(0, bottom - top)}
 }
 
-// A color's fill: a translucent one over a checker so its alpha shows, and none as a crossed swatch.
 @(private)
 board_swatch_draw :: proc(
 	list: ^render.Draw_List,
@@ -1529,8 +1485,6 @@ board_tile_draw :: proc(
 	return ui.draw_fading_text(small, list, rest, x, baseline + small.line_height, ink, width)
 }
 
-// A card button; Delete takes the danger style and, while it waits for its second press, names
-// itself and fills with the danger color.
 @(private)
 board_button_draw :: proc(
 	p: ^Editor,
@@ -1555,7 +1509,6 @@ board_button_draw :: proc(
 	if render.rect_contains(rect, pointer.x, pointer.y) {
 		if ui.hover_rim_draw(list, theme, rect, radius, 1, s, pointer, false) != .None {return .Ok}
 	}
-	// Armed, the button deletes on this press.
 	label := armed ? "Delete" : row.value
 	strong := ui.text_styled(text, .Strong)
 	inset := ui.CONTROL_INSET * s
@@ -1701,7 +1654,6 @@ board_card_draw :: proc(
 	return .Ok
 }
 
-// Draws `parts` one after another from `x` on one baseline; returns where the last one ends.
 @(private)
 board_text_run :: proc(
 	t: ^ui.Text,
@@ -1797,7 +1749,6 @@ board_token_draw :: proc(
 		if r := ui.draw_text(text, list, "No color", c.no_color.x + ui.CONTROL_INSET * s, baseline, theme.text,
 			c.no_color.width - 2 * ui.CONTROL_INSET * s); r != .Ok {return r}
 	}
-	// The value the color returns to, beside Reset.
 	base_baseline := b.base.y + (b.base.height - small.line_height) / 2 + small.ascent
 	label := board.card.base
 	label_width := min(ui.text_width(&small, label), b.reset.x - x - 90 * s)
@@ -1872,7 +1823,6 @@ board_token_draw :: proc(
 	return .Ok
 }
 
-// Draws the board and its inspector in the list, and the page's scrollbar.
 @(private)
 color_board_draw :: proc(
 	p: ^Editor,

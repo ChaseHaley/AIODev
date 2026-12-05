@@ -17,14 +17,12 @@ import "cosmos:ui"
 // code column. The geometry here is shared by measuring, hit testing and painting, so a card is painted at
 // the height it was measured and a press lands on the control drawn there.
 
-// The room a card keeps above it, for the notch that points at its lines, and below it.
 @(private)
 CHANGES_CARD_GAP_ABOVE :: f32(6)
 @(private)
 CHANGES_CARD_GAP_BELOW :: f32(8)
 @(private = "file")
 CHANGES_CARD_NOTCH :: f32(5)
-// How far the notch's point is from the card's left edge.
 @(private = "file")
 CHANGES_CARD_NOTCH_AT :: f32(14)
 // A card narrower than this moves left to the band's edge instead of starting at the code column.
@@ -40,14 +38,12 @@ CHANGES_CARD_ACTION :: f32(22)
 CHANGES_CARD_ACTION_GAP :: f32(1)
 @(private = "file")
 CHANGES_CARD_ACTION_INSET :: f32(3)
-// The tag and the excerpt chip on a card's first line.
 @(private = "file")
 CHANGES_CARD_TAG :: f32(18)
 @(private = "file")
 CHANGES_TAG_TINT :: f32(0.14)
 @(private = "file")
 CHANGES_TAG_PAD :: f32(6)
-// How many characters of the selected text a card's excerpt and an editor's header show.
 @(private = "file")
 CHANGES_EXCERPT_NOTE :: 46
 @(private = "file")
@@ -71,15 +67,11 @@ Changes_Span :: struct {
 	old:         bool,
 }
 
-// A card's left edge from the diff area's, and its width.
 @(private)
 Card_Span :: struct {
 	x, width: f32,
 }
 
-// Where a card in `file` sits: from the code column of the file's lines to the band's right edge less a
-// margin, or from a fixed inset for a note whose lines are not in the diff (`file` < 0). A pane too narrow
-// to leave `CHANGES_CARD_MIN_WIDTH` for the card starts it at the band's edge.
 @(private)
 card_span :: proc(rows: ^Changes_Rows, view: ^Changes_View, file: int) -> Card_Span {
 	s := rows.scale
@@ -96,18 +88,14 @@ card_span :: proc(rows: ^Changes_Rows, view: ^Changes_View, file: int) -> Card_S
 	return {x, max(0, rows.width - x - right)}
 }
 
-// The padding inside a card.
 @(private = "file")
 card_pad :: proc(s: f32) -> f32 {return math.round(ui.SPACE_2 * s)}
 
-// The words a tag carries: a label's name, or "Delete".
 @(private = "file")
 tag_text :: proc(c: Changes_Comment_View) -> string {
 	return c.kind == .Label ? c.label_name : "Delete"
 }
 
-// The width of a tag in `detail` text: its padding, a deletion's icon, the words, and for an editor's tag the
-// × that takes the tag off.
 @(private = "file")
 tag_width :: proc(detail: ^ui.Text, c: Changes_Comment_View, removable: bool, s: f32) -> f32 {
 	width := 2 * CHANGES_TAG_PAD * s + ui.text_width(detail, tag_text(c))
@@ -138,7 +126,6 @@ changes_new_side :: proc(
 	return out[:]
 }
 
-// Flat line `flat` of `file`; false when there is no such line.
 @(require_results)
 changes_line_at :: proc(file: tr.Diff_File, flat: int) -> (line: tr.Diff_Line, found: bool) {
 	if flat < 0 {return}
@@ -150,7 +137,6 @@ changes_line_at :: proc(file: tr.Diff_File, flat: int) -> (line: tr.Diff_Line, f
 	return
 }
 
-// The text of flat line `flat` of `file`; false when there is no such line.
 @(require_results)
 changes_line_text :: proc(file: tr.Diff_File, flat: int) -> (text: string, found: bool) {
 	line := changes_line_at(file, flat) or_return
@@ -192,8 +178,6 @@ changes_excerpt :: proc(
 	return strings.to_string(b)
 }
 
-// The excerpt of the lines of `file` from flat line `first` through `last` that belong to `half`, between the
-// offsets, in temporary memory.
 @(private = "file")
 selection_excerpt :: proc(
 	view: ^Changes_View,
@@ -209,7 +193,6 @@ selection_excerpt :: proc(
 	return changes_excerpt(lines[:], from, to, limit)
 }
 
-// The excerpt a saved card shows, empty unless the note is partial.
 @(private = "file")
 card_excerpt :: proc(view: ^Changes_View, c: Changes_Comment_View, limit: int) -> string {
 	if !c.partial || c.file < 0 {return ""}
@@ -228,7 +211,6 @@ Note_Plan :: struct {
 	height:                 f32,
 }
 
-// The width Edit and Remove take at a card's top right, which the first line leaves free.
 @(private = "file")
 card_reserve :: proc(s: f32) -> f32 {
 	return math.round((2 * CHANGES_CARD_ACTION + CHANGES_CARD_ACTION_GAP + CHANGES_CARD_ACTION_INSET) * s)
@@ -274,8 +256,6 @@ note_plan :: proc(
 	return p
 }
 
-// The fixed parts of an editor card's height: the header, the tools row, a gap either side of the text area
-// and the footer.
 @(private = "file")
 Editor_Metrics :: struct {
 	header, tools, gap, footer, button, pad: f32,
@@ -293,7 +273,6 @@ editor_metrics :: proc(s: f32) -> Editor_Metrics {
 	}
 }
 
-// The tag and the location the editor's header shows for the note being written or edited.
 @(private = "file")
 editor_tag :: proc(view: ^Changes_View) -> Changes_Comment_View {
 	tag := Changes_Comment_View {
@@ -306,8 +285,6 @@ editor_tag :: proc(view: ^Changes_View) -> Changes_Comment_View {
 	return tag
 }
 
-// The height of the editor card for a note in `file`, whose text area is as tall as its text; zero when
-// there is no editor to measure.
 @(private)
 editor_height :: proc(rows: ^Changes_Rows, view: ^Changes_View, text: ^ui.Text, file: int) -> int {
 	if view.editor == nil || view.buffer == nil {return 0}
@@ -330,7 +307,6 @@ note_measure :: proc(
 	return note_plan(view, c, text, mono, span.width, rows.scale, virtual.arena_allocator(&rows.notes_arena))
 }
 
-// The width the editor's tag takes in `text`, for the × at its end; zero when the editor has no tag.
 @(private)
 editor_tag_width :: proc(view: ^Changes_View, text: ^ui.Text, s: f32) -> f32 {
 	if view.draft == .Comment {return 0}
@@ -338,7 +314,6 @@ editor_tag_width :: proc(view: ^Changes_View, text: ^ui.Text, s: f32) -> f32 {
 	return tag_width(&detail, editor_tag(view), true, s)
 }
 
-// Where the editor card's parts are. `tag` is the width of the editor's tag, zero without one.
 Changes_Editor :: struct {
 	card, header, tools, area, footer:        render.Rect,
 	tag, untag:                               render.Rect,
@@ -378,7 +353,6 @@ changes_editor_parts :: proc(card: render.Rect, tag_width, scale: f32) -> Change
 	return e
 }
 
-// The Edit and Remove buttons at a saved card's top right.
 changes_note_actions :: proc(card: render.Rect, scale: f32) -> (edit, remove: render.Rect) {
 	size, inset := math.round(CHANGES_CARD_ACTION * scale), math.round(CHANGES_CARD_ACTION_INSET * scale)
 	gap := math.round(CHANGES_CARD_ACTION_GAP * scale)
@@ -387,8 +361,6 @@ changes_note_actions :: proc(card: render.Rect, scale: f32) -> (edit, remove: re
 	return
 }
 
-// The editor card's parts, and where the editor card is; false when no editor is open or it is off the
-// stream.
 changes_editor_of :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State,
 ) -> (
@@ -400,7 +372,6 @@ changes_editor_of :: proc(
 	return changes_editor_parts(card, state.rows.tag_width, g.scale), true
 }
 
-// The editor's text area, for the caret, the pointer and the vertical keys; false when no editor shows.
 changes_editor_box :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, text: ^ui.Text,
 ) -> (
@@ -411,14 +382,11 @@ changes_editor_box :: proc(
 	return {area = view.editor, buffer = view.buffer, text = text, rect = parts.area, scale = g.scale}, true
 }
 
-// Whether the pane is narrow enough that every note card keeps its Edit and Remove buttons shown.
 @(private = "file")
 cards_narrow :: proc(rows: ^Changes_Rows) -> bool {
 	return rows.width < CHANGES_CARD_NARROW * rows.scale
 }
 
-// What lies at the point on card `card` at `rect`: the editor's tools, text area and buttons, a saved
-// card's Edit and Remove, or the card itself.
 @(private)
 card_hit :: proc(
 	g: Changes_Geometry, view: ^Changes_View, state: ^Changes_State, card: int, rect: render.Rect, x, y: f32,
@@ -449,7 +417,6 @@ card_hit :: proc(
 	return {.Comment_Card, card, 0}
 }
 
-// `a` and `b` mixed, `amount` of `b`.
 @(private = "file")
 colour_mix :: proc(a, b: render.Color, amount: f32) -> render.Color {
 	return {
@@ -460,19 +427,15 @@ colour_mix :: proc(a, b: render.Color, amount: f32) -> render.Color {
 	}
 }
 
-// How far a hovered card's border takes its note's colour.
 @(private = "file")
 CHANGES_CARD_HOT :: f32(0.55)
 
-// The ink of a tag's words on `background`: the label's colour, or the error colour for a deletion, raised to
-// the diff's minimum contrast.
 @(private = "file")
 tag_ink :: proc(theme: Theme, c: Changes_Comment_View, background: render.Color, ratio: f32) -> render.Color {
 	if c.kind == .Label {return quick_label_ink(theme, c.label_colour, background, ratio)}
 	return render.Color(colour.minimum_contrast(colour.RGBA(theme.error), colour.RGBA(background), ratio))
 }
 
-// A tag: its tint, its words with a deletion's icon, and when it can be taken off, a × at its end.
 @(private = "file")
 tag_draw :: proc(
 	p: ^Diff_Paint, rect: render.Rect, c: Changes_Comment_View, untag: render.Rect, card: int,
@@ -502,8 +465,6 @@ tag_draw :: proc(
 	return .Ok
 }
 
-// The excerpt chip: the selected text in the diff's font on a muted fill, from `x`, no wider than `room`.
-// Returns where it ends.
 @(private = "file")
 excerpt_draw :: proc(
 	p: ^Diff_Paint, text: string, x, y, room: f32,
@@ -541,8 +502,6 @@ notch_draw :: proc(list: ^render.Draw_List, rect: render.Rect, fill, border: ren
 	}
 }
 
-// A saved note: its first line (the tag and the excerpt), its text, and Edit and Remove while the pointer
-// is on it or the pane is narrow.
 @(private)
 paint_note_card :: proc(p: ^Diff_Paint, rect: render.Rect, card: int) -> render.Build_Status {
 	t, s, view, state := p.theme, p.scale, p.view, p.state
@@ -593,14 +552,12 @@ paint_note_card :: proc(p: ^Diff_Paint, rect: render.Rect, card: int) -> render.
 	return .Ok
 }
 
-// The file the editor's note is in, -1 for none.
 @(private = "file")
 editor_file :: proc(view: ^Changes_View) -> int {
 	if view.editing >= 0 && view.editing < len(view.comments) {return view.comments[view.editing].file}
 	return view.selection.active ? view.selection.file : -1
 }
 
-// The text a partial note covers, as the editor's header shows it.
 @(private = "file")
 editor_excerpt :: proc(view: ^Changes_View) -> string {
 	if view.editing >= 0 && view.editing < len(view.comments) {
@@ -613,7 +570,6 @@ editor_excerpt :: proc(view: ^Changes_View) -> string {
 	)
 }
 
-// What the empty text area says: what the note will be.
 changes_editor_placeholder :: proc(kind: Changes_Note_Kind) -> string {
 	switch kind {
 	case .Label:
@@ -626,13 +582,11 @@ changes_editor_placeholder :: proc(kind: Changes_Note_Kind) -> string {
 	return ""
 }
 
-// Whether Save can save: a plain comment needs words, a label or a deletion does not.
 changes_editor_can_save :: proc(view: ^Changes_View) -> bool {
 	if view.draft != .Comment {return true}
 	return view.buffer != nil && strings.trim_space(textedit.to_string(view.buffer)) != ""
 }
 
-// A flat button of the editor's tools; false when the face could not be drawn.
 @(private = "file")
 tool_button :: proc(
 	p: ^Diff_Paint, rect: render.Rect, part: Changes_Part, card: int, disabled: bool,
@@ -655,7 +609,6 @@ tool_button :: proc(
 	return face, ink, err == .None
 }
 
-// An icon centred in a button's face.
 @(private = "file")
 tool_icon :: proc(p: ^Diff_Paint, face: render.Rect, icon: ui.Icon, ink: render.Color) {
 	size := ui.ICON_BUTTON * p.scale
@@ -663,7 +616,6 @@ tool_icon :: proc(p: ^Diff_Paint, face: render.Rect, icon: ui.Icon, ink: render.
 	ui.icon_draw(p.list, icon, area, ink, ui.ICON_BUTTON, p.scale)
 }
 
-// `label` centred in `face`, clipped to it.
 @(private = "file")
 label_draw :: proc(
 	p: ^Diff_Paint, t: ^ui.Text, face: render.Rect, label: string, ink: render.Color,
@@ -673,7 +625,6 @@ label_draw :: proc(
 	return ui.draw_text(t, p.list, label, face.x + (face.width - width) / 2, baseline, ink, face.width)
 }
 
-// The lines the editor's header names: "Line 3" or "Lines 3–5", with "(before)" for the old side.
 @(private = "file")
 editor_location :: proc(buf: []u8, span: Changes_Span) -> string {
 	loc: string
@@ -686,7 +637,6 @@ editor_location :: proc(buf: []u8, span: Changes_Span) -> string {
 	return loc
 }
 
-// The editor's header: the tag and its ×, the lines, the file and the excerpt of a text selection.
 @(private = "file")
 editor_header_draw :: proc(
 	p: ^Diff_Paint, e: Changes_Editor, m: Editor_Metrics, card: int,
@@ -720,7 +670,6 @@ editor_header_draw :: proc(
 	return status
 }
 
-// The key hint at the footer's left, as far as it fits before Cancel: Ctrl+Enter saves and Esc cancels.
 @(private = "file")
 editor_hint_draw :: proc(p: ^Diff_Paint, e: Changes_Editor, m: Editor_Metrics) -> render.Build_Status {
 	t, s := p.theme, p.scale
@@ -750,7 +699,6 @@ editor_hint_draw :: proc(p: ^Diff_Paint, e: Changes_Editor, m: Editor_Metrics) -
 	return .Ok
 }
 
-// The editor's footer: the keys, Cancel and Save.
 @(private = "file")
 editor_footer_draw :: proc(
 	p: ^Diff_Paint, e: Changes_Editor, m: Editor_Metrics, card: int,
@@ -774,7 +722,6 @@ editor_footer_draw :: proc(
 	return label_draw(p, &strong, e.save, label, ink)
 }
 
-// The editor's tools: Bold, Inline code, Code block, a divider and Suggest change.
 @(private = "file")
 editor_tools_draw :: proc(p: ^Diff_Paint, e: Changes_Editor, card: int) -> render.Build_Status {
 	t, s, view := p.theme, p.scale, p.view
@@ -803,7 +750,6 @@ editor_tools_draw :: proc(p: ^Diff_Paint, e: Changes_Editor, card: int) -> rende
 	return ui.draw_text(p.small, p.list, word, x + icon + ui.SPACE_1 * s, baseline, ink)
 }
 
-// The editor card: header, tools, the text area and the footer, in the focus ring.
 @(private)
 paint_editor_card :: proc(p: ^Diff_Paint, rect: render.Rect, card: int) -> render.Build_Status {
 	t, s, view := p.theme, p.scale, p.view
