@@ -321,13 +321,18 @@ Resize_Step :: struct {
 	pixels: f32,
 }
 
-// The resize commands' steps. The large step's titles state RESIZE_LARGE_LABEL.
+// The resize commands' steps. The large step's titles state RESIZE_LARGE_LABEL, in decimal.
 @(private)
 RESIZE_PIXELS :: 10
 @(private)
 RESIZE_LARGE_PIXELS :: 50
 @(private)
-RESIZE_LARGE_LABEL :: "50"
+RESIZE_DIGITS :: "0123456789"
+#assert(RESIZE_LARGE_PIXELS >= 10 && RESIZE_LARGE_PIXELS < 100)
+@(private)
+RESIZE_LARGE_LABEL ::
+	RESIZE_DIGITS[RESIZE_LARGE_PIXELS / 10:RESIZE_LARGE_PIXELS / 10 + 1] +
+	RESIZE_DIGITS[RESIZE_LARGE_PIXELS % 10:RESIZE_LARGE_PIXELS % 10 + 1]
 
 @(private)
 ACTIONS :: [Action]Command_Descriptor {

@@ -4,17 +4,17 @@ import "cosmos:font"
 import "cosmos:glyphs"
 import "cosmos:perf"
 import "cosmos:render"
-import "aio:term"
+import "aio:pty"
 import "aio:verify_protocol"
 import "core:fmt"
 import "core:strings"
 @(require) import "cosmos:host"
 
 _ :: verify_protocol
+_ :: pty
 _ :: font
 _ :: glyphs
 _ :: perf
-_ :: term
 _ :: fmt
 _ :: render
 _ :: strings
@@ -47,7 +47,7 @@ when AIO_CONTROL {
 		pty_bytes: u64
 		for entry in app.sessions {
 			if entry.session == nil {continue}
-			pty_bytes += term.session_pty_bytes(entry.session)
+			pty_bytes += pty.output_bytes(&entry.session.pty)
 		}
 		per_second: f64
 		if s.uptime_ms > 0 {
@@ -107,7 +107,7 @@ when AIO_CONTROL {
 			case .Pty:
 				for entry in app.sessions {
 					if entry.session == nil {continue}
-					term.session_reset_pty_bytes(entry.session)
+					pty.reset_output_bytes(&entry.session.pty)
 				}
 			case .Shaping:
 				font.reset_shape_calls(app.fonts)

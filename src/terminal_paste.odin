@@ -2,17 +2,19 @@ package main
 
 import "cosmos:platform"
 import "aio:term"
+import "core:fmt"
 import "core:time"
 import "cosmos:ui"
 import "cosmos:host"
 
-// The text names the duration: change both together.
 @(private)
 PASTE_CONFIRM_DURATION :: 10 * time.Second
+#assert(PASTE_CONFIRM_DURATION % time.Second == 0)
+// Its `%v` is the duration in whole seconds.
 @(private)
-PASTE_CONFIRM_TEXT ::
+PASTE_CONFIRM_FORMAT ::
 	"The clipboard text has line breaks, so the shell will run each line as a command. " +
-	"Paste again within 10 seconds to confirm."
+	"Paste again within %v seconds to confirm."
 
 // A multiline paste waiting to be confirmed; nil is Idle. Armed names the pane's session, so only a
 // second paste into that pane counts as the confirmation. The Paste notice is the wait: arming puts it,
@@ -53,11 +55,13 @@ paste_clipboard :: proc(app: ^App, w: ^Window, entry: ^Session_Entry) {
 // Waits for a second paste into `session`, showing the Paste notice for the wait.
 paste_confirm_arm :: proc(app: ^App, w: ^Window, session: u32) {
 	w.paste_confirm = Paste_Armed{session}
+	buffer: [160]u8
+	text := fmt.bprintf(buffer[:], PASTE_CONFIRM_FORMAT, PASTE_CONFIRM_DURATION / time.Second)
 	ui.notices_put(
 		&app.notices,
 		u32(Notice_Key.Paste),
 		.Warning,
-		PASTE_CONFIRM_TEXT,
+		text,
 		PASTE_CONFIRM_DURATION,
 		app.animations,
 		host.clock_now(&app.clock),
