@@ -1,6 +1,7 @@
 package agent
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:strconv"
 import "core:strings"
 
@@ -20,6 +21,127 @@ Hooks_Layout :: enum u8 {
 
 // The name of AIODev's hook in Antigravity's hooks.json.
 AGY_HOOK_NAME :: "aiodev"
+
+// The turn event a hook reports, as the word after `turn-hook <harness>`.
+Turn_Hook_Event :: enum u8 {
+	Prompt,
+	Stop,
+	Edit,
+	Tool_Start,
+	Tool_End,
+}
+
+TURN_HOOK_WORDS :: [Turn_Hook_Event]string {
+	.Prompt     = "prompt",
+	.Stop       = "stop",
+	.Edit       = "edit",
+	.Tool_Start = "tool-start",
+	.Tool_End   = "tool-end",
+}
+
+// A turn hook AIODev installs: the settings event it runs on, the matcher of its tool group ("" for
+// none) and the word after `turn-hook <harness>`.
+Turn_Hook :: struct {
+	event, matcher: string,
+	word:           Turn_Hook_Event,
+}
+
+// Where AIODev installs a harness's hooks, and how its shell runs a quoted program.
+Harness_Hooks :: struct {
+	// The variable that moves the settings folder, else the folder in the user's home.
+	variable, folder: string,
+	file:             string,
+	layout:           Hooks_Layout,
+	// The event its session hook takes: agy has no SessionStart.
+	session_event:    string,
+	// Codex runs hooks in PowerShell, which needs the call operator before a quoted program.
+	call_operator:    bool,
+}
+
+HARNESS_HOOKS :: [Harness]Harness_Hooks {
+	.None   = {},
+	.Claude = {
+		variable = "CLAUDE_CONFIG_DIR",
+		folder = ".claude",
+		file = "settings.json",
+		layout = .Grouped,
+		session_event = "SessionStart",
+	},
+	.Codex = {
+		variable = "CODEX_HOME",
+		folder = ".codex",
+		file = "hooks.json",
+		layout = .Grouped,
+		session_event = "SessionStart",
+		call_operator = true,
+	},
+	.Omp = {},
+	// Antigravity shares hooks.json with its app and IDE, and no variable moves it.
+	.Agy = {
+		folder = ".gemini/config",
+		file = "hooks.json",
+		layout = .Named,
+		session_event = "PreInvocation",
+	},
+}
+
+// Every harness installs this many turn hooks.
+TURN_HOOK_COUNT :: 5
+
+// The turn hooks of each harness, in the order they are installed.
+TURN_HOOKS :: [Harness][TURN_HOOK_COUNT]Turn_Hook {
+	.None = {},
+	.Claude = {
+		{"UserPromptSubmit", "", .Prompt},
+		{"Stop", "", .Stop},
+		{"PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", .Edit},
+		{"PreToolUse", CLAUDE_SHELL_MATCHER, .Tool_Start},
+		{"PostToolUse", CLAUDE_SHELL_MATCHER, .Tool_End},
+	},
+	.Codex = {
+		{"UserPromptSubmit", "", .Prompt},
+		{"Stop", "", .Stop},
+		{"PreToolUse", "apply_patch", .Edit},
+		{"PreToolUse", CODEX_SHELL_MATCHER, .Tool_Start},
+		{"PostToolUse", CODEX_SHELL_MATCHER, .Tool_End},
+	},
+	.Omp = {},
+	.Agy = {
+		{"PreInvocation", "", .Prompt},
+		{"Stop", "", .Stop},
+		{"PreToolUse", AGY_EDIT_MATCHER, .Edit},
+		{"PreToolUse", AGY_SHELL_MATCHER, .Tool_Start},
+		{"PostToolUse", AGY_SHELL_MATCHER, .Tool_End},
+	},
+}
+
+// The words a turn hook runs: `turn-hook <harness> <word>`, in temporary memory.
+@(require_results)
+turn_hook_words :: proc(harness: Harness, word: Turn_Hook_Event) -> string {
+	names, words := HARNESS_NAMES, TURN_HOOK_WORDS
+	return fmt.tprintf("turn-hook %s %s", names[harness], words[word])
+}
+
+// The command a harness runs for one of its turn hooks, quoting `program` as its shell needs.
+@(require_results)
+turn_hook_command :: proc(
+	harness: Harness,
+	word: Turn_Hook_Event,
+	program: string,
+	allocator := context.allocator,
+) -> string {
+	hooks := HARNESS_HOOKS
+	call := hooks[harness].call_operator ? "& " : ""
+	return fmt.aprintf(`%s"%s" %s`, call, program, turn_hook_words(harness, word), allocator = allocator)
+}
+
+// The command a harness runs to record its session, quoted as its shell needs.
+@(require_results)
+session_hook_command :: proc(harness: Harness, program: string, allocator := context.allocator) -> string {
+	hooks, names := HARNESS_HOOKS, HARNESS_NAMES
+	call := hooks[harness].call_operator ? "& " : ""
+	return fmt.aprintf(`%s"%s" agent-session %s`, call, program, names[harness], allocator = allocator)
+}
 
 Hook_Install :: enum u8 {
 	Added,

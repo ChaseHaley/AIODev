@@ -351,81 +351,54 @@ Hook_Outcome :: enum u8 {
 	Failed,
 }
 
-// Adds a hook running `aio agent-session` to Claude Code's settings.json, Codex's hooks.json and
-// Antigravity's hooks.json, for each harness whose settings directory exists. Claude Code runs hooks in
-// Git Bash, Codex in PowerShell and agy in cmd, so the commands quote aio's path for those shells. agy's
-// is a PreInvocation hook: its SessionStart does not run for a resumed conversation.
+// Adds a hook running `aio agent-session` to each harness's settings file whose folder exists. Claude
+// Code runs hooks in Git Bash, Codex in PowerShell and agy in cmd, so the commands quote aio's path for
+// those shells. agy's is a PreInvocation hook: its SessionStart does not run for a resumed conversation.
 agent_hooks_install :: proc(app: ^App) {
 	aio, usable := hook_aio_path(app, "agent session")
 	if !usable {return}
-	claude := hook_install_file(
-		harness_directory("CLAUDE_CONFIG_DIR", ".claude"),
-		"settings.json",
-		.Grouped,
-		{{"SessionStart", "", fmt.tprintf(`"%s" agent-session claude`, aio)}},
+	hook_install_notify(
+		app,
+		hook_install_session(agent.Harness.Claude, aio),
+		hook_install_session(agent.Harness.Codex, aio),
+		hook_install_session(agent.Harness.Agy, aio),
 	)
-	codex := hook_install_file(
-		harness_directory("CODEX_HOME", ".codex"),
-		"hooks.json",
-		.Grouped,
-		{{"SessionStart", "", fmt.tprintf(`& "%s" agent-session codex`, aio)}},
-	)
-	agy := hook_install_file(
-		agy_config_directory(),
-		"hooks.json",
-		.Named,
-		{{"PreInvocation", "", fmt.tprintf(`"%s" agent-session agy`, aio)}},
-	)
-	hook_install_notify(app, claude, codex, agy)
 }
 
-// Adds prompt, stop and file edit hooks running `aio turn-hook` to Claude Code's settings.json, Codex's
-// hooks.json and Antigravity's hooks.json (WORK-487, WORK-521), quoted as agent_hooks_install does.
-// Codex reports its file edits as apply_patch, which is what its matcher names; agy has no prompt event,
-// so its prompt hook is PreInvocation, which the hook passes over after a turn's first model call.
+@(private, require_results)
+hook_install_session :: proc(harness: agent.Harness, aio: string) -> Hook_Outcome {
+	directory, file, layout := harness_hooks_file(harness)
+	command := agent.session_hook_command(harness, aio, context.temp_allocator)
+	hooks := agent.HARNESS_HOOKS
+	entries := [?]Hook_Entry{{hooks[harness].session_event, "", command}}
+	return hook_install_file(directory, file, layout, entries[:])
+}
+
+// Adds prompt, stop and file edit hooks running `aio turn-hook` to each harness's settings file
+// (WORK-487, WORK-521), quoted as agent_hooks_install does. Codex reports its file edits as apply_patch,
+// which is what its matcher names; agy has no prompt event, so its prompt hook is PreInvocation, which
+// the hook passes over after a turn's first model call.
 agent_turn_hooks_install :: proc(app: ^App) {
 	aio, usable := hook_aio_path(app, "agent turn")
 	if !usable {return}
-	claude_command := fmt.tprintf(`"%s" turn-hook claude`, aio)
-	codex_command := fmt.tprintf(`& "%s" turn-hook codex`, aio)
-	agy_command := fmt.tprintf(`"%s" turn-hook agy`, aio)
-	claude := hook_install_file(
-		harness_directory("CLAUDE_CONFIG_DIR", ".claude"),
-		"settings.json",
-		.Grouped,
-		{
-			{"UserPromptSubmit", "", fmt.tprintf("%s prompt", claude_command)},
-			{"Stop", "", fmt.tprintf("%s stop", claude_command)},
-			{"PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", fmt.tprintf("%s edit", claude_command)},
-			{"PreToolUse", agent.CLAUDE_SHELL_MATCHER, fmt.tprintf("%s tool-start", claude_command)},
-			{"PostToolUse", agent.CLAUDE_SHELL_MATCHER, fmt.tprintf("%s tool-end", claude_command)},
-		},
+	hook_install_notify(
+		app,
+		hook_install_turn(agent.Harness.Claude, aio),
+		hook_install_turn(agent.Harness.Codex, aio),
+		hook_install_turn(agent.Harness.Agy, aio),
 	)
-	codex := hook_install_file(
-		harness_directory("CODEX_HOME", ".codex"),
-		"hooks.json",
-		.Grouped,
-		{
-			{"UserPromptSubmit", "", fmt.tprintf("%s prompt", codex_command)},
-			{"Stop", "", fmt.tprintf("%s stop", codex_command)},
-			{"PreToolUse", "apply_patch", fmt.tprintf("%s edit", codex_command)},
-			{"PreToolUse", agent.CODEX_SHELL_MATCHER, fmt.tprintf("%s tool-start", codex_command)},
-			{"PostToolUse", agent.CODEX_SHELL_MATCHER, fmt.tprintf("%s tool-end", codex_command)},
-		},
-	)
-	agy := hook_install_file(
-		agy_config_directory(),
-		"hooks.json",
-		.Named,
-		{
-			{"PreInvocation", "", fmt.tprintf("%s prompt", agy_command)},
-			{"Stop", "", fmt.tprintf("%s stop", agy_command)},
-			{"PreToolUse", agent.AGY_EDIT_MATCHER, fmt.tprintf("%s edit", agy_command)},
-			{"PreToolUse", agent.AGY_SHELL_MATCHER, fmt.tprintf("%s tool-start", agy_command)},
-			{"PostToolUse", agent.AGY_SHELL_MATCHER, fmt.tprintf("%s tool-end", agy_command)},
-		},
-	)
-	hook_install_notify(app, claude, codex, agy)
+}
+
+@(private, require_results)
+hook_install_turn :: proc(harness: agent.Harness, aio: string) -> Hook_Outcome {
+	directory, file, layout := harness_hooks_file(harness)
+	table := agent.TURN_HOOKS
+	entries: [agent.TURN_HOOK_COUNT]Hook_Entry
+	for hook, i in table[harness] {
+		command := agent.turn_hook_command(harness, hook.word, aio, context.temp_allocator)
+		entries[i] = {hook.event, hook.matcher, command}
+	}
+	return hook_install_file(directory, file, layout, entries[:])
 }
 
 // The path of aio.exe as a hook command quotes it, in temporary memory; false, after telling the user
@@ -467,6 +440,20 @@ hook_install_notify :: proc(app: ^App, claude, codex, agy: Hook_Outcome) {
 	notify(app, failed ? .Error : .Info, text)
 }
 
+// A harness's settings folder as the hook table names it; in temporary memory, empty when unknown.
+@(private)
+harness_hooks_directory :: proc(harness: agent.Harness) -> string {
+	table := agent.HARNESS_HOOKS
+	return harness_directory(table[harness].variable, table[harness].folder)
+}
+
+// A harness's settings folder and file as the hook table names them, laid out as the table says.
+@(private)
+harness_hooks_file :: proc(harness: agent.Harness) -> (directory, file: string, layout: agent.Hooks_Layout) {
+	table := agent.HARNESS_HOOKS
+	return harness_hooks_directory(harness), table[harness].file, table[harness].layout
+}
+
 // A harness's settings directory: the variable that moves it, else the named folder in the user's home;
 // in temporary memory, empty when unknown.
 @(private)
@@ -475,16 +462,6 @@ harness_directory :: proc(variable, folder: string) -> string {
 	home := home_directory()
 	if home == "" {return ""}
 	path, _ := filepath.join({home, folder}, context.temp_allocator)
-	return path
-}
-
-// Antigravity's hooks.json, which agy shares with the Antigravity app and IDE, is in ~/.gemini/config,
-// and no variable moves it; in temporary memory, empty when unknown.
-@(private)
-agy_config_directory :: proc() -> string {
-	home := home_directory()
-	if home == "" {return ""}
-	path, _ := filepath.join({home, ".gemini", "config"}, context.temp_allocator)
 	return path
 }
 
