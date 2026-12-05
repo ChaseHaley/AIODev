@@ -40,7 +40,7 @@ changes_settings_applied :: proc(app: ^App) {
 	for pane in app.changes_panes {
 		if !changes_filter_library_set(pane, app.settings.turns.saved_filters) {continue}
 		if readable {changes_filter_forget_removed(pane)}
-		changes_filter_edited(app, pane)
+		changes_filter_edited(app, nil, pane)
 	}
 	mark_all_dirty(app)
 }
@@ -170,21 +170,21 @@ changes_filter_plain :: proc(pane: ^Changes_Pane) -> string {
 // Ends the list and an `@` being typed: the typed text stays and becomes a token, or a term when it is no
 // token.
 @(private)
-changes_filter_typing_end :: proc(app: ^App, pane: ^Changes_Pane) {
+changes_filter_typing_end :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if !pane.filter_typing {return}
 	pane.filter_typing, pane.filter_pending = false, 0
-	changes_filter_edited(app, pane)
+	changes_filter_edited(app, w, pane)
 }
 
 // Escape in the list: closes it, and takes out an `@` that was being typed rather than leaving it as a term.
 @(private)
-changes_filter_list_cancel :: proc(app: ^App, pane: ^Changes_Pane) {
+changes_filter_list_cancel :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if !pane.filter_typing {return}
 	if pane.filter_pending < 0 {
-		changes_filter_typing_end(app, pane)
+		changes_filter_typing_end(app, w, pane)
 		return
 	}
-	changes_filter_splice(app, pane, pane.filter_pending, pane.filter_editor.cursor, "", 0)
+	changes_filter_splice(app, w, pane, pane.filter_pending, pane.filter_editor.cursor, "", 0)
 }
 
 // An edit of the text: an `@` the caret ends opens the list for it. After typing or a paste the word the
@@ -205,19 +205,19 @@ changes_filter_typing :: proc(pane: ^Changes_Pane, inserted: bool) {
 
 // Opens or closes the saved filters list from the field's @ button.
 @(private)
-changes_filter_list_toggle :: proc(app: ^App, pane: ^Changes_Pane) {
+changes_filter_list_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if pane.filter_typing {
-		changes_filter_typing_end(app, pane)
+		changes_filter_typing_end(app, w, pane)
 		return
 	}
 	pane.filter_typing, pane.filter_pending, pane.filter_pick_row = true, -1, 0
-	changes_filter_edited(app, pane)
+	changes_filter_edited(app, w, pane)
 }
 
 // Types `text` at the caret. A token is a word of its own, so typing against one starts a new word rather
 // than changing the token.
 @(private)
-changes_filter_type :: proc(app: ^App, pane: ^Changes_Pane, text: string) {
+changes_filter_type :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: string) {
 	f := &pane.filter_editor
 	lead, trail := "", ""
 	if text != "" && f.anchor == f.cursor {
@@ -233,13 +233,13 @@ changes_filter_type :: proc(app: ^App, pane: ^Changes_Pane, text: string) {
 	if ui.field_text(f, typed) != .Edited {return}
 	if trail != "" {f.cursor, f.anchor = f.cursor - 1, f.cursor - 1}
 	changes_filter_typing(pane, true)
-	changes_filter_edited(app, pane)
+	changes_filter_edited(app, w, pane)
 }
 
 // Replaces bytes `from` to `to` of the filter text with `with`, putting the caret `caret` bytes after `from`.
 @(private = "file")
 changes_filter_splice :: proc(
-	app: ^App, pane: ^Changes_Pane, from, to: int, with: string, caret: int,
+	app: ^App, w: ^Window, pane: ^Changes_Pane, from, to: int, with: string, caret: int,
 ) {
 	text := changes_filter_text(pane)
 	spliced := strings.concatenate({text[:from], with, text[to:]}, context.temp_allocator)
@@ -247,13 +247,13 @@ changes_filter_splice :: proc(
 	if ui.field_set(f, spliced) != nil {return}
 	f.cursor, f.anchor = from + caret, from + caret
 	pane.filter_typing, pane.filter_pending = false, 0
-	changes_filter_edited(app, pane)
+	changes_filter_edited(app, w, pane)
 }
 
 // Completes the `@` being typed, or inserts at the caret when the button opened the list, with the saved
 // filter in `row`, as an on token and the space after it.
 @(private)
-changes_filter_pick_choose :: proc(app: ^App, pane: ^Changes_Pane, row: int) {
+changes_filter_pick_choose :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, row: int) {
 	if !pane.filter_typing || row < 0 || row >= len(pane.filter_picks) {return}
 	text := changes_filter_text(pane)
 	from, to := pane.filter_editor.cursor, pane.filter_editor.cursor
@@ -263,12 +263,12 @@ changes_filter_pick_choose :: proc(app: ^App, pane: ^Changes_Pane, row: int) {
 	lead := from > 0 && !filter_blank(text[from - 1]) ? " " : ""
 	space := to < len(text) && filter_blank(text[to]) ? "" : " "
 	with := strings.concatenate({lead, token, space}, context.temp_allocator)
-	changes_filter_splice(app, pane, from, to, with, len(with))
+	changes_filter_splice(app, w, pane, from, to, with, len(with))
 }
 
 // Flips token `index` between on and off, keeping the caret and the selection where they were.
 @(private)
-changes_filter_toggle :: proc(app: ^App, pane: ^Changes_Pane, index: int) {
+changes_filter_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
 	if index < 0 || index >= len(pane.filter_tokens) {return}
 	token, f := pane.filter_tokens[index], &pane.filter_editor
 	text := changes_filter_text(pane)
@@ -283,13 +283,13 @@ changes_filter_toggle :: proc(app: ^App, pane: ^Changes_Pane, index: int) {
 	if ui.field_set(f, spliced) != nil {return}
 	f.cursor = cursor > token.start ? cursor + delta : cursor
 	f.anchor = anchor > token.start ? anchor + delta : anchor
-	changes_filter_edited(app, pane)
+	changes_filter_edited(app, w, pane)
 }
 
 // Turns every token off while any is on, else every token on, keeping the caret and the selection with the
 // text they were in. False when the field has no token.
 @(private)
-changes_filter_toggle_all :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
+changes_filter_toggle_all :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
 	if len(pane.filter_tokens) == 0 {return false}
 	turn_on := true
 	for token in pane.filter_tokens {
@@ -315,28 +315,28 @@ changes_filter_toggle_all :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
 	strings.write_string(&b, text[from:])
 	if ui.field_set(f, strings.to_string(b)) != nil {return true}
 	f.cursor, f.anchor = cursor, anchor
-	changes_filter_edited(app, pane)
+	changes_filter_edited(app, w, pane)
 	return true
 }
 
 // Takes token `index` out of the text, with one of the spaces beside it.
 @(private)
-changes_filter_remove :: proc(app: ^App, pane: ^Changes_Pane, index: int) {
+changes_filter_remove :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
 	if index < 0 || index >= len(pane.filter_tokens) {return}
 	token := pane.filter_tokens[index]
 	text := changes_filter_text(pane)
 	to := token.end
 	if to < len(text) && filter_blank(text[to]) {to += 1}
-	changes_filter_splice(app, pane, token.start, to, "", 0)
+	changes_filter_splice(app, w, pane, token.start, to, "", 0)
 }
 
 // Space on a token that is the selection toggles it; false when the selection is anything else.
 @(private)
-changes_filter_toggle_selected :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
+changes_filter_toggle_selected :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
 	low, high := ui.field_selection(&pane.filter_editor)
 	for token, i in pane.filter_tokens {
 		if token.start == low && token.end == high {
-			changes_filter_toggle(app, pane, i)
+			changes_filter_toggle(app, w, pane, i)
 			return true
 		}
 	}
@@ -354,10 +354,10 @@ changes_filter_point :: proc(
 	if !visible {return}
 	if pressed {
 		if index, close := views.filter_field_token_at(box, pane.filter_tokens[:], x); index >= 0 {
-			if close {changes_filter_remove(app, pane, index)} else {changes_filter_toggle(app, pane, index)}
+			if close {changes_filter_remove(app, w, pane, index)} else {changes_filter_toggle(app, w, pane, index)}
 			return
 		}
-		if pane.filter_typing && pane.filter_pending >= 0 {changes_filter_typing_end(app, pane)}
+		if pane.filter_typing && pane.filter_pending >= 0 {changes_filter_typing_end(app, w, pane)}
 	}
 	at := views.filter_field_offset(box, pane.filter_tokens[:], x)
 	change := pressed ? ui.field_press(&pane.filter_editor, at, x, extend, time_ns) :
@@ -415,7 +415,7 @@ changes_filter_ids_resolve :: proc(pane: ^Changes_Pane) {
 @(private)
 changes_filter_save :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if !pane.filter_savable {return}
-	changes_filter_typing_end(app, pane)
+	changes_filter_typing_end(app, w, pane)
 	pattern := strings.clone(changes_filter_plain(pane), context.temp_allocator)
 	id := ""
 	if saved, _, found := settings.saved_filters_find_pattern(app.settings.turns.saved_filters, pattern); found {
@@ -453,7 +453,7 @@ changes_filter_save :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	buffer: [settings.SAVED_FILTER_ID_LEN + 8]u8
 	_, _ = append(&words, settings.filter_token_format(buffer[:], id, false))
 	joined, _ := strings.join(words[:], " ", context.temp_allocator)
-	changes_filter_splice(app, pane, 0, len(text), joined, len(joined))
+	changes_filter_splice(app, w, pane, 0, len(text), joined, len(joined))
 }
 
 // Closes the popover and opens Settings on the saved filters.
@@ -465,9 +465,9 @@ changes_filter_manage :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 
 // Down in an empty field opens the saved filters list, as the @ button does.
 @(private)
-changes_filter_open_list_by_key :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
+changes_filter_open_list_by_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
 	if pane.filter_typing || changes_filter_text(pane) != "" {return false}
-	changes_filter_list_toggle(app, pane)
+	changes_filter_list_toggle(app, w, pane)
 	return true
 }
 
@@ -480,9 +480,9 @@ changes_filter_key_edit :: proc(
 	switch edit.change {
 	case .Edited:
 		changes_filter_typing(pane, edit.pasted)
-		changes_filter_edited(app, pane)
+		changes_filter_edited(app, w, pane)
 	case .Moved:
-		if pane.filter_pending >= 0 {changes_filter_typing_end(app, pane)}
+		if pane.filter_pending >= 0 {changes_filter_typing_end(app, w, pane)}
 		w.dirty = true
 	case .None:
 		return false

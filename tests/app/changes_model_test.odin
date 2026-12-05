@@ -441,7 +441,7 @@ a_turn_query_result_marks_ambiguous_files :: proc(t: ^testing.T) {
 @(private = "file")
 filter_to :: proc(state: ^app.App, pane: ^app.Changes_Pane, text: string) {
 	_ = ui.field_set(&pane.filter_editor, text)
-	app.changes_filter_edited(state, pane)
+	app.changes_filter_edited(state, nil, pane)
 }
 
 @(test)

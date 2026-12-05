@@ -1679,7 +1679,7 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		if !action_available(app, w, .Toggle_Changes_Filters) {
 			return outcome_failure(.Failed, "the filter has no saved filters to turn on or off")
 		}
-		_ = changes_filter_toggle_all(app, pane)
+		_ = changes_filter_toggle_all(app, w, pane)
 	case .New_Floating:
 		floating_new(app, w)
 	case .Layout_Apply:

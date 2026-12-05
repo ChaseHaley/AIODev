@@ -599,7 +599,7 @@ a_new_pane_starts_with_the_default_filters_or_takes_the_one_it_opens_from_and_ke
 
 	// A pane opened from an Agent changes pane copies its filter, not the defaults.
 	_ = ui.field_set(&from.filter_editor, "notes")
-	app.changes_filter_edited(&first.state, from)
+	app.changes_filter_edited(&first.state, w, from)
 	app.run_action(&first.state, w, .Agent_Changes)
 	if !testing.expect_value(t, len(first.state.changes_panes), 2) {
 		app.app_destroy(&first.state)
@@ -609,7 +609,7 @@ a_new_pane_starts_with_the_default_filters_or_takes_the_one_it_opens_from_and_ke
 	testing.expect_value(t, app.changes_filter_text(opened), "notes")
 	// An empty filter comes back empty, not as the defaults.
 	_ = ui.field_set(&opened.filter_editor, "")
-	app.changes_filter_edited(&first.state, opened)
+	app.changes_filter_edited(&first.state, w, opened)
 	app.layout_state_save(&first.state)
 	app.app_destroy(&first.state)
 
@@ -905,7 +905,7 @@ every_control_says_what_it_does :: proc(t: ^testing.T) {
 
 	// The filter's clear buttons, in its field and in the bar.
 	_ = ui.field_set(&pane.filter_editor, "zzz")
-	app.changes_filter_edited(&f.state, pane)
+	app.changes_filter_edited(&f.state, w, pane)
 	pane.state.filter_open = true
 	g = app.changes_geometry_of(&f.state, w, pane, shown)
 	testing.expect_value(t, tooltip_at(&f, w, g.filter_clear), "Clear the filter")
@@ -1701,7 +1701,7 @@ saved_filters_are_typed_picked_toggled_and_saved_from_the_filter_field :: proc(t
 	if !testing.expect_value(t, len(f.state.changes_panes), 2) {return}
 	testing.expect_value(t, app.changes_filter_text(f.state.changes_panes[1]), made)
 	testing.expect_value(t, len(f.state.changes_panes[1].filter_tokens), 2)
-	app.changes_filter_clear(&f.state, pane)
+	app.changes_filter_clear(&f.state, w, pane)
 	testing.expect_value(t, app.changes_filter_text(pane), "")
 	testing.expect_value(t, len(pane.filter_tokens), 0)
 	testing.expect_value(t, view.hidden_count, 0)
@@ -1818,9 +1818,9 @@ a_restored_pane_follows_a_renamed_filter_and_drops_tokens_that_name_nothing :: p
 	}
 	// One pane holds tokens by id, one a token by label as layouts did before ids, and an id that is gone.
 	_ = ui.field_set(&first.state.changes_panes[0].filter_editor, "~@00000002 notes @00000001")
-	app.changes_filter_edited(&first.state, first.state.changes_panes[0])
+	app.changes_filter_edited(&first.state, w, first.state.changes_panes[0])
 	_ = ui.field_set(&first.state.changes_panes[1].filter_editor, "@Documents @00000009 ui")
-	app.changes_filter_edited(&first.state, first.state.changes_panes[1])
+	app.changes_filter_edited(&first.state, w, first.state.changes_panes[1])
 	app.layout_state_save(&first.state)
 	renamed := "#00000001 Hide vendor | !^vendor/; #00000002 Odin files | \\.odin$; #00000003 Documents | docs/"
 	if !filter_ids_save(t, &first.state, renamed) {
