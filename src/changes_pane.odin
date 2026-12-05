@@ -2,6 +2,7 @@ package main
 
 import "cosmos:input"
 import "aio:layout"
+import "aio:localpath"
 import "cosmos:platform"
 import "cosmos:render"
 import "aio:syntax"
@@ -323,7 +324,7 @@ changes_open :: proc(app: ^App, w: ^Window, placement := Pane_Placement.Split_Au
 		directory, _ = focused_launch_directory(app, acting)
 		if page := markdown_focused(app, acting); page != nil {directory = page.directory}
 	}
-	if directory == "" {directory = home_directory()}
+	if directory == "" {directory = localpath.home_directory(context.temp_allocator)}
 	pane := changes_pane_create(app, agent, directory, scope, side_by_side, filter)
 	if pane == nil {
 		notify(app, .Error, "Could not open Agent changes.")

@@ -2,6 +2,7 @@ package main
 
 import "aio:layout"
 import "aio:links"
+import "aio:localpath"
 import "aio:markdown"
 import "aio:neovim"
 import "aio:term_view"
@@ -1189,7 +1190,7 @@ neovim_markdown_open_placed :: proc(
 @(private = "file")
 filepath_dir_or_home :: proc(path: string) -> string {
 	dir := localpath_dir(path)
-	return dir != "" ? dir : home_directory()
+	return dir != "" ? dir : localpath.home_directory(context.temp_allocator)
 }
 
 @(private = "file")

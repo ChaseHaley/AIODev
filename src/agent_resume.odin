@@ -2,6 +2,7 @@ package main
 
 import "aio:agent"
 import "aio:atomicfile"
+import "aio:localpath"
 import "aio:procinfo"
 import "aio:program_art"
 import "aio:pty"
@@ -207,18 +208,12 @@ hooked_session :: proc(app: ^App, key: string, running: Pane_Agent) -> (string, 
 	return record.session, true
 }
 
-// The user's home directory, in temporary memory; empty when unknown.
-@(private)
-home_directory :: proc() -> string {
-	return os.get_env("USERPROFILE", context.temp_allocator)
-}
-
 // Claude Code's registry of running sessions, one file per process; read only without a hook record.
 @(private)
 claude_registered_session :: proc(program: u32) -> (string, bool) {
 	directory := os.get_env("CLAUDE_CONFIG_DIR", context.temp_allocator)
 	if directory == "" {
-		home := home_directory()
+		home := localpath.home_directory(context.temp_allocator)
 		if home == "" {return "", false}
 		directory, _ = filepath.join({home, ".claude"}, context.temp_allocator)
 	}
@@ -258,7 +253,7 @@ codex_rollout_session :: proc(entry: ^Session_Entry, running: Pane_Agent) -> (st
 	if directory == "" {return "", false}
 	home := os.get_env("CODEX_HOME", context.temp_allocator)
 	if home == "" {
-		user := home_directory()
+		user := localpath.home_directory(context.temp_allocator)
 		if user == "" {return "", false}
 		home, _ = filepath.join({user, ".codex"}, context.temp_allocator)
 	}

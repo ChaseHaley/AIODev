@@ -51,6 +51,12 @@ valid_characters :: proc(path: string) -> bool {
 	return true
 }
 
+// The user's home directory, USERPROFILE, in `allocator`; empty when it is not set.
+@(require_results)
+home_directory :: proc(allocator := context.allocator) -> string {
+	return os.get_env("USERPROFILE", allocator)
+}
+
 // "~", "~/x" and "~\x" start at the user's home; anything else is copied unchanged.
 @(require_results)
 expand_home :: proc(path: string, allocator := context.allocator) -> (string, os.Error) {

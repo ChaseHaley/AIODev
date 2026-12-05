@@ -4,6 +4,7 @@ import "aio:commands"
 import "cosmos:colour"
 import "cosmos:input"
 import "aio:layout"
+import "aio:localpath"
 import "aio:neovim"
 import "aio:pty"
 import platform_api "cosmos:platform"
@@ -237,7 +238,7 @@ neovim_pane_start :: proc(app: ^App, pane: ^Neovim_Pane, columns, rows: int) {
 	if pane.line > 0 {append(&argv, fmt.tprintf("+%d", pane.line))}
 	if pane.file != "" {append(&argv, "--", pane.file)}
 	directory := pane.directory
-	if directory == "" || !os.is_dir(directory) {directory = home_directory()}
+	if directory == "" || !os.is_dir(directory) {directory = localpath.home_directory(context.temp_allocator)}
 	options := neovim.Start {
 		argv          = argv[:],
 		cwd           = directory,
@@ -523,7 +524,7 @@ neovim_focused_directory :: proc(app: ^App, w: ^Window) -> string {
 			return directory
 		}
 	}
-	return home_directory()
+	return localpath.home_directory(context.temp_allocator)
 }
 
 // Creates a Neovim pane and places it at `placement` beside `node` of the workspace's tab at
@@ -621,7 +622,7 @@ control_neovim_open :: proc(
 	file := .File in invocation.given ? invocation.file : ""
 	directory := os.is_dir(file) ? file : filepath.dir(file)
 	if file == "" {
-		directory = home_directory()
+		directory = localpath.home_directory(context.temp_allocator)
 		if folder, refused := content_launch_directory(app, target.pane.content); !refused && folder != "" {
 			directory = folder
 		} else if shown := content_directory(app, target.pane.content); shown != "" {
