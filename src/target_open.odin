@@ -190,6 +190,14 @@ target_unavailable :: proc(app: ^App) {
 	notify(app, .Error, "That local file is not available.")
 }
 
+// The file at `path` prepared for opening, or a notice that it is not available.
+@(private, require_results)
+target_prepare :: proc(app: ^App, path: string) -> (localpath.Open_File, bool) {
+	file, ok := localpath.prepare_open(path)
+	if !ok {target_unavailable(app)}
+	return file, ok
+}
+
 // The active file a confirmation asks before opening.
 Pending_File :: struct {
 	file: localpath.Open_File,
@@ -200,8 +208,8 @@ Pending_File :: struct {
 // confirmation when its type is active.
 @(private)
 target_open_file :: proc(app: ^App, w: ^Window, path, heading: string) {
-	file, ok := localpath.prepare_open(path)
-	if !ok {target_unavailable(app); return}
+	file, ok := target_prepare(app, path)
+	if !ok {return}
 	if !file.confirm {
 		switch target_pane_kind(app, file.target) {
 		case .Markdown:
@@ -269,8 +277,8 @@ target_open_url :: proc(app: ^App, uri: string) -> bool {
 
 // Hands a file to the system instead of a pane, after the same preparation and confirmation.
 target_open_external :: proc(app: ^App, w: ^Window, path: string) {
-	file, ok := localpath.prepare_open(path)
-	if !ok {target_unavailable(app); return}
+	file, ok := target_prepare(app, path)
+	if !ok {return}
 	target_open_prepared(app, w, &file)
 }
 
