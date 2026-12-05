@@ -56,7 +56,6 @@ fields_maps_builtin_arguments_and_defaults :: proc(t: ^testing.T) {
 	next := fields_parse(t, &registry, "tab.next", `{}`)
 	testing.expect_value(t, next.id, commands.Command_Id(1))
 	testing.expect_value(t, next.given, commands.Arguments{})
-	testing.expect_value(t, next.direction, layout.Direction.Right)
 	testing.expect_value(t, next.ratio, f32(0.5))
 	testing.expect(t, !next.focus)
 	workspace := fields_parse(t, &registry, "workspace.rename", `{"text":"Tools","workspace":42}`)

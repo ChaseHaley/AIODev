@@ -39,11 +39,12 @@ invocation_registry :: proc(t: ^testing.T) -> commands.Registry {
 	return registry
 }
 
+// A key-bound split names no direction, so the app picks the pane's longer side (D-109); it halves the pane.
 @(test)
-invocation_defaults_split_right_half :: proc(t: ^testing.T) {
+invocation_defaults_split_half_without_direction :: proc(t: ^testing.T) {
 	key := commands.invocation(7, focus = true)
 	testing.expect_value(t, key.id, commands.Command_Id(7))
-	testing.expect_value(t, key.direction, layout.Direction.Right)
+	testing.expect(t, .Direction not_in key.given)
 	testing.expect_value(t, key.ratio, f32(0.5))
 	testing.expect(t, key.focus)
 	testing.expect(t, !commands.invocation(7, focus = false).focus)

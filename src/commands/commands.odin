@@ -364,6 +364,7 @@ category :: proc(command: ^Command) -> Category {
 		{"profile", {"Profiles", "Profile shortcuts"}},
 		{"mode", {"Modes", "Mode shortcuts"}},
 		{"float", {"Floats", "Float shortcuts"}},
+		{"remote", {"Remote access", "Remote access shortcuts"}},
 	}
 	dot := strings.index_byte(command.name, '.')
 	namespace := dot < 0 ? command.name : command.name[:dot]
