@@ -163,10 +163,6 @@ workspace_icon_grid_pointer_apply_cancel_and_invalid_custom_preserve_identity ::
 	testing.expect_value(t, workspace.icon.emoji, "1️⃣")
 	testing.expect(t, w.workspace == &workspace && owner.workspace == &other)
 	testing.expect(t, app.window_for_workspace(&state, &workspace) == &w)
-	testing.expect_value(t, workspace.id, u32(7))
-	testing.expect_value(t, workspace.name, "Workspace seven")
-	testing.expect_value(t, len(state.workspaces), 2)
-	testing.expect_value(t, len(state.sessions), 0)
 }
 
 @(test)

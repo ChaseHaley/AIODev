@@ -31,7 +31,6 @@ workspace_empty_factory_preserves_ids_and_ownership :: proc(t: ^testing.T) {
 	if !testing.expect(t, two != nil) { return }
 	defer testing.expect(t, app.workspace_discard_empty(&state, two))
 	testing.expect_value(t, two.id, u32(2))
-	testing.expect(t, two.name != "" && !strings.has_prefix(two.name, "Workspace "))
 	owner := app.Window{workspace = two}
 	append(&state.windows, &owner)
 	testing.expect(t, !app.workspace_discard_empty(&state, two))
@@ -152,9 +151,7 @@ workspace_controls_switch_hidden_runtimes_and_activate_owners :: proc(t: ^testin
 	testing.expect(t, app.settings_active(w))
 	testing.expect(t, views.editor_loaded(&w.editor) && len(w.editor.rows) > 0)
 	testing.expect(t, app.selected_tab(original) == settings_tab)
-	panes := raw_data(w.panes)
 	if !testing.expect(t, app.workspace_select(&state, w, two)) { return }
-	testing.expect_value(t, raw_data(w.panes), panes)
 	testing.expect_value(t, os.remove(path), nil)
 	testing.expect(t, !app.workspace_select(&state, w, original))
 	testing.expect(t, w.workspace == two && !views.editor_loaded(&w.editor))

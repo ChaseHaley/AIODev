@@ -503,7 +503,6 @@ workspace_view_partial_failure_and_move_have_one_owner :: proc(t: ^testing.T) {
 	app.workspace_view_destroy(&prepared)
 	testing.expect(t, prepared.workspace == nil && app.workspace_view_tree(&prepared) == nil)
 	testing.expect(t, raw_data(prepared.pane_views) == nil && raw_data(prepared.panes) == nil)
-	testing.expect(t, raw_data(prepared.dividers) == nil)
 	testing.expect(t, raw_data(prepared.dividers) == nil && views.editor_source(&prepared.editor) == "")
 	testing.expect_value(t, raw_data(receiver.pane_views), moved_views)
 	testing.expect(t, receiver.workspace == workspace)

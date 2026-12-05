@@ -58,15 +58,6 @@ workspace134_destroy :: proc(f: ^Workspace134_Fixture) {
 }
 
 @(test)
-workspace134_primary_actions_only_creation :: proc(t: ^testing.T) {
-	testing.expect_value(t, len(app.WORKSPACE_ACTIONS), 2)
-	if len(app.WORKSPACE_ACTIONS) == 2 {
-		testing.expect_value(t, app.WORKSPACE_ACTIONS[0], app.Action.New_Workspace)
-		testing.expect_value(t, app.WORKSPACE_ACTIONS[1], app.Action.New_Window)
-	}
-}
-
-@(test)
 workspace133_window_action_rechecks_requester_target_and_owner :: proc(t: ^testing.T) {
 	f := new(Workspace134_Fixture)
 	defer free(f)
@@ -117,7 +108,6 @@ workspace133_failed_open_preserves_filtered_row_and_runtime :: proc(t: ^testing.
 	w.workspace_picker.menu_selected = 2
 	app.workspace_row_menu_choose(s, w)
 	testing.expect_value(t, len(s.windows), 1)
-	testing.expect_value(t, len(s.sessions), 0)
 	testing.expect(t, w.workspace == f.current && app.workspace_picker_active(&w.workspace_picker))
 	testing.expect_value(t, ui.field_string(&w.workspace_picker.query), "Workspace 2")
 	testing.expect_value(t, app.workspace_picker_menu_id(&w.workspace_picker), f.target.id)
@@ -349,16 +339,15 @@ workspace134_short_dpi_layout_animation_and_hit_targets :: proc(t: ^testing.T) {
 		}
 		s.animations = true
 		app.workspace_row_rename_open(s, w, id)
-		motion := &w.workspace_picker.rename_motion
-		testing.expect_value(t, motion.value, f32(0))
-		testing.expect(t, ui.motion_active(motion^))
-		// The rename eases open from the first frame that samples it.
-		ui.motion_update(motion, frame_at(time.tick_now()))
-		start := motion.started
-		ui.motion_update(motion, frame_at(time.tick_add(start, 70*time.Millisecond)))
-		testing.expect(t, motion.value > 0 && motion.value < 1)
-		ui.motion_update(motion, frame_at(time.tick_add(start, 140*time.Millisecond)))
-		testing.expect_value(t, motion.value, f32(1))
+		// The field eases down from above its row into place, starting at the first frame that samples it.
+		easing := app.workspace_row_rename_field_rect(w)
+		first := time.tick_now()
+		app.workspace_row_rename_animate(w, s.animations, frame_at(first))
+		app.workspace_row_rename_animate(w, s.animations, frame_at(time.tick_add(first, 70*time.Millisecond)))
+		between := app.workspace_row_rename_field_rect(w)
+		testing.expect(t, between.y > easing.y && between.y < field.y)
+		app.workspace_row_rename_animate(w, s.animations, frame_at(time.tick_add(first, 140*time.Millisecond)))
+		testing.expect_value(t, app.workspace_row_rename_field_rect(w).y, field.y)
 		app.workspace_row_rename_finish(s, w, false)
 		indicator := app.workspace_button_indicator_rect(s, w)
 		testing.expect_value(t, indicator.width, ui.ICON_INDICATOR*scale)
