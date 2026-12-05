@@ -623,8 +623,39 @@ parse_wallpaper :: proc(args: []string) -> (Request, Parse_Error) {
 }
 
 request_destroy :: proc(r: ^Request) {
-	if k, ok := r^.(Key); ok {
+	switch k in r^ {
+	case Key:
 		delete(k.chords)
+	case nil:
+	case Ping,
+	     Screen,
+	     Cells,
+	     State,
+	     Wait,
+	     Expect,
+	     Type,
+	     Run,
+	     Mouse,
+	     Focus,
+	     Resize,
+	     Dpi,
+	     Tray,
+	     Pick,
+	     Drop,
+	     Drag,
+	     Command,
+	     Window_Select,
+	     Window_Move,
+	     Window_At,
+	     Window_Show,
+	     Help,
+	     Capture,
+	     Pixels,
+	     Diff,
+	     Draws,
+	     Perf,
+	     Vt,
+	     Wallpaper:
 	}
 	r^ = {}
 }

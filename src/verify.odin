@@ -361,20 +361,44 @@ when AIO_CONTROL {
 	}
 
 	verify_needs_window :: proc(request: verify_protocol.Request) -> bool {
-		#partial switch r in request {
+		needs := true
+		switch r in request {
+		case nil:
 		case verify_protocol.Ping,
 		     verify_protocol.Help,
 		     verify_protocol.State,
 		     verify_protocol.Perf,
 		     verify_protocol.Window_At,
 		     verify_protocol.Pick:
-			return false
+			needs = false
 		case verify_protocol.Tray:
-			return r.action == .Hide
+			needs = r.action == .Hide
 		case verify_protocol.Expect:
-			return r.kind != .State
+			needs = r.kind != .State
+		case verify_protocol.Screen,
+		     verify_protocol.Cells,
+		     verify_protocol.Wait,
+		     verify_protocol.Type,
+		     verify_protocol.Key,
+		     verify_protocol.Run,
+		     verify_protocol.Mouse,
+		     verify_protocol.Focus,
+		     verify_protocol.Resize,
+		     verify_protocol.Dpi,
+		     verify_protocol.Drop,
+		     verify_protocol.Drag,
+		     verify_protocol.Command,
+		     verify_protocol.Window_Select,
+		     verify_protocol.Window_Move,
+		     verify_protocol.Window_Show,
+		     verify_protocol.Capture,
+		     verify_protocol.Pixels,
+		     verify_protocol.Diff,
+		     verify_protocol.Draws,
+		     verify_protocol.Vt,
+		     verify_protocol.Wallpaper:
 		}
-		return true
+		return needs
 	}
 
 	verify_notice_key :: proc(key: u32) -> string {
@@ -888,7 +912,7 @@ when AIO_CONTROL {
 		}
 		if w == nil {return .Invalid_Argument}
 		id := w.id
-		#partial switch r in request {
+		switch r in request {
 		case verify_protocol.Type:
 			handle_event(app, input.Text_Event{w.id, r.text})
 		case verify_protocol.Key:
@@ -962,8 +986,26 @@ when AIO_CONTROL {
 				invocation.given += {.Direction}
 			}
 			_ = command_execute(app, Window_Context{window = w, origin = .Key}, invocation)
-		case:
+		case nil,
+		     verify_protocol.Ping,
+		     verify_protocol.Screen,
+		     verify_protocol.Cells,
+		     verify_protocol.State,
+		     verify_protocol.Wait,
+		     verify_protocol.Expect,
+		     verify_protocol.Help,
+		     verify_protocol.Capture,
+		     verify_protocol.Pixels,
+		     verify_protocol.Diff,
+		     verify_protocol.Draws,
+		     verify_protocol.Perf,
+		     verify_protocol.Vt,
+		     verify_protocol.Window_At:
 			return .Invalid_Argument
+		case verify_protocol.Window_Select, verify_protocol.Tray, verify_protocol.Pick,
+		     verify_protocol.Wallpaper:
+			// Each one returns above, before it needs the window.
+			unreachable()
 		}
 		return .None
 	}
@@ -1086,7 +1128,7 @@ when AIO_CONTROL {
 		out := strings.builder_make(context.temp_allocator)
 		err: verify_protocol.Error
 		passed := true
-		#partial switch r in request {
+		switch r in request {
 		case verify_protocol.Ping:
 			values: [verify_protocol.Ping_Field]string
 			for field in verify_protocol.Ping_Field {
@@ -1129,7 +1171,25 @@ when AIO_CONTROL {
 			id, _, _, hit_error := platform.window_at_point(&app.platform, x, y)
 			if hit_error != .None {err = .System; break}
 			fmt.sbprintf(&out, "window=%d", u64(id))
-		case:
+		case nil:
+			err = .Invalid_Argument
+		case verify_protocol.Wait,
+		     verify_protocol.Type,
+		     verify_protocol.Key,
+		     verify_protocol.Run,
+		     verify_protocol.Mouse,
+		     verify_protocol.Focus,
+		     verify_protocol.Resize,
+		     verify_protocol.Dpi,
+		     verify_protocol.Tray,
+		     verify_protocol.Pick,
+		     verify_protocol.Drop,
+		     verify_protocol.Drag,
+		     verify_protocol.Command,
+		     verify_protocol.Window_Select,
+		     verify_protocol.Window_Move,
+		     verify_protocol.Window_Show,
+		     verify_protocol.Wallpaper:
 			err = .Invalid_Argument
 		}
 		if err != .None {
