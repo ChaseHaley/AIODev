@@ -227,9 +227,9 @@ app_init :: proc(app: ^App) -> bool {
 	restoring, restored := layout_state_restore_workspaces(app)
 	fresh: ^Workspace
 	if !restored {
-		fresh = workspace_create_empty(app)
-		if fresh == nil {return false}
-		if _, created := tab_create(app, fresh); !created {return false}
+		workspace, _, outcome := workspace_create_with_tab(app)
+		if outcome != .Created {return false}
+		fresh = workspace
 	}
 	render_error: render.Error
 	app.device, render_error = host.device_finish(&starting)
@@ -256,9 +256,9 @@ app_init :: proc(app: ^App) -> bool {
 		app,
 	)
 	if restored && !layout_state_restore_windows(app, restoring) {
-		fresh = workspace_create_empty(app)
-		if fresh == nil {return false}
-		if _, created := tab_create(app, fresh); !created {return false}
+		workspace, _, outcome := workspace_create_with_tab(app)
+		if outcome != .Created {return false}
+		fresh = workspace
 	}
 	if fresh != nil && !window_open(app, fresh) {return false}
 	turns_apply_settings(app)

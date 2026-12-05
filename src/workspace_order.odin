@@ -27,8 +27,8 @@ workspace_reorder :: proc(app: ^App, id, target_id: u32) -> bool {
 workspace_order_neighbor :: proc(app: ^App, id: u32, step: int) -> u32 {
 	previous: u32
 	found := false
-	for workspace in app.workspaces {
-		if !workspace_eligible(app, workspace) {continue}
+	walk := workspace_walk(app)
+	for workspace, ok := workspace_walk_next(&walk); ok; workspace, ok = workspace_walk_next(&walk) {
 		if found {return workspace.id}
 		if workspace.id == id {
 			if step < 0 {return previous}

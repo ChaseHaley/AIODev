@@ -23,7 +23,7 @@ workspace_delete_plan :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Del
 	plan.workspace = workspace.id
 	if owner := window_for_workspace(app, workspace); owner != nil {
 		plan.owner = owner.id
-		if destination := workspace_delete_destination(app, workspace); destination != nil {
+		if destination := workspace_replacement(app, workspace); destination != nil {
 			plan.destination = destination.id
 			plan.created_tab = len(destination.tabs) == 0
 		} else {
@@ -45,17 +45,17 @@ workspace_delete_plan_same :: proc(a, b: Workspace_Delete_Plan) -> bool {
 	return a.workspace == b.workspace && a.owner == b.owner && a.destination == b.destination
 }
 
-// Finds the first eligible workspace after the subject that no window displays, so the replaced
-// owner receives work instead of an empty surface. The workspace list order decides.
+// Finds the workspace that takes a retiring workspace's place: the first eligible one after it that no
+// window displays, so the replaced owner receives work instead of an empty surface. The workspace list
+// order decides, wrapping at the end.
 @(private)
-workspace_delete_destination :: proc(app: ^App, workspace: ^Workspace) -> ^Workspace {
+workspace_replacement :: proc(app: ^App, workspace: ^Workspace) -> ^Workspace {
 	index := -1
 	for current, i in app.workspaces {if current == workspace {index = i; break}}
 	if index < 0 {return nil}
-	for offset in 1 ..< len(app.workspaces) {
-		candidate := app.workspaces[(index + offset) % len(app.workspaces)]
-		if workspace_eligible(app, candidate) &&
-		   window_for_workspace(app, candidate) == nil {return candidate}
+	walk := workspace_walk(app, index + 1)
+	for candidate, ok := workspace_walk_next(&walk); ok; candidate, ok = workspace_walk_next(&walk) {
+		if candidate != workspace && window_for_workspace(app, candidate) == nil {return candidate}
 	}
 	return nil
 }

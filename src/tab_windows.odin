@@ -98,12 +98,7 @@ tab_workspace_drag_move :: proc(app: ^App, source, w: ^Window, x, y: f32) -> boo
 	a, carry := tab_drag_state(source)
 	if a == nil {return false}
 	grabbed := carry.grabbed
-	request := Workspace_Move_Request {
-		workspace = source.workspace.id,
-		tab       = grabbed.id,
-		node      = grabbed.tree.focus,
-		whole_tab = true,
-	}
+	request := workspace_move_request(source.workspace, grabbed, grabbed.tree.focus, true)
 	allows := tab_window_source_allows(source.workspace)
 	held, on := workspace_picker_drag_hover(app, a, w, x, y, request, true, allows)
 	if !on {

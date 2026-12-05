@@ -15,9 +15,9 @@ WORKSPACE_ACTIONS :: [?]Action{.New_Workspace, .New_Window}
 
 workspace_index :: proc(app: ^App, index: int) -> ^Workspace {
 	if index < 0 {return nil}
+	walk := workspace_walk(app)
 	at := 0
-	for workspace in app.workspaces {
-		if !workspace_eligible(app, workspace) {continue}
+	for workspace, ok := workspace_walk_next(&walk); ok; workspace, ok = workspace_walk_next(&walk) {
 		if at == index {return workspace}
 		at += 1
 	}
@@ -37,8 +37,8 @@ workspace_select_index :: proc(app: ^App, w: ^Window, index: int) {
 // Steps through the same order as Select Workspace N, wrapping at either end.
 workspace_select_step :: proc(app: ^App, w: ^Window, step: int) {
 	count, current := 0, -1
-	for workspace in app.workspaces {
-		if !workspace_eligible(app, workspace) {continue}
+	walk := workspace_walk(app)
+	for workspace, ok := workspace_walk_next(&walk); ok; workspace, ok = workspace_walk_next(&walk) {
 		if workspace == w.workspace {current = count}
 		count += 1
 	}
@@ -89,6 +89,44 @@ workspace_discard_empty :: proc(app: ^App, workspace: ^Workspace) -> bool {
 	return false
 }
 
+// What creating a workspace with its first tab did. A workspace that cannot take its tab is discarded,
+// so neither failure leaves one behind.
+Workspace_Create_Outcome :: enum {
+	Created,
+	Workspace_Failed,
+	Tab_Failed,
+}
+
+// Gives `workspace` the tab it starts with, discarding the workspace when the tab cannot start.
+@(require_results)
+workspace_first_tab :: proc(
+	app: ^App,
+	workspace: ^Workspace,
+	command: string = "",
+	directory: string = "",
+	profile_id: string = "",
+) -> (session: u32, ok: bool) {
+	session, ok = tab_create(app, workspace, command, directory, profile_id)
+	if !ok {_ = workspace_discard_empty(app, workspace)}
+	return
+}
+
+// A workspace holding one new tab, which every path that opens AIODev with a shell starts from.
+@(require_results)
+workspace_create_with_tab :: proc(
+	app: ^App,
+	command: string = "",
+	directory: string = "",
+	profile_id: string = "",
+) -> (workspace: ^Workspace, session: u32, outcome: Workspace_Create_Outcome) {
+	workspace = workspace_create_empty(app)
+	if workspace == nil {return nil, 0, .Workspace_Failed}
+	opened: bool
+	session, opened = workspace_first_tab(app, workspace, command, directory, profile_id)
+	if !opened {return nil, 0, .Tab_Failed}
+	return workspace, session, .Created
+}
+
 workspace_find :: proc(app: ^App, id: u32) -> ^Workspace {
 	for workspace in app.workspaces {if workspace.id == id {return workspace}}
 	return nil
@@ -126,10 +164,13 @@ workspace_new :: proc(app: ^App, w: ^Window, new_window: bool, name_it := true) 
 	if !gesture_cancel(app, owner) {return}
 	workspace_picker_cancel(owner)
 	palette_close(app, owner)
-	workspace := workspace_create_empty(app)
-	if workspace == nil {notify(app, .Error, "Could not create a workspace."); return}
-	if _, created := tab_create(app, workspace); !created {
-		_ = workspace_discard_empty(app, workspace)
+	workspace, _, outcome := workspace_create_with_tab(app)
+	switch outcome {
+	case .Created:
+	case .Workspace_Failed:
+		notify(app, .Error, "Could not create a workspace.")
+		return
+	case .Tab_Failed:
 		notify(app, .Error, "Could not create the workspace shell.")
 		return
 	}
@@ -272,8 +313,8 @@ workspace_picker_filter :: proc(app: ^App, w: ^Window) {
 		context.temp_allocator,
 	)
 	move, _ := workspace_picker_move(p)
-	for workspace in app.workspaces {
-		if !workspace_eligible(app, workspace) {continue}
+	walk := workspace_walk(app)
+	for workspace, ok := workspace_walk_next(&walk); ok; workspace, ok = workspace_walk_next(&walk) {
 		if move.request.workspace == workspace.id {continue}
 		name := strings.to_lower(workspace.name, context.temp_allocator)
 		if query != "" && !strings.contains(name, query) {continue}

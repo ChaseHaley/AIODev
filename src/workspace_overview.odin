@@ -210,8 +210,8 @@ overview_column_rebuild :: proc(app: ^App, o: ^Workspace_Overview, card: f32) ->
 	kept: u32
 	if nearest >= 0 && nearest < len(o.column) {kept = o.column[nearest]}
 	clear(&o.column)
-	for workspace in app.workspaces {
-		if !workspace_eligible(app, workspace) {continue}
+	walk := workspace_walk(app)
+	for workspace, ok := workspace_walk_next(&walk); ok; workspace, ok = workspace_walk_next(&walk) {
 		if _, err := append(&o.column, workspace.id); err != nil {clear(&o.column); return -1}
 	}
 	index := overview_index(o, kept)

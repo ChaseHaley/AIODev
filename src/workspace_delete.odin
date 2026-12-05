@@ -39,15 +39,16 @@ workspace_delete_commit :: proc(app: ^App, plan: Workspace_Delete_Plan, actor: ^
 		if owner == nil {return false}
 	}
 	destination := plan.destination != 0 ? workspace_find(app, plan.destination) : nil
+	session: u32
 	if plan.fresh {
-		destination = workspace_create_empty(app)
-		if destination == nil {return false}
+		outcome: Workspace_Create_Outcome
+		destination, session, outcome = workspace_create_with_tab(app)
+		if outcome != .Created {return false}
 	} else if plan.destination != 0 && destination == nil {return false}
 	committed := false
 	defer if plan.fresh &&
 	   !committed {workspace_delete_release(app, destination); workspace_pickers_refresh(app)}
-	session: u32
-	if plan.created_tab {
+	if plan.created_tab && !plan.fresh {
 		created: bool
 		session, created = tab_create(app, destination)
 		if !created {return false}

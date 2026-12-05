@@ -220,25 +220,22 @@ workspace_picker_rename_error :: proc(p: ^Workspace_Picker) -> bool {
 	return renaming && rename.error
 }
 
-// How many targets the current part of the picker lays out.
+// How many targets the current part of the picker lays out: one ordered list, whose end is the nil
+// workspace_picker_target_at reports past it.
 workspace_picker_count :: proc(w: ^Window) -> int {
-	p := &w.workspace_picker
-	#partial switch _ in p.state {
-	case Workspace_Picker_Icons: return len(WORKSPACE_ICONS) + WORKSPACE_ICON_CONTROLS
-	case Workspace_Picker_Tint: return len(WORKSPACE_ICON_COLORS) + 1
-	}
-	if move, moving := workspace_picker_move(p); moving {
-		return len(p.rows) + (workspace_move_offers_window(move) ? 2 : 1)
-	}
-	return len(p.rows) + len(WORKSPACE_ACTIONS)
+	count := 0
+	for workspace_picker_target_at(w, count) != nil {count += 1}
+	return count
 }
 
-// The target at a cursor position, or nil outside the current targets.
+// The target at a cursor position: the picker's one ordered target list of workspace rows, a move's
+// destinations or a grid's cells. Nil past the last target.
 workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_Target {
 	p := &w.workspace_picker
-	if index < 0 || index >= workspace_picker_count(w) {return nil}
+	if index < 0 {return nil}
 	#partial switch _ in p.state {
 	case Workspace_Picker_Icons:
+		if index >= len(WORKSPACE_ICONS) + WORKSPACE_ICON_CONTROLS {return nil}
 		switch index - len(WORKSPACE_ICONS) {
 		case 0: return Picker_Emoji_Field{}
 		case 1: return Picker_Emoji_Apply{}
@@ -246,52 +243,33 @@ workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_T
 		}
 		return Picker_Icon{index}
 	case Workspace_Picker_Tint:
+		if index > len(WORKSPACE_ICON_COLORS) {return nil}
 		if index == len(WORKSPACE_ICON_COLORS) {return Picker_Tint_Back{}}
 		return Picker_Tint{index}
 	}
 	if index < len(p.rows) {return Picker_Workspace{p.rows[index].id}}
 	tail := index - len(p.rows)
-	if _, moving := workspace_picker_move(p); moving {
-		if tail == 0 {return Picker_New_Workspace{}}
-		return Picker_New_Window{}
+	if move, moving := workspace_picker_move(p); moving {
+		switch tail {
+		case 0: return Picker_New_Workspace{}
+		case 1:
+			if workspace_move_offers_window(move) {return Picker_New_Window{}}
+		}
+		return nil
 	}
 	@(static, rodata) actions := WORKSPACE_ACTIONS
+	if tail >= len(actions) {return nil}
 	return Picker_Action{actions[tail]}
 }
 
 // The cursor position of a target, and whether the current part of the picker shows it.
 workspace_picker_target_index :: proc(w: ^Window, target: Workspace_Picker_Target) -> (int, bool) {
-	p := &w.workspace_picker
-	_, icons := p.state.(Workspace_Picker_Icons)
-	tint := workspace_picker_tint(p)
-	move, moving := workspace_picker_move(p)
-	rows := !icons && !tint
-	switch t in target {
-	case nil:
-	case Picker_Workspace:
-		if index := workspace_row_index(w, t.id); rows && index >= 0 {return index, true}
-	case Picker_Action:
-		if !rows || moving {break}
-		@(static, rodata) actions := WORKSPACE_ACTIONS
-		for action, i in actions {if action == t.action {return len(p.rows) + i, true}}
-	case Picker_New_Workspace:
-		if moving {return len(p.rows), true}
-	case Picker_New_Window:
-		if moving && workspace_move_offers_window(move) {return len(p.rows) + 1, true}
-	case Picker_Icon:
-		if icons && t.preset >= 0 && t.preset < len(WORKSPACE_ICONS) {return t.preset, true}
-	case Picker_Emoji_Field:
-		if icons {return len(WORKSPACE_ICONS), true}
-	case Picker_Emoji_Apply:
-		if icons {return len(WORKSPACE_ICONS) + 1, true}
-	case Picker_Tint_Open:
-		if icons {return len(WORKSPACE_ICONS) + 2, true}
-	case Picker_Tint:
-		if tint && t.tint >= 0 && t.tint < len(WORKSPACE_ICON_COLORS) {return t.tint, true}
-	case Picker_Tint_Back:
-		if tint {return len(WORKSPACE_ICON_COLORS), true}
+	if target == nil {return -1, false}
+	for index := 0; ; index += 1 {
+		at := workspace_picker_target_at(w, index)
+		if at == nil {return -1, false}
+		if at == target {return index, true}
 	}
-	return -1, false
 }
 
 // The target under the cursor.

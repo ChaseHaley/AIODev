@@ -12,21 +12,20 @@ Workspace_Icon :: struct {
 }
 
 Workspace_Icon_Preset :: struct {
-	name:  string,
 	glyph: rune,
 }
 
 WORKSPACE_ICONS :: [?]Workspace_Icon_Preset {
-	{"Workspace", '\ue81e'},
-	{"Home", '\ue80f'},
-	{"Folder", '\ue8b7'},
-	{"Work", '\ue821'},
-	{"Code", '\ue943'},
-	{"Terminal", '\ue756'},
-	{"Globe", '\ue774'},
-	{"Favorite", '\ue734'},
-	{"Music", '\ue8d6'},
-	{"Games", '\ue7fc'},
+	{'\ue81e'},
+	{'\ue80f'},
+	{'\ue8b7'},
+	{'\ue821'},
+	{'\ue943'},
+	{'\ue756'},
+	{'\ue774'},
+	{'\ue734'},
+	{'\ue8d6'},
+	{'\ue7fc'},
 }
 
 workspace_icon_valid :: proc(value: string) -> bool {

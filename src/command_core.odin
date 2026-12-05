@@ -555,11 +555,14 @@ control_workspace_new :: proc(app: ^App, w: ^Window, invocation: commands.Invoca
 			return named
 		}
 	}
-	id, created := tab_create(app, workspace, invocation.program, invocation.directory, invocation.profile)
-	if !created {
-		_ = workspace_discard_empty(app, workspace)
-		return outcome_failure(.Failed, "could not create the workspace's tab")
-	}
+	id, created := workspace_first_tab(
+		app,
+		workspace,
+		invocation.program,
+		invocation.directory,
+		invocation.profile,
+	)
+	if !created {return outcome_failure(.Failed, "could not create the workspace's tab")}
 	if invocation.focus {
 		owner := w != nil ? w : window_primary(app)
 		if owner == nil || !workspace_select(app, owner, workspace) {
@@ -596,7 +599,9 @@ control_workspace_move :: proc(
 	if destination == w.workspace {
 		return outcome_failure(.Failed, fmt.tprintf("the %s is already in that workspace", moved))
 	}
-	if !workspace_move_content(app, w, workspace_move_request(w, whole_tab, index), destination) {
+	tab := w.workspace.tabs[index]
+	request := workspace_move_request(w.workspace, tab, tab.tree.focus, whole_tab)
+	if !workspace_move_content(app, w, request, destination) {
 		return outcome_failure(.Failed, fmt.tprintf("could not move the %s to that workspace", moved))
 	}
 	return {}

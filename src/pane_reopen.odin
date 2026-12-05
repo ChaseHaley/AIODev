@@ -75,7 +75,8 @@ closed_record_tab :: proc(app: ^App, workspace: ^Workspace, index: int) {
 	if !encoded {return}
 	if group := tab_group_find(workspace, tab.group); group != nil {
 		if _, members := tab_group_span(workspace, group.id); members == 1 {
-			saved.documents = documents_handed_down(saved.documents, group.documents[:])
+			buffer: [DOCUMENT_LEVEL_LIMIT]Document
+			saved.documents, _ = documents_handed_down(saved.documents, group.documents[:], &buffer)
 		}
 	}
 	closed_push(app, {workspace = workspace.id, tab = tab.id}, {index = index, tab = saved})

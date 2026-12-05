@@ -56,14 +56,20 @@ Tab_Move_Result :: enum {
 	Moved_Window_Closed,
 }
 
-// Moves tab `index`, or its focused pane when whole_tab is false.
-workspace_move_request :: proc(w: ^Window, whole_tab: bool, index: int) -> Workspace_Move_Request {
-	tab := w.workspace.tabs[index]
-	return {workspace = w.workspace.id, tab = tab.id, node = tab.tree.focus, whole_tab = whole_tab}
+// A move of `tab`'s whole record, or of the pane at `node` in it, out of `workspace`.
+workspace_move_request :: proc(
+	workspace: ^Workspace,
+	tab: ^Tab,
+	node: layout.Node_Id,
+	whole_tab: bool,
+) -> Workspace_Move_Request {
+	return {workspace = workspace.id, tab = tab.id, node = node, whole_tab = whole_tab}
 }
 
 workspace_move_open :: proc(app: ^App, w: ^Window, whole_tab: bool, index: int) {
-	workspace_move_picker_open(app, w, workspace_move_request(w, whole_tab, index))
+	tab := w.workspace.tabs[index]
+	request := workspace_move_request(w.workspace, tab, tab.tree.focus, whole_tab)
+	workspace_move_picker_open(app, w, request)
 }
 
 // Moves every tab of group `id` together, as one.
@@ -79,7 +85,8 @@ workspace_move_picker_open :: proc(app: ^App, w: ^Window, request: Workspace_Mov
 }
 
 workspace_move_new :: proc(app: ^App, w: ^Window, whole_tab: bool, index: int) {
-	request := workspace_move_request(w, whole_tab, index)
+	tab := w.workspace.tabs[index]
+	request := workspace_move_request(w.workspace, tab, tab.tree.focus, whole_tab)
 	workspace_move_choose(app, w, request, Workspace_Move_New{})
 }
 

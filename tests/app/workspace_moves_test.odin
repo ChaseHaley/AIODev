@@ -61,7 +61,8 @@ workspace_move_commands_preserve_live_content_and_cleanup_sources :: proc(t: ^te
 	if !testing.expect_value(t, name_error, nil) {return}
 	app.selected_tab(two).name = name
 	// A pane move needs a new tab record, so an allocation failure leaves the source whole.
-	request := app.workspace_move_request(w, false, w.workspace.selected)
+	tab := w.workspace.tabs[w.workspace.selected]
+	request := app.workspace_move_request(w.workspace, tab, tab.tree.focus, false)
 	allocator := context.allocator
 	context.allocator = runtime.nil_allocator()
 	failed := app.workspace_move_content(&state, w, request, original)
@@ -99,13 +100,16 @@ workspace_move_commands_preserve_live_content_and_cleanup_sources :: proc(t: ^te
 	testing.expect_value(t, len(state.sessions), 3)
 	if !testing.expect(t, app.workspace_select(&state, w, three)) {return}
 	if !settings_tab_restore(t, &state, w) {return}
-	settings_request := app.workspace_move_request(w, true, w.workspace.selected)
+	settings_tab := w.workspace.tabs[w.workspace.selected]
+	settings_request := app.workspace_move_request(w.workspace, settings_tab, settings_tab.tree.focus, true)
 	testing.expect(t, !app.workspace_move_content(&state, w, settings_request, settings_workspace))
 	settings_request.whole_tab = false
 	testing.expect(t, !app.workspace_move_content(&state, w, settings_request, settings_workspace))
 	settings_request.tab = max(u32)
 	testing.expect(t, !app.workspace_move_content(&state, w, settings_request, original))
-	testing.expect(t, !app.workspace_move_content(&state, w, app.workspace_move_request(w, true, w.workspace.selected), three))
+	last_tab := w.workspace.tabs[w.workspace.selected]
+	last_request := app.workspace_move_request(w.workspace, last_tab, last_tab.tree.focus, true)
+	testing.expect(t, !app.workspace_move_content(&state, w, last_request, three))
 	// A sole source tab can move into another window without leaving the picker callback on freed storage.
 	if !testing.expect(t, app.workspace_select(&state, w, original)) {return}
 	if !testing.expect(t, app.window_open(&state, settings_workspace)) {return}

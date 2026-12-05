@@ -417,7 +417,8 @@ linked_pane_follows_its_tab_to_another_workspace :: proc(t: ^testing.T) {
 	destination := app.workspace_create_empty(f.state)
 	if !testing.expect(t, destination != nil) {return}
 	home_workspace := f.host.workspace
-	request := app.workspace_move_request(f.host, true, 0)
+	host_tab := f.host.workspace.tabs[0]
+	request := app.workspace_move_request(f.host.workspace, host_tab, host_tab.tree.focus, true)
 	testing.expect(t, app.workspace_move_content(f.state, f.host, request, destination))
 	testing.expect(t, f.host.workspace == destination)
 	app.pane_links_sync(f.state)

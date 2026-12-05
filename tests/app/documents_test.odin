@@ -84,7 +84,7 @@ documents_keep_their_order_within_a_level_and_show_once_at_the_narrowest :: proc
 		testing.expect_value(t, app.document_pin(scopes, pin.level, {target = pin.target}), app.Document_Pin_Result.Pinned)
 	}
 	// Another pane may have pinned this at the tab; this pane's own copy is the one it shows.
-	app.documents_copy(&l.tab, {{target = `c:\P\ZETA.md`}})
+	_ = app.documents_copy(&l.tab, {{target = `c:\P\ZETA.md`}})
 	expect_rows :: proc(t: ^testing.T, scopes: app.Document_Scopes, expected: []string, levels: []app.Document_Level) {
 		rows := app.documents_visible(scopes)
 		if !testing.expect_value(t, len(rows), len(expected)) {return}
@@ -174,8 +174,8 @@ document_state_round_trips_through_the_saved_layout :: proc(t: ^testing.T) {
 	tab := new(app.Tab)
 	if !testing.expect_value(t, layout.init(&tab.tree, {.Settings, 0}), nil) {free(tab); return}
 	append(&workspace.tabs, tab)
-	app.documents_copy(&workspace.documents, {{target = "https://example.com/w"}})
-	app.documents_copy(&tab.documents, {{target = `C:\t`, folder = true}})
+	_ = app.documents_copy(&workspace.documents, {{target = "https://example.com/w"}})
+	_ = app.documents_copy(&tab.documents, {{target = `C:\t`, folder = true}})
 	text, ok := app.layout_state_encode(&state, context.temp_allocator)
 	if !testing.expect(t, ok) {return}
 	decoded: app.Layout_State
@@ -1393,12 +1393,12 @@ group_links_sit_between_tab_and_workspace_and_need_a_group :: proc(t: ^testing.T
 	testing.expect_value(t, app.document_pin(scopes, .Group, {target = `C:\W.MD`}), app.Document_Pin_Result.Pinned)
 	testing.expect_value(t, len(l.workspace), 0)
 	testing.expect_value(t, len(l.group), 2)
-	app.documents_copy(&l.group, {{target = `C:\t.md`}})
+	_ = app.documents_copy(&l.group, {{target = `C:\t.md`}})
 	rows = app.documents_visible(scopes)
 	testing.expect_value(t, len(rows), 4)
 	testing.expect_value(t, rows[1].level, app.Document_Level.Tab)
 	// The group holds as many as any level.
-	for i in len(l.group) ..< app.DOCUMENT_LEVEL_LIMIT {app.documents_copy(&l.group, {{target = fmt.tprintf(`C:\g\%d.md`, i)}})}
+	for i in len(l.group) ..< app.DOCUMENT_LEVEL_LIMIT {_ = app.documents_copy(&l.group, {{target = fmt.tprintf(`C:\g\%d.md`, i)}})}
 	testing.expect_value(t, app.document_pin(scopes, .Group, {target = `C:\more.md`}), app.Document_Pin_Result.Level_Full)
 	// A tab in no group has no group level.
 	ungrouped := scopes
@@ -1409,7 +1409,7 @@ group_links_sit_between_tab_and_workspace_and_need_a_group :: proc(t: ^testing.T
 	// Handing a group's links down skips what the tab has and stops when its list is full.
 	full: app.Document_List
 	defer app.documents_destroy(&full)
-	for i in 0 ..< app.DOCUMENT_LEVEL_LIMIT - 1 {app.documents_copy(&full, {{target = fmt.tprintf(`C:\full\%d.md`, i)}})}
+	for i in 0 ..< app.DOCUMENT_LEVEL_LIMIT - 1 {_ = app.documents_copy(&full, {{target = fmt.tprintf(`C:\full\%d.md`, i)}})}
 	app.documents_hand_down(&full, {{target = `C:\FULL\0.md`}, {target = `C:\new\a.md`}, {target = `C:\new\b.md`}})
 	if testing.expect_value(t, len(full), app.DOCUMENT_LEVEL_LIMIT) {
 		testing.expect_value(t, full[app.DOCUMENT_LEVEL_LIMIT - 1].target, `C:\new\a.md`)
@@ -1465,7 +1465,7 @@ a_groups_links_show_in_its_tabs_and_stay_with_them_when_it_goes :: proc(t: ^test
 	state: app.App
 	defer group_state_destroy(&state)
 	workspace, w := group_workspace(&state, {0, 1, 1})
-	app.documents_copy(&app.tab_group_find(workspace, 1).documents, {{target = "https://example.com/g"}})
+	_ = app.documents_copy(&app.tab_group_find(workspace, 1).documents, {{target = "https://example.com/g"}})
 
 	// Every tab of the group lists its links at the group's level; a tab outside it has no group level.
 	outside, outside_found := app.document_scopes(&state, {.Terminal, 11})
@@ -1494,7 +1494,7 @@ a_groups_links_show_in_its_tabs_and_stay_with_them_when_it_goes :: proc(t: ^test
 
 	// A whole group landing inside another joins it, and its tabs keep its links.
 	merged, _ := group_workspace(&state, {1, 2, 2, 1})
-	app.documents_copy(&app.tab_group_find(merged, 2).documents, {{target = "https://example.com/inner"}})
+	_ = app.documents_copy(&app.tab_group_find(merged, 2).documents, {{target = "https://example.com/inner"}})
 	app.tab_groups_settle(merged, merged.tabs[1:3])
 	testing.expect(t, app.tab_group_find(merged, 2) == nil)
 	for tab in merged.tabs[1:3] {
@@ -1504,7 +1504,7 @@ a_groups_links_show_in_its_tabs_and_stay_with_them_when_it_goes :: proc(t: ^test
 
 	// A whole group moving to another workspace takes its links.
 	source, _ := group_workspace(&state, {3, 3})
-	app.documents_copy(&app.tab_group_find(source, 3).documents, {{target = "https://example.com/moved"}})
+	_ = app.documents_copy(&app.tab_group_find(source, 3).documents, {{target = "https://example.com/moved"}})
 	destination, _ := group_workspace(&state, {0})
 	reserve(&destination.groups, len(destination.groups) + len(source.groups))
 	ids := [2]u32{1, 2}

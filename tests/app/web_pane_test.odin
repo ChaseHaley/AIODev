@@ -185,7 +185,7 @@ web_pane_url_zoom_and_documents_survive_a_layout_restart :: proc(t: ^testing.T) 
 	}
 	zoomed := app.web_find(&first.state, w.workspace.tabs[0].tree.nodes[w.workspace.tabs[0].tree.focus].(layout.Pane).content.id)
 	zoomed.zoom = 1.25
-	app.documents_copy(&zoomed.documents, []app.Document{{target = "https://example.com/pinned"}})
+	_ = app.documents_copy(&zoomed.documents, []app.Document{{target = "https://example.com/pinned"}})
 	if !testing.expect(t, app.web_open_focused(&first.state, w, "https://example.org")) {
 		web_fixture_stop(t, &first)
 		return

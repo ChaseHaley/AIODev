@@ -266,35 +266,45 @@ documents_restore :: proc(list: ^Document_List, saved: []Document) {
 	}
 }
 
-documents_copy :: proc(list: ^Document_List, from: []Document) {
+@(require_results)
+documents_copy :: proc(list: ^Document_List, from: []Document) -> bool {
 	for document in from {
-		if !document_list_append(list, document) {return}
+		if !document_list_append(list, document) {return false}
 	}
+	return true
 }
 
 // Gives `list` copies of the documents of `from` it lacks, after its own, as a tab takes its group's
 // when the group goes and the tab stays. A full list takes no more.
 documents_hand_down :: proc(list: ^Document_List, from: []Document) {
-	for document in from {
-		if document_list_has(list, document.target) {continue}
-		if len(list) >= DOCUMENT_LEVEL_LIMIT {
-			log.warn("a tab's pinned links are full, so it took only some of its group's")
-			return
-		}
-		if !document_list_append(list, document) {return}
-	}
+	own := len(list)
+	merged: [DOCUMENT_LEVEL_LIMIT]Document
+	joined, truncated := documents_handed_down(list[:], from, &merged)
+	if !documents_copy(list, joined[min(own, len(joined)):]) {return}
+	if truncated {log.warn("a tab's pinned links are full, so it took only some of its group's")}
 }
 
 // `own`, then the documents of `from` it lacks, as far as one level holds: what documents_hand_down
-// would leave, changing neither. The slice is in temporary memory and borrows the targets.
+// would leave, changing neither. `truncated` reports that a document of `from` did not fit. The result
+// borrows `own`, `from` and `buffer`, which holds a level.
 @(require_results)
-documents_handed_down :: proc(own, from: []Document) -> []Document {
-	joined := make([dynamic]Document, 0, DOCUMENT_LEVEL_LIMIT, context.temp_allocator)
-	append(&joined, ..own)
+documents_handed_down :: proc(
+	own, from: []Document,
+	buffer: ^[DOCUMENT_LEVEL_LIMIT]Document,
+) -> (
+	joined: []Document,
+	truncated: bool,
+) {
+	kept := min(len(own), DOCUMENT_LEVEL_LIMIT)
+	copy(buffer[:kept], own)
 	next: for document in from {
-		if len(joined) >= DOCUMENT_LEVEL_LIMIT {break}
-		for kept in joined {if document_same(kept.target, document.target) {continue next}}
-		append(&joined, document)
+		for held in buffer[:kept] {if document_same(held.target, document.target) {continue next}}
+		if kept >= DOCUMENT_LEVEL_LIMIT {
+			truncated = true
+			break
+		}
+		buffer[kept] = document
+		kept += 1
 	}
-	return joined[:]
+	return buffer[:kept], truncated
 }

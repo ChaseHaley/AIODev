@@ -226,11 +226,12 @@ tab_close :: proc(app: ^App, w: ^Window, index: int) {
 	for id in ids {
 		if current := tab_index_by_id(workspace, id); current >= 0 {
 			closed_record_tab(app, workspace, current)
-			workspace_close_tab(app, workspace, current)
+			workspace_close_tab_retire(app, workspace, current)
+			// The close retired a workspace left with no tabs.
+			if !workspace_registered(app, workspace) {return}
 		}
 	}
 	if several && len(workspace.tabs) > 0 {workspace_tab_choose(workspace, workspace.selected)}
-	workspace_close_empty(app, workspace)
 }
 
 // The tabs a close of `index` affects, its whole selected group when marked, and their panes.
@@ -304,12 +305,12 @@ tab_duplicate :: proc(app: ^App, w: ^Window, index: int) {
 		return
 	}
 	copy_tab := w.workspace.tabs[len(w.workspace.tabs) - 1]
-	documents_copy(&copy_tab.documents, w.workspace.tabs[index].documents[:])
+	_ = documents_copy(&copy_tab.documents, w.workspace.tabs[index].documents[:])
 	// The copy opens outside the group, so it takes the group's links to list what the original lists.
 	if group := tab_group_of(w.workspace, index); group != nil && copy_tab.group != group.id {
 		documents_hand_down(&copy_tab.documents, group.documents[:])
 	}
-	documents_copy(&session_find(app, session).documents, pinned)
+	_ = documents_copy(&session_find(app, session).documents, pinned)
 	tab_show(app, w, len(w.workspace.tabs) - 1)
 }
 
@@ -411,6 +412,19 @@ workspace_close_tab :: proc(app: ^App, workspace: ^Workspace, original_index: in
 			if was_selected {focus_enter(app, w)}
 		}
 	}
+}
+
+// Closes a tab and retires the workspace when it was the last, as workspace_close_empty does: the window
+// showing it receives the replacement workspace or closes.
+@(private)
+workspace_close_tab_retire :: proc(
+	app: ^App,
+	workspace: ^Workspace,
+	original_index: int,
+	replace_window := true,
+) {
+	workspace_close_tab(app, workspace, original_index)
+	workspace_close_empty(app, workspace, replace_window)
 }
 
 window_update_title :: proc(app: ^App, w: ^Window) {
