@@ -188,7 +188,6 @@ server_destroy :: proc(s: ^Server) {
 	free(s, s.allocator)
 }
 
-// Replaces the pairing token and drops every existing WebSocket session.
 server_set_token :: proc(s: ^Server, token: string) {
 	if s == nil {return}
 	sync.mutex_lock(&s.token_mutex)
@@ -206,7 +205,6 @@ server_set_token :: proc(s: ^Server, token: string) {
 	sync.mutex_unlock(&s.ws_mutex)
 }
 
-// Polls one pending API request for the main loop to answer. Returns nil when none wait.
 @(require_results)
 server_poll_request :: proc(s: ^Server) -> ^Api_Request {
 	if s == nil {return nil}
@@ -236,7 +234,6 @@ server_respond :: proc(s: ^Server, req: ^Api_Request, status: int, content_type:
 	sync.mutex_unlock(&req.mutex)
 }
 
-// Number of currently connected WebSocket clients.
 @(require_results)
 server_ws_count :: proc(s: ^Server) -> int {
 	if s == nil {return 0}
@@ -249,7 +246,6 @@ server_ws_count :: proc(s: ^Server) -> int {
 	return count
 }
 
-// Collects distinct pane IDs currently watched by connected WebSocket clients into `out`.
 server_watched_panes :: proc(s: ^Server, out: ^[dynamic]u32) {
 	if s == nil {return}
 	sync.mutex_lock(&s.ws_mutex)

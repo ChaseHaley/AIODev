@@ -12,7 +12,6 @@ import "base:runtime"
 // (`close`) also ungroups a 1-tab place left with one lone pane. A place the user made from a lone pane
 // (`Place.kept`) never dissolves by itself (WORK-712).
 
-// Whether `id` is a Place node.
 is_place :: proc(l: ^Layout, id: Node_Id) -> bool {
 	if int(id) >= len(l.nodes) {return false}
 	_, ok := l.nodes[id].(Place)
@@ -26,7 +25,6 @@ place_id :: proc(l: ^Layout, id: Node_Id) -> u64 {
 	return 0
 }
 
-// The Place node with `id`, or INVALID_NODE.
 find_place :: proc(l: ^Layout, id: u64) -> Node_Id {
 	if id == 0 {return INVALID_NODE}
 	for node, i in l.nodes {
@@ -35,7 +33,6 @@ find_place :: proc(l: ^Layout, id: u64) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The strictly enclosing Place above `id`, or INVALID_NODE when `id` lies outside every Place.
 parent_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
 	for parent := parent_of(l, id); parent != INVALID_NODE; parent = parent_of(l, parent) {
@@ -44,7 +41,6 @@ parent_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The parent non-stacked split holding `id` (not crossing out of an enclosing Place), or INVALID_NODE.
 @(require_results)
 parent_split :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -55,7 +51,6 @@ parent_split :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return parent
 }
 
-// The highest Place on the path from `id` to the root (including `id` if it is a Place), or INVALID_NODE.
 outermost_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
 	found := INVALID_NODE
@@ -65,12 +60,10 @@ outermost_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return found
 }
 
-// Whether `id` is a Place or lies inside one (including 1-tab places).
 has_place :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return is_place(l, stack_root(l, id))
 }
 
-// Whether `node` lies inside (or equals) `ancestor`.
 place_holds :: proc(l: ^Layout, ancestor, node: Node_Id) -> bool {
 	if int(ancestor) >= len(l.nodes) || int(node) >= len(l.nodes) {return false}
 	return node_holds(l, ancestor, node)
@@ -94,7 +87,6 @@ stack_tab :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return id
 }
 
-// The direct tab of Place `place_root` holding `id`, or INVALID_NODE.
 stack_tab_in :: proc(l: ^Layout, place_root, id: Node_Id) -> Node_Id {
 	if int(place_root) >= len(l.nodes) || int(id) >= len(l.nodes) {return INVALID_NODE}
 	p, ok := l.nodes[place_root].(Place)
@@ -111,8 +103,6 @@ stack_tab_under :: proc(l: ^Layout, branch, id: Node_Id) -> Node_Id {
 	return node_holds(l, branch, id) ? branch : INVALID_NODE
 }
 
-// The node standing for the nearest place holding `id`: `id` itself if it is a Place, else its nearest
-// enclosing Place, else `id` itself outside every Place.
 stack_root :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
 	if _, ok := l.nodes[id].(Place); ok {return id}
@@ -120,7 +110,6 @@ stack_root :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return id
 }
 
-// How many tabs share the place standing for `id` (1 for a standalone node or a 1-tab Place).
 stack_count :: proc(l: ^Layout, id: Node_Id) -> int {
 	return stack_tabs(l, id, nil)
 }
@@ -149,7 +138,6 @@ stack_collect :: proc(l: ^Layout, id: Node_Id, out: []Node_Id, count: ^int) {
 	count^ += 1
 }
 
-// Where the tab holding `id` stands in its owning place's order, or -1 for a node outside the tree.
 stack_index :: proc(l: ^Layout, id: Node_Id) -> int {
 	if int(id) >= len(l.nodes) {return -1}
 	if _, vacant := l.nodes[id].(Vacant); vacant {return -1}
@@ -159,7 +147,6 @@ stack_index :: proc(l: ^Layout, id: Node_Id) -> int {
 	return stack_index_in(l, place, tab)
 }
 
-// Where `tab` stands in the order of Place `place_root`, or -1.
 stack_index_in :: proc(l: ^Layout, place_root, tab: Node_Id) -> int {
 	p, ok := l.nodes[place_root].(Place)
 	if !ok {return -1}
@@ -167,7 +154,6 @@ stack_index_in :: proc(l: ^Layout, place_root, tab: Node_Id) -> int {
 	return stack_before(l, p.child, tab, &before) ? before : -1
 }
 
-// Counts the tabs ahead of `tab` in the stack run at `id`; true once it is found.
 @(private)
 stack_before :: proc(l: ^Layout, id, tab: Node_Id, before: ^int) -> bool {
 	if id == tab {return true}
@@ -178,7 +164,6 @@ stack_before :: proc(l: ^Layout, id, tab: Node_Id, before: ^int) -> bool {
 	return false
 }
 
-// The tab at `index` in the order of the place standing for `id`, or INVALID_NODE.
 stack_tab_at :: proc(l: ^Layout, id: Node_Id, index: int) -> Node_Id {
 	if index < 0 {return INVALID_NODE}
 	root := stack_root(l, id)
@@ -201,7 +186,6 @@ stack_nth :: proc(l: ^Layout, id: Node_Id, remaining: ^int) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The tab the place standing for `id` shows, or INVALID_NODE when none does.
 stack_shown_tab :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	root := stack_root(l, id)
 	if root == INVALID_NODE {return INVALID_NODE}
@@ -230,7 +214,6 @@ place_name :: proc(l: ^Layout, id: Node_Id) -> (name: Content, found: bool) {
 	return
 }
 
-// The first tab of the stack run at `id` that is not hidden.
 @(private)
 stack_first_shown :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if s, ok := l.nodes[id].(Split); ok && s.stacked {
@@ -240,7 +223,6 @@ stack_first_shown :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return node_hidden(l, id) ? INVALID_NODE : id
 }
 
-// Whether `id` or any ancestor up to the root is hidden behind an inactive tab.
 @(private)
 node_hidden_any :: proc(l: ^Layout, id: Node_Id) -> bool {
 	if int(id) >= len(l.nodes) {return false}
@@ -250,7 +232,6 @@ node_hidden_any :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return false
 }
 
-// Whether `id` waits in a hidden tab of any enclosing place.
 pane_hidden :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return node_hidden_any(l, id)
 }
@@ -301,7 +282,6 @@ node_marks_move :: proc(l: ^Layout, from, to: Node_Id, linked := true, hidden :=
 	}
 }
 
-// Whether `node` is hidden beneath `ancestor` (exclusive of `ancestor` itself).
 @(private)
 hidden_below :: proc(l: ^Layout, ancestor, node: Node_Id) -> bool {
 	for x := node; x != INVALID_NODE && x != ancestor; x = parent_of(l, x) {
@@ -361,7 +341,6 @@ pane_first_below :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The first pane under `id`, shown or not; INVALID_NODE when it holds none.
 @(require_results)
 first_pane :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -378,7 +357,6 @@ first_pane :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The pane under `id` with focus order `order`, or INVALID_NODE.
 @(private)
 pane_ordered :: proc(l: ^Layout, id: Node_Id, order: u64) -> Node_Id {
 	if order == 0 {return INVALID_NODE}
@@ -395,7 +373,6 @@ pane_ordered :: proc(l: ^Layout, id: Node_Id, order: u64) -> Node_Id {
 	return INVALID_NODE
 }
 
-// Remembers pane `node` as the pane every enclosing tab focuses when it shows again.
 @(private)
 tab_remember :: proc(l: ^Layout, node: Node_Id) {
 	pane, is_pane := l.nodes[node].(Pane)
@@ -479,7 +456,6 @@ pane_last_shown :: proc(l: ^Layout, node: Node_Id) -> bool {
 	return !has_ancestor_successor(l, node)
 }
 
-// Whether some enclosing place has another tab that would show if `id` left.
 @(private)
 has_ancestor_successor :: proc(l: ^Layout, id: Node_Id) -> bool {
 	for cur := id; cur != INVALID_NODE; {
@@ -487,7 +463,6 @@ has_ancestor_successor :: proc(l: ^Layout, id: Node_Id) -> bool {
 		place := parent_place(l, tab)
 		if place == INVALID_NODE {return false}
 		if tab == cur && stack_successor(l, tab) != INVALID_NODE {return true}
-		// If `cur` is the sole child of a 1-tab place, removing `cur` empties that place too.
 		if p, ok := l.nodes[place].(Place); ok && p.child == cur {
 			cur = place
 			continue
@@ -497,15 +472,12 @@ has_ancestor_successor :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return false
 }
 
-// Whether the tiling still shows a pane once the subtree at `id` leaves it: a pane outside `id`, or another
-// tab of an enclosing place that will show in its stead.
 @(private)
 tiling_keeps_pane :: proc(l: ^Layout, id: Node_Id) -> bool {
 	if shown_count(l, l.root) > shown_count(l, id) {return true}
 	return has_ancestor_successor(l, id)
 }
 
-// Whether `id` lies strictly inside a Place.
 @(private)
 in_stack :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return parent_place(l, id) != INVALID_NODE
@@ -525,7 +497,6 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve, hand_over: bool) -> Nod
 	}
 	#partial switch parent_node in l.nodes[parent] {
 	case Place:
-		// Emptying a 1-tab Place collapses the Place itself out of its parent.
 		place_anchor_repoint(l, parent, 0)
 		if !parent_node.hidden && stack_tab(l, parent) == parent {
 			if successor := stack_successor(l, parent); successor != INVALID_NODE {
@@ -563,8 +534,6 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve, hand_over: bool) -> Nod
 	return INVALID_NODE
 }
 
-// Collapses what pane `node` leaves behind as it closes: a place it leaves shows its next tab, and a place
-// left holding one lone pane dissolves.
 @(private)
 node_close_collapse :: proc(l: ^Layout, node: Node_Id) -> Node_Id {
 	return node_collapse(l, node, true, true)
@@ -612,8 +581,6 @@ place_wrap :: proc(l: ^Layout, node: Node_Id, kept := false) -> (Node_Id, runtim
 	return place, nil
 }
 
-// Dissolves a 1-tab Place, replacing it in the tree with its sole tab (`Place.child`) without closing any
-// panes. Returns false if `place_node` is not a 1-tab Place.
 @(require_results)
 place_ungroup :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	if int(place_node) >= len(l.nodes) {return false}
@@ -641,7 +608,6 @@ place_ungroup :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	return true
 }
 
-// Whether `id` is one lone pane, alone or under 1-tab places only.
 @(private)
 place_lone :: proc(l: ^Layout, id: Node_Id) -> bool {
 	#partial switch node in l.nodes[id] {
@@ -666,7 +632,6 @@ place_promote :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	place_anchor_repoint(l, place_node, place_id(l, outer))
 	tab := stack_tab(l, place_node)
 	if tab == place_node {
-		// Direct stack-in-stack: replace `place_node` in `outer` directly with `p.child`.
 		parent := parent_of(l, place_node)
 		child := p.child
 		if p.hidden {hide_all_tabs(l, child)}
@@ -674,7 +639,6 @@ place_promote :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 		l.nodes[place_node] = Vacant{}
 		return true
 	}
-	// Had siblings inside `outer`'s tab: detach and insert tabs right after `tab`.
 	after := stack_index_in(l, outer, tab) + 1
 	if reserve(&l.nodes, len(l.nodes) + 2) != nil {return false}
 	_ = subtree_detach(l, place_node)
@@ -730,7 +694,6 @@ stack_place :: proc(l: ^Layout, target: Node_Id, index: int, added: Node_Id) -> 
 	}
 	joining := added
 	if p, is_p := l.nodes[added].(Place); is_p {
-		// Unwrap a whole Place so its tabs merge cleanly into `dest`.
 		joining = p.child
 		l.nodes[added] = Vacant{}
 	}
@@ -890,7 +853,6 @@ move_pane_beside :: proc(l: ^Layout, node, target: Node_Id, direction: Direction
 	return added, true
 }
 
-// Moves pane `node`'s tab `delta` places along its place's order, where it shows; false past either end.
 @(require_results)
 stack_move :: proc(l: ^Layout, node: Node_Id, delta: int) -> bool {
 	tab := stack_tab(l, node)
@@ -938,7 +900,6 @@ stack_leave :: proc(l: ^Layout, node: Node_Id, direction: Direction) -> (Node_Id
 	if !ok || place == INVALID_NODE {return INVALID_NODE, false}
 	keep := pane_outside(l, place, node)
 	if keep == INVALID_NODE {
-		// Sole pane of a 1-tab place: simply ungroup it!
 		if place_ungroup(l, place) {return node, true}
 		return INVALID_NODE, false
 	}
@@ -1054,7 +1015,6 @@ separate_subtree :: proc(source: ^Layout, id: Node_Id, allocator := context.allo
 	return destination, true
 }
 
-// Whether `id`, a tab, a pane or a whole place, may leave `source` for another tree (subtree_leaving).
 @(require_results)
 subtree_can_leave :: proc(source: ^Layout, id: Node_Id) -> bool {
 	_, ok := subtree_leaving(source, id)

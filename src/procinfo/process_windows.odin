@@ -94,7 +94,6 @@ process_tree :: proc(roots: []u32, allocator := context.allocator) -> ([]Process
 	return tree, .None
 }
 
-// Whether `id` is one of `roots` or below one, following at most `limit` parents.
 @(private)
 process_below :: proc(parents: map[u32]u32, id: u32, roots: []u32, limit: int) -> bool {
 	current := id
@@ -255,7 +254,6 @@ read_memory :: proc(process: w.HANDLE, address: uintptr, buffer: rawptr, size: i
 	return bool(ok) && int(read) == size
 }
 
-// When a descendant of `root` started.
 @(require_results)
 process_started :: proc(id, root: u32) -> (time.Time, bool) {
 	process, opened := open_descendant(id, root)

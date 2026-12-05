@@ -4,7 +4,6 @@ package remote
 // list drawn with a pointer, such as `❯ 1. Yes`, a tap moves the selection to the tapped item, or
 // chooses the item when it is already selected. Anything else is left alone.
 
-// One viewport row of the terminal.
 Tap_Row :: struct {
 	// One entry per column: the cell's text, "" or " " when blank.
 	cells:     []string,
@@ -99,7 +98,6 @@ tap_radio_off :: proc(row: Tap_Row, marker: int) -> bool {
 	return tap_lead(row) == marker && tap_one_of(row.cells[marker], TAP_RADIO_OFF[:])
 }
 
-// The first column from `from` that holds text, skipping blanks and side frames; -1 when none does.
 @(private, require_results)
 tap_lead :: proc(row: Tap_Row, from := 0) -> int {
 	for col in max(from, 0) ..< len(row.cells) {

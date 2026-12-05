@@ -190,7 +190,6 @@ builder_destroy :: proc(b: ^Builder) {
 	delete(b.rewritten)
 }
 
-// Parses `source` onto the end of b.doc.
 @(private, require_results)
 parse_into :: proc(b: ^Builder, source: string) -> bool {
 	if len(source) >= int(max(u32)) {return false}
@@ -238,7 +237,6 @@ frontmatter_end :: proc(text: string) -> int {
 	return 0
 }
 
-// The text before the first newline, and what follows it; `found` is false when there is none.
 @(private)
 line_split :: proc(text: string) -> (line, rest: string, found: bool) {
 	index := strings.index_byte(text, '\n')
@@ -246,7 +244,6 @@ line_split :: proc(text: string) -> (line, rest: string, found: bool) {
 	return text[:index], text[index + 1:], true
 }
 
-// Where `part`, a slice of the file, starts in it.
 @(private)
 offset_in :: proc(b: ^Builder, part: string) -> int {
 	return int(uintptr(raw_data(part)) - uintptr(raw_data(b.source)))
@@ -700,7 +697,6 @@ text_append :: proc(b: ^Builder, text: string, source := NO_SOURCE, source_end :
 	return err == nil
 }
 
-// Where md4c's text sits in the file, or NO_SOURCE for text it made up.
 @(private)
 source_of :: proc(b: ^Builder, text: [^]u8, size: u32) -> int {
 	base := uintptr(raw_data(b.source))

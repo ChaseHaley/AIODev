@@ -51,13 +51,11 @@ valid_characters :: proc(path: string) -> bool {
 	return true
 }
 
-// The user's home directory, USERPROFILE, in `allocator`; empty when it is not set.
 @(require_results)
 home_directory :: proc(allocator := context.allocator) -> string {
 	return os.get_env("USERPROFILE", allocator)
 }
 
-// "~", "~/x" and "~\x" start at the user's home; anything else is copied unchanged.
 @(require_results)
 expand_home :: proc(path: string, allocator := context.allocator) -> (string, os.Error) {
 	if path != "~" && !strings.has_prefix(path, "~/") && !strings.has_prefix(path, "~\\") {
@@ -115,7 +113,6 @@ expand_variables :: proc(text: string, buffer: []u8) -> (string, bool) {
 	return string(buffer[:at]), true
 }
 
-// The length of the variable spelled at text[at:] when it is set, else 0.
 @(require_results)
 set_variable_length :: proc(text: string, at: int) -> int {
 	name, token := variable_at(text, at)

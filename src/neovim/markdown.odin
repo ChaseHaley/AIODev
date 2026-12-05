@@ -472,7 +472,6 @@ markdown_float_anchor :: proc(m: ^Markdown_State, float_window: i64) -> (target:
 	return 0, false
 }
 
-// Rebuilds the contiguous UTF-8 text and line_offsets table when needed and returns the text.
 markdown_buffer_text :: proc(buf: ^Markdown_Buffer) -> string {
 	if !buf.text_dirty {return string(buf.text[:])}
 	clear(&buf.text)
@@ -491,7 +490,6 @@ markdown_buffer_text :: proc(buf: ^Markdown_Buffer) -> string {
 	return string(buf.text[:])
 }
 
-// Converts a Neovim (1-based line, 0-based byte col) position to a byte offset in markdown_buffer_text.
 markdown_pos_to_offset :: proc(buf: ^Markdown_Buffer, line_1based, col_0based: int) -> int {
 	text := markdown_buffer_text(buf)
 	if len(buf.line_offsets) == 0 {return 0}
@@ -501,7 +499,6 @@ markdown_pos_to_offset :: proc(buf: ^Markdown_Buffer, line_1based, col_0based: i
 	return min(start + clamp(col_0based, 0, line_len), len(text))
 }
 
-// Converts a byte offset in markdown_buffer_text back to Neovim (1-based line, 0-based byte col).
 markdown_offset_to_pos :: proc(buf: ^Markdown_Buffer, offset: int) -> (line_1based, col_0based: int) {
 	_ = markdown_buffer_text(buf)
 	if len(buf.line_offsets) == 0 {return 1, 0}
@@ -516,7 +513,6 @@ markdown_offset_to_pos :: proc(buf: ^Markdown_Buffer, offset: int) -> (line_1bas
 	return idx + 1, col
 }
 
-// Byte range [start, end) of a 1-based line in markdown_buffer_text.
 markdown_line_bounds :: proc(buf: ^Markdown_Buffer, line_1based: int) -> (start, end: int) {
 	_ = markdown_buffer_text(buf)
 	if len(buf.line_offsets) == 0 {return 0, 0}
@@ -526,7 +522,6 @@ markdown_line_bounds :: proc(buf: ^Markdown_Buffer, line_1based: int) -> (start,
 	return
 }
 
-// Advances one UTF-8 rune past `col` within `line` (clamped to len(line)), for inclusive visual ends.
 markdown_next_rune_col :: proc(line: string, col: int) -> int {
 	if col < 0 {return 0}
 	if col >= len(line) {return len(line)}
@@ -534,7 +529,6 @@ markdown_next_rune_col :: proc(line: string, col: int) -> int {
 	return min(len(line), col + max(width, 1))
 }
 
-// Computes per-line byte ranges [start, end) for Visual Block (<C-v>) mode across anchor..cursor.
 markdown_visual_block_ranges :: proc(
 	buf: ^Markdown_Buffer,
 	anchor_line, anchor_col, cursor_line, cursor_col: int,
@@ -573,7 +567,6 @@ markdown_visual_block_ranges :: proc(
 	}
 }
 
-// Parses Neovim's nvim_get_mode().mode string into Markdown_Mode.
 @(private)
 markdown_parse_mode :: proc(raw: string) -> Markdown_Mode {
 	if len(raw) == 0 {return .Normal}
@@ -626,7 +619,6 @@ markdown_lines_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		log.warnf("neovim: ignoring oversized markdown line update (%d lines)", new_count)
 		return
 	}
-	// Replace slice [from, to) with `new_count` lines.
 	from := clamp(first, 0, len(buf.lines))
 	to := last < 0 ? len(buf.lines) : clamp(last, from, len(buf.lines))
 	incoming := make([dynamic]string, 0, new_count, context.temp_allocator)
@@ -876,8 +868,6 @@ markdown_floats_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 	c.events.markdown_changed = true
 }
 
-// --- Outgoing RPC helpers for Markdown windows ---
-
 @(require_results)
 markdown_set_global :: proc(c: ^Client, enabled: bool) -> Error {
 	prepare(c)
@@ -904,7 +894,6 @@ if _G._aiodev_md_report then _G._aiodev_md_report() end`
 	return transmit(c)
 }
 
-// Moves Neovim's cursor in `window` to (line, col) and leaves Visual mode if active.
 @(require_results)
 markdown_set_cursor :: proc(c: ^Client, window: i64, line, col: int, keep_mode := false) -> Error {
 	prepare(c)
@@ -934,7 +923,6 @@ if _G._aiodev_md_report then _G._aiodev_md_report() end`
 	return transmit(c)
 }
 
-// Selects anchor..head in Neovim Visual mode (characterwise or linewise) inside `window`.
 @(require_results)
 markdown_select_range :: proc(
 	c: ^Client,
@@ -979,7 +967,6 @@ if _G._aiodev_md_report then _G._aiodev_md_report() end`
 	return transmit(c)
 }
 
-// Double-click: places cursor at (line, col) and selects the inner word (`viw`) in Visual mode.
 @(require_results)
 markdown_select_word :: proc(c: ^Client, window: i64, line, col: int) -> Error {
 	prepare(c)
@@ -1007,7 +994,6 @@ if _G._aiodev_md_report then _G._aiodev_md_report() end`
 	return transmit(c)
 }
 
-// Triple-click: places cursor on `line` and selects the whole line (`V`) in Visual Line mode.
 @(require_results)
 markdown_select_line :: proc(c: ^Client, window: i64, line: int) -> Error {
 	prepare(c)
@@ -1055,7 +1041,6 @@ if _G._aiodev_md_report then _G._aiodev_md_report() end`
 	return transmit(c)
 }
 
-// Flushes any pending debounced autosaves on attached rich-Markdown buffers.
 @(require_results)
 markdown_flush_autosave :: proc(c: ^Client) -> Error {
 	prepare(c)

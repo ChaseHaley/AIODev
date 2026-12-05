@@ -54,7 +54,6 @@ resolve_wiki :: proc(name, document: string, buffer: []u8) -> (string, bool) {
 	return "", false
 }
 
-// The nearest folder from `folder` up holding the vault marker, else `folder` itself.
 @(private, require_results)
 vault_root :: proc(folder: string) -> string {
 	for at := len(folder); at > 0; {
@@ -101,7 +100,6 @@ vault_search :: proc(root, folder: string, spellings: []string) -> (best: string
 	return best, found
 }
 
-// Whether path is one of the spellings or ends with one after a separator, ignoring case.
 @(private, require_results)
 path_ends_with :: proc(path: string, spellings: []string) -> bool {
 	for spelling in spellings {
@@ -113,7 +111,6 @@ path_ends_with :: proc(path: string, spellings: []string) -> bool {
 	return false
 }
 
-// The folders between two absolute folders: up from `from` to the folder they share and down to `to`.
 @(private, require_results)
 folder_steps :: proc(from, to: string) -> int {
 	a, b := strings.trim_right(from, `\`), strings.trim_right(to, `\`)

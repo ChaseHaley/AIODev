@@ -8,7 +8,6 @@ import "core:time"
 
 // Find in a document: the plain text it reads as, a line at a time, as terminal find reads a screen.
 
-// A match in Document.text.
 Match :: struct {
 	start, end: int,
 }
@@ -66,7 +65,6 @@ search_set :: proc(s: ^Search, needle: string, options: search.Options = {}) {
 	}
 }
 
-// Searches a reloaded document again, keeping the selection on the same match or the next one.
 search_restart :: proc(s: ^Search) {
 	if s.phase != .Scanning && s.phase != .Complete {return}
 	s.keep = -1
@@ -123,7 +121,6 @@ search_fail :: proc(s: ^Search) {
 	s.revision += 1
 }
 
-// The first match that starts at or after `offset`.
 @(private)
 search_first_after :: proc(matches: []Match, offset: int) -> int {
 	low, high := 0, len(matches)

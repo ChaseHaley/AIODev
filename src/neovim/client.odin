@@ -342,8 +342,6 @@ start :: proc(c: ^Client, options: Start, wake: host.Waker, allocator := context
 	return .None
 }
 
-// Registers as the aiodev client and attaches the UI at the current size, restoring the channel
-// settings `config` holds first, if any.
 @(private, require_results)
 attach :: proc(c: ^Client, config: []u8) -> Error {
 	failure := Error.None
@@ -516,7 +514,6 @@ receive :: proc(c: ^Client, bytes: []u8) -> (events: Poll, error: Error) {
 	return c.events, c.fault
 }
 
-// UTF-8 of a cluster glyph, or "" for any other glyph.
 cluster :: proc(c: ^Client, glyph: u32) -> string {
 	if glyph & GLYPH_CLUSTER == 0 {return ""}
 	index := int(glyph & ~GLYPH_CLUSTER)

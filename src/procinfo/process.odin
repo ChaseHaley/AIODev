@@ -110,7 +110,6 @@ process_program :: proc(
 	return child
 }
 
-// Steps from id up to root, or 0 when root is not an ancestor.
 @(private)
 process_depth :: proc(parents: map[u32]u32, id, root: u32, limit: int) -> int {
 	current := id

@@ -87,7 +87,6 @@ push_worker_public_key :: proc(pw: ^Push_Worker, allocator := context.temp_alloc
 @(require_results)
 push_worker_subscribe :: proc(pw: ^Push_Worker, sub: Push_Subscription) -> bool {
 	if pw == nil || sub.endpoint == "" || sub.p256dh == "" || sub.auth == "" {return false}
-	// Validate base64url key lengths before accepting.
 	ua_pub, ok1 := base64url_decode(sub.p256dh, context.temp_allocator)
 	auth, ok2 := base64url_decode(sub.auth, context.temp_allocator)
 	if !ok1 || !ok2 || len(ua_pub) != VAPID_PUB_LEN || len(auth) != PUSH_AUTH_LEN {
@@ -136,7 +135,6 @@ push_worker_unsubscribe :: proc(pw: ^Push_Worker, endpoint: string) {
 	if pw.data_dir != "" {_ = push_store_save(pw.data_dir, &pw.store)}
 }
 
-// Enqueues a JSON payload for asynchronous delivery to all subscribed devices.
 push_worker_send :: proc(pw: ^Push_Worker, payload: string, urgent: bool) {
 	if pw == nil || payload == "" {return}
 	sync.mutex_lock(&pw.mutex)

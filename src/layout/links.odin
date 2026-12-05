@@ -4,7 +4,7 @@ import "base:runtime"
 
 // A slot is the node marked linked: one pane, or a split and every pane under it. Its panes stay in this
 // tree, which keeps walks over a tab whole, and a linked window arranges a copy of them in a tree of its own.
-// Panes join and leave in the tab's tree; the window's copy holds the arrangement. See src/pane_links.odin.
+// Panes join and leave in the tab's tree; the window's copy holds the arrangement.
 
 @(private)
 node_linked :: proc(l: ^Layout, id: Node_Id) -> bool {
@@ -31,7 +31,6 @@ node_set_linked :: proc(l: ^Layout, id: Node_Id, linked: bool) {
 	}
 }
 
-// The slot holding `id`, which may be the slot itself, or INVALID_NODE when this tree shows it.
 link_root :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
 	for node := id; node != INVALID_NODE; node = parent_of(l, node) {
@@ -65,7 +64,6 @@ find_content :: proc(l: ^Layout, content: Content) -> Node_Id {
 	return INVALID_NODE
 }
 
-// Whether two subtrees are arranged identically, ratios and the tab each stack shows included.
 same_arrangement :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool {
 	switch x in a.nodes[a_id] {
 	case Vacant:
@@ -91,7 +89,6 @@ same_arrangement :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -
 	return false
 }
 
-// Whether two subtrees hold the same panes, however arranged.
 same_panes :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool {
 	first := make([dynamic]Content, context.temp_allocator)
 	second := make([dynamic]Content, context.temp_allocator)
@@ -106,7 +103,7 @@ same_panes :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool
 	return true
 }
 
-// Copies a subtree into nodes already reserved, without its link mark. With `adopt_order`, a pane `dest`
+// With `adopt_order`, a pane `dest`
 // already holds keeps its place in `dest`'s focus order and a new one goes last; otherwise each takes
 // `source`'s order. Stacks keep the tab they show, and tabs the pane they focus.
 @(private)
@@ -167,7 +164,6 @@ node_vacate :: proc(l: ^Layout, id: Node_Id) {
 	l.nodes[id] = Vacant{}
 }
 
-// Makes `view` a copy of the slot, keeping its focused pane when the slot still holds it.
 link_view_load :: proc(view, home: ^Layout, slot: Node_Id) -> runtime.Allocator_Error {
 	if err := reserve(&view.nodes, len(home.nodes)); err != nil {return err}
 	focused := Content{}
@@ -183,7 +179,6 @@ link_view_load :: proc(view, home: ^Layout, slot: Node_Id) -> runtime.Allocator_
 	return nil
 }
 
-// Replaces the slot with a copy of `view`, returning the slot's node. Failure leaves the tree as it was.
 @(require_results)
 link_view_store :: proc(home: ^Layout, slot: Node_Id, view: ^Layout) -> (Node_Id, bool) {
 	if view.root == INVALID_NODE {return slot, false}

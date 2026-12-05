@@ -15,7 +15,6 @@ Live :: struct {
 	parsed: Document,
 	// The spans of `parsed` that come from the file, in file order.
 	order:  [dynamic]Live_Span,
-	// The block of `parsed` holding each of its spans.
 	owner:  [dynamic]int,
 	// The list lines seen so far, outermost first, for the depth of an item with no text.
 	lists:  [dynamic]Live_List,
@@ -54,7 +53,6 @@ Live_Builder :: struct {
 	from, to: int,
 	// The first of l.order not yet placed on a line.
 	cursor:   int,
-	// The block of `doc` being filled.
 	block:    int,
 	fence:    Fence,
 	// The block of `parsed` the previous line's text belonged to, or -1.
@@ -215,7 +213,6 @@ live_raw :: proc(b: ^Live_Builder, block: Block, first, last: int, plain: bool) 
 	return live_raw_text(b, block.source_start, block.source_end, first, last, plain)
 }
 
-// The source of the file's text at..end, which the spans first..last cover, in the block being filled.
 @(private = "file", require_results)
 live_raw_text :: proc(b: ^Live_Builder, at, end, first, last: int, plain: bool) -> bool {
 	if plain {return live_text(b, b.source[at:end], at, end, {}, NO_LINK)}
@@ -251,7 +248,6 @@ live_rendered :: proc(b: ^Live_Builder, at, end, first, last: int, indent: int, 
 	return live_rendered_spans(b, end, first, last)
 }
 
-// The text of the spans first..last of a line that ends at `end`, in the block being filled.
 @(private = "file", require_results)
 live_rendered_spans :: proc(b: ^Live_Builder, end, first, last: int) -> bool {
 	parsed := &b.l.parsed
@@ -354,8 +350,6 @@ live_list_seen :: proc(b: ^Live_Builder, indent, depth: int) {
 	append(&b.l.lists, Live_List{indent, depth})
 }
 
-// The depth of an item with no text, from the items around it: as deep as one at its indent, else
-// one deeper than the item it is indented under.
 @(private = "file")
 live_list_depth :: proc(b: ^Live_Builder, indent: int) -> int {
 	lists := &b.l.lists
@@ -369,7 +363,6 @@ live_list_depth :: proc(b: ^Live_Builder, indent: int) -> int {
 	return depth
 }
 
-// The columns of indentation before a list marker, a tab counting four.
 @(private = "file")
 live_indent :: proc(line: string, p: Line_Prefix) -> int {
 	columns := 0
@@ -420,7 +413,6 @@ thematic_break :: proc(text: string) -> bool {
 	return count >= 3
 }
 
-// An ATX heading's level, or 0.
 @(private = "file")
 heading_level :: proc(text: string) -> int {
 	rest := strings.trim_left(text, " ")
@@ -548,7 +540,6 @@ live_table_region :: proc(b: ^Live_Builder, at, end: int) -> (cell, region: int)
 	return cell, region
 }
 
-// A table, lines at..region: rendered whole, or as source whole while the caret is in it.
 @(private = "file", require_results)
 live_table :: proc(b: ^Live_Builder, cell, at, region: int) -> bool {
 	if at <= b.to && region >= b.from {

@@ -469,7 +469,6 @@ tuple_window :: proc(t: ^Tuple) -> (handle: i64, ok: bool) {
 	return 0, false
 }
 
-// An integer or a float; anything else is no number.
 @(private)
 tuple_number :: proc(t: ^Tuple) -> (value: f64, ok: bool) {
 	element := tuple_next(t) or_return
@@ -480,7 +479,6 @@ tuple_number :: proc(t: ^Tuple) -> (value: f64, ok: bool) {
 	return 0, false
 }
 
-// Whole cells for a position a peer sent as a number.
 @(private)
 cells_from :: proc(value: f64) -> int {
 	return int(math.floor(clamp(value, -MAX_COORDINATE, MAX_COORDINATE)))
@@ -952,7 +950,6 @@ publish :: proc(c: ^Client) {
 	c.events.flushed = true
 }
 
-// The cells a grid shows: all of them, except that the message grid ends at the screen's bottom.
 @(private)
 shown_cells :: proc(back: ^Back, grid: ^Back_Grid) -> []Cell {
 	if grid.kind != .Message {return grid.cells}

@@ -26,7 +26,6 @@ heading_find :: proc(doc: ^Document, name: string) -> (offset: int, found: bool)
 	return 0, false
 }
 
-// Letters and digits in lower case, with one hyphen for each run of anything else between them.
 @(private)
 slug :: proc(text: string, allocator := context.allocator) -> string {
 	out := strings.builder_make(allocator)
@@ -43,7 +42,6 @@ slug :: proc(text: string, allocator := context.allocator) -> string {
 	return strings.to_string(out)
 }
 
-// `%XX` escapes decoded; anything malformed stays as written.
 @(private)
 percent_decoded :: proc(text: string, allocator := context.allocator) -> string {
 	if strings.index_byte(text, '%') < 0 {return text}

@@ -11,7 +11,6 @@ Row_Join :: enum {
 	Direct,
 }
 
-// Row_Edge describes the end of one row and the start of the row below, in cells.
 Row_Edge :: struct {
 	above, below:           string,
 	tail, head:             string,
@@ -81,7 +80,6 @@ has_extension :: proc(path: string) -> bool {
 	return true
 }
 
-// A word ends a spaced path when it could not be part of one.
 @(private, require_results)
 ends_spaced_path :: proc(token: string) -> bool {
 	if token == "" || token[0] == '-' {return true}

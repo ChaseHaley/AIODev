@@ -10,7 +10,6 @@ Line_Prefix :: struct {
 	// Through the quote markers; through the list marker and checkbox.
 	quote_end, end: int,
 	bullet:         bool,
-	// An ordered item's number and its delimiter, '.' or ')'.
 	number:         int,
 	delimiter:      u8,
 	task:           bool,
@@ -81,7 +80,6 @@ edit_newline :: proc(b: ^textedit.Buffer) -> bool {
 		return textedit.replace(b, from, to, strings.to_string(next))
 	}
 	marker := strings.trim_left(line[p.quote_end:p.end], " \t")
-	// The quote markers, then the item's own indentation.
 	strings.write_string(&next, line[:p.end - len(marker)])
 	if p.bullet {
 		strings.write_byte(&next, marker[0])
@@ -160,8 +158,6 @@ edit_task_toggle :: proc(b: ^textedit.Buffer, mark: int) -> bool {
 	return true
 }
 
-// The file's text with the task mark at `mark` flipped, for a pane that is not editing; false when
-// `mark` is not a task's mark.
 task_mark_flip :: proc(text: []u8, mark: int) -> bool {
 	if mark < 1 || mark + 1 >= len(text) || text[mark - 1] != '[' || text[mark + 1] != ']' {return false}
 	switch text[mark] {

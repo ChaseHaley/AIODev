@@ -40,7 +40,6 @@ same_directory :: proc(a, b: string) -> bool {
 	return left != "" && strings.equal_fold(left, right)
 }
 
-// A PATH entry's directory: surrounding space and one pair of quotes removed.
 @(private, require_results)
 path_entry_text :: proc(entry: string) -> string {
 	text := strings.trim_space(entry)

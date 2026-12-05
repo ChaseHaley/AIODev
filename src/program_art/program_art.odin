@@ -160,7 +160,6 @@ ink :: proc(layer: Layer, paint: Paint) -> [3]u8 {
 	return value
 }
 
-// The number of layers in one table line, or zero for a comment or malformed entry.
 @(private)
 entry_layers :: proc(line: string) -> int {
 	if line == "" || line[0] == '#' {return 0}

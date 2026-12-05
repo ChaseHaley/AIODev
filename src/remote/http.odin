@@ -13,7 +13,6 @@ MAX_UPLOAD_BYTES :: 12 * 1024 * 1024
 UPLOAD_PATH :: "/api/upload"
 SESSION_COOKIE_NAME :: "aiodev_remote"
 
-// The largest body a request may carry: an image upload, or MAX_BODY_BYTES for anything else.
 @(require_results)
 http_body_limit :: proc(method, path: string) -> int {
 	if method == "POST" && path == UPLOAD_PATH {return MAX_UPLOAD_BYTES}
@@ -121,7 +120,6 @@ http_header :: proc(req: ^Http_Request, name: string) -> string {
 	return ""
 }
 
-// Extracts a named cookie value from the Cookie request header.
 @(require_results)
 http_cookie :: proc(req: ^Http_Request, name: string) -> string {
 	header := http_header(req, "Cookie")
@@ -138,7 +136,6 @@ http_cookie :: proc(req: ^Http_Request, name: string) -> string {
 	return ""
 }
 
-// Extracts a query parameter value from `query` (without leading '?').
 @(require_results)
 http_query_param :: proc(query, key: string) -> string {
 	if query == "" || key == "" {return ""}
@@ -151,7 +148,6 @@ http_query_param :: proc(query, key: string) -> string {
 	return ""
 }
 
-// Extracts the pairing token from either the HttpOnly cookie or Authorization: Bearer header.
 @(require_results)
 http_auth_token :: proc(req: ^Http_Request) -> string {
 	if cookie := http_cookie(req, SESSION_COOKIE_NAME); cookie != "" {

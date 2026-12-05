@@ -140,7 +140,6 @@ vapid_auth_header :: proc(
 	return out, true
 }
 
-// Extracts "scheme://host[:port]" origin from an HTTP/HTTPS push endpoint URL.
 @(require_results)
 endpoint_origin :: proc(endpoint: string) -> (string, bool) {
 	scheme_end := strings.index(endpoint, "://")

@@ -542,7 +542,6 @@ cancel_reads :: proc(reader: ^thread.Thread) -> Error {
 	return .None
 }
 
-// output_bytes reports how much output this console has delivered to readers.
 @(require_results)
 output_bytes :: proc(p: ^Pty) -> u64 {
 	return sync.atomic_load(&p.bytes_read)
