@@ -44,6 +44,17 @@ parent_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
+// The parent non-stacked split holding `id` (not crossing out of an enclosing Place), or INVALID_NODE.
+@(require_results)
+parent_split :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
+	if l == nil || int(id) >= len(l.nodes) {return INVALID_NODE}
+	parent := parent_of(l, id)
+	if parent == INVALID_NODE {return INVALID_NODE}
+	s, is_split := l.nodes[parent].(Split)
+	if !is_split || s.stacked {return INVALID_NODE}
+	return parent
+}
+
 // The highest Place on the path from `id` to the root (including `id` if it is a Place), or INVALID_NODE.
 outermost_place :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -367,31 +378,6 @@ first_pane :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The pane after `pane` in first_pane's order under `id`, or INVALID_NODE at the end or when `pane` is not
-// under `id`; the step of a walk over a subtree's panes.
-@(require_results)
-next_pane :: proc(l: ^Layout, id: Node_Id, pane: Node_Id) -> Node_Id {
-	passed := false
-	return pane_after(l, id, pane, &passed)
-}
-
-@(private, require_results)
-pane_after :: proc(l: ^Layout, id: Node_Id, after: Node_Id, passed: ^bool) -> Node_Id {
-	if int(id) >= len(l.nodes) {return INVALID_NODE}
-	switch node in l.nodes[id] {
-	case Vacant:
-	case Pane:
-		if passed^ {return id}
-		passed^ = id == after
-	case Place:
-		return pane_after(l, node.child, after, passed)
-	case Split:
-		if found := pane_after(l, node.first, after, passed); found != INVALID_NODE {return found}
-		return pane_after(l, node.second, after, passed)
-	}
-	return INVALID_NODE
-}
-
 // The pane under `id` with focus order `order`, or INVALID_NODE.
 @(private)
 pane_ordered :: proc(l: ^Layout, id: Node_Id, order: u64) -> Node_Id {
@@ -634,10 +620,15 @@ place_ungroup :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	p, ok := l.nodes[place_node].(Place)
 	if !ok || stack_count(l, place_node) != 1 {return false}
 	child := p.child
-	tiled, group := place_anchor_repoint(l, place_node, 0)
 	_, is_pane := l.nodes[child].(Pane)
-	if tiled && !is_pane && l.zoom == .Place {panes_changed(l)}
-	if group != nil && !is_pane && group.zoom == .Place {group.zoom = .None}
+	if !is_pane {
+		if root := float_root(l, place_node); root != INVALID_NODE {
+			if f, found := node_float(l, root); found && f.zoom_place == p.id && f.zoom == .Place {
+				f.zoom = .None
+			}
+		}
+	}
+	if place_anchor_repoint(l, place_node, 0) && !is_pane && l.zoom == .Place {panes_changed(l)}
 	node_replace(l, parent_of(l, place_node), place_node, child)
 	node_marks_move(l, place_node, child)
 	if p.tab_focus != 0 {

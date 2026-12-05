@@ -610,6 +610,17 @@ split_divides :: proc(l: ^Layout, s: Split) -> bool {
 	return first_shown(l, s.first) != INVALID_NODE && first_shown(l, s.second) != INVALID_NODE
 }
 
+// Whether `id` is a split Group can wrap in a Place: a plain split, not a stack, not under a link root, and
+// not already a Place's tab.
+@(require_results)
+split_takes_group :: proc(l: ^Layout, id: Node_Id) -> bool {
+	if int(id) >= len(l.nodes) {return false}
+	s, is_split := l.nodes[id].(Split)
+	if !is_split || s.stacked || link_root(l, id) != INVALID_NODE {return false}
+	parent := parent_of(l, id)
+	return parent == INVALID_NODE || !is_place(l, parent)
+}
+
 // Moves a pane, or a whole slot on its way back, to or from its own window. Its slot stays, so it returns
 // exactly where it was. A tree must keep one pane it can show and focus, so the last shown pane cannot leave.
 // A pane in a stack leaves it first (stack_leave); a slot never splits a stack.

@@ -1990,7 +1990,7 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	case .Pane_Group_Pane:
 		_ = pane_group_pane(app, w, window_tree(w).focus)
 	case .Pane_Group_Split:
-		if split := pane_parent_split(window_tree(w), window_tree(w).focus); split != layout.INVALID_NODE {
+		if split := layout.parent_split(window_tree(w), window_tree(w).focus); split != layout.INVALID_NODE {
 			_ = pane_group_split(app, w, split)
 		}
 	case .Pane_Ungroup:

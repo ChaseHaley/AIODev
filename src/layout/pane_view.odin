@@ -208,20 +208,19 @@ view_event :: proc(
 }
 
 // Points the zoom anchor for Place `place` at `anchor`, the Place that takes its place (0 to forget it), in
-// the tiling and in the float group holding the place. Reports which of the two it changed, because a
-// rewrite may follow it with more than the anchor's move.
+// the tiling and in the float group holding the place. True when the tiling's zoom moved, which a rewrite
+// may follow with more than the anchor's move.
 @(private)
-place_anchor_repoint :: proc(l: ^Layout, place: Node_Id, anchor: u64) -> (tiled: bool, group: ^Float) {
-	if int(place) >= len(l.nodes) {return}
+place_anchor_repoint :: proc(l: ^Layout, place: Node_Id, anchor: u64) -> bool {
+	if int(place) >= len(l.nodes) {return false}
 	p, ok := l.nodes[place].(Place)
-	if !ok {return}
+	if !ok {return false}
+	tiled := false
 	if l.zoom_place == p.id {l.zoom_place, tiled = anchor, true}
 	if root := float_root(l, place); root != INVALID_NODE {
-		if f, f_ok := node_float(l, root); f_ok && f.zoom_place == p.id {
-			f.zoom_place, group = anchor, f
-		}
+		if f, f_ok := node_float(l, root); f_ok && f.zoom_place == p.id {f.zoom_place = anchor}
 	}
-	return
+	return tiled
 }
 
 // Records `event`, a change to the tab's panes (Panes_Changed or Place_Panes_Changed), which takes the

@@ -3,7 +3,6 @@ package main
 import "cosmos:input"
 import "aio:layout"
 import "cosmos:host"
-import "core:slice"
 
 // Moving a pane is one operation in two steps: pane_drop_operation resolves where it goes to the trees
 // that own the panes, which pane_trial_operation measures on copies and pane_operation_move then carries
@@ -53,16 +52,6 @@ pane_span_root :: proc(
 		return layout.stack_root(tree, node)
 	}
 	return node
-}
-
-// Whether pane `node` lies under `region` in `tree`.
-@(private)
-node_under :: proc(tree: ^layout.Layout, region, node: layout.Node_Id) -> bool {
-	content, is_pane := layout.pane_content(tree, node)
-	if !is_pane {return false}
-	held := make([dynamic]layout.Content, context.temp_allocator)
-	layout.contents(tree, region, &held)
-	return slice.contains(held[:], content)
 }
 
 // Carries out `op` on `source` and `destination`, the operation's own trees or copies of them, returning the

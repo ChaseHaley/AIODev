@@ -185,13 +185,7 @@ dock_divider_menu_open :: proc(app: ^App, w: ^Window, x, y: f32) {
 	if tree == nil {return}
 	for hit in hits[:count] {
 		split_node := hit.target.(layout.Node_Id) or_continue
-		if int(split_node) >= len(tree.nodes) {continue}
-		s, is_split := tree.nodes[split_node].(layout.Split)
-		if !is_split || s.stacked || layout.link_root(tree, split_node) != layout.INVALID_NODE {continue}
-		if parent := layout.parent_of(tree, split_node);
-		   parent != layout.INVALID_NODE && layout.is_place(tree, parent) {
-			continue
-		}
+		if !layout.split_takes_group(tree, split_node) {continue}
 		choices := [?]Dock_Divider_Choice{.Group_Split}
 		divider_menu_open_choices(app, w, Divider_Split_Target{split_node}, choices[:], x, y)
 		return
@@ -209,12 +203,9 @@ pane_header_context_menu_open :: proc(app: ^App, w: ^Window, pane: layout.Pane_R
 		choices[n] = .Group_Pane
 		n += 1
 	}
-	if split := pane_parent_split(tree, pane.node); split != layout.INVALID_NODE {
-		parent := layout.parent_of(tree, split)
-		if parent == layout.INVALID_NODE || !layout.is_place(tree, parent) {
-			choices[n] = .Group_Parent_Split
-			n += 1
-		}
+	if split := layout.parent_split(tree, pane.node); layout.split_takes_group(tree, split) {
+		choices[n] = .Group_Parent_Split
+		n += 1
 	}
 	if n == 0 {return}
 	divider_menu_open_choices(app, w, Pane_Header_Menu_Target{pane.content}, choices[:n], x, y)
@@ -242,7 +233,7 @@ dock_divider_menu_choose :: proc(app: ^App, w: ^Window) {
 		if p, ok := divider.target.(Pane_Header_Menu_Target); ok {
 			tree := window_tree(w)
 			if node := layout.find_content(tree, p.pane); node != layout.INVALID_NODE {
-				if split := pane_parent_split(tree, node); split != layout.INVALID_NODE {
+				if split := layout.parent_split(tree, node); split != layout.INVALID_NODE {
 					_ = pane_group_split(app, w, split)
 				}
 			}

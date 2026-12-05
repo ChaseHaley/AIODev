@@ -66,7 +66,7 @@ pane_trial_outline :: proc(
 	found: bool,
 ) {
 	for pane in rects {
-		if !node_under(trial, added, pane.node) {continue}
+		if !layout.place_holds(trial, added, pane.node) {continue}
 		outline = found ? pane_trial_union(outline, pane.rect) : pane.rect
 		found = true
 	}

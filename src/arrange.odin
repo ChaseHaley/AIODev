@@ -568,7 +568,7 @@ pane_drop_place :: proc(
 			}
 		} else if pane, found := layout.hit_test(w.panes[:], x, y); found {
 			if swap {
-				if !own || !node_under(tree, moved, pane.node) {
+				if !own || !layout.place_holds(tree, moved, pane.node) {
 					target, direction = pane.node, nearest_side(pane.rect, x, y)
 				}
 			} else {

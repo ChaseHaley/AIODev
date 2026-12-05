@@ -271,17 +271,20 @@ pane_tab_shell :: proc(
 	return true
 }
 
-// Takes a pane out of every enclosing place, beside each place toward its longer side, as Float and Linked
-// window do first: only a whole place floats or has a window of its own. Returns where the pane is now.
+// Takes a pane out of every enclosing place, beside each place toward `side` when given, else toward that
+// place's longer side, as Float and Linked window do first: only a whole place floats or has a window of its
+// own. Returns where the pane is now.
 pane_tab_take_out :: proc(
 	app: ^App,
 	w: ^Window,
 	tree: ^layout.Layout,
 	node: layout.Node_Id,
+	side: Maybe(layout.Direction) = nil,
 ) -> layout.Node_Id {
 	cur := node
 	for layout.parent_place(tree, cur) != layout.INVALID_NODE {
-		moved, left := layout.stack_leave(tree, cur, pane_auto_direction(app, w, tree, cur))
+		direction := side.? or_else pane_auto_direction(app, w, tree, cur)
+		moved, left := layout.stack_leave(tree, cur, direction)
 		if !left {break}
 		cur = moved
 	}
@@ -303,27 +306,10 @@ pane_group_pane :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> bool {
 	return true
 }
 
-// The parent non-stacked split holding `node` (not crossing out of an enclosing Place), or INVALID_NODE.
-pane_parent_split :: proc(tree: ^layout.Layout, node: layout.Node_Id) -> layout.Node_Id {
-	if tree == nil || int(node) >= len(tree.nodes) {return layout.INVALID_NODE}
-	parent := layout.parent_of(tree, node)
-	if parent == layout.INVALID_NODE {return layout.INVALID_NODE}
-	s, is_split := tree.nodes[parent].(layout.Split)
-	if !is_split || s.stacked {return layout.INVALID_NODE}
-	return parent
-}
-
 // Wraps non-stacked split `split_node` in a 1-tab Place (D-116).
 pane_group_split :: proc(app: ^App, w: ^Window, split_node: layout.Node_Id) -> bool {
 	tree := window_tree(w)
-	if tree == nil || int(split_node) >= len(tree.nodes) {return false}
-	s, is_split := tree.nodes[split_node].(layout.Split)
-	if !is_split || s.stacked || layout.link_root(tree, split_node) != layout.INVALID_NODE {return false}
-	// If this split is already the sole tab of a 1-tab place, wrapping it again would be redundant.
-	if parent := layout.parent_of(tree, split_node);
-	   parent != layout.INVALID_NODE && layout.is_place(tree, parent) {
-		return false
-	}
+	if tree == nil || !layout.split_takes_group(tree, split_node) {return false}
 	if _, err := layout.place_wrap(tree, split_node); err != nil {return false}
 	pane_motion_arm(w, .Move)
 	window_relayout(app, w)

@@ -519,6 +519,8 @@ window_relayout :: proc(app: ^App, w: ^Window) {
 	pane_motion_placed(app, w, shown)
 	workspace_overview_placed(app, w)
 	rail_reveal_active(w)
+	// The strips' states follow the places and tabs just placed, so every reader finds them in step.
+	place_strips_sync(w)
 }
 
 // Lays out only the floating panes, after one opened, moved, resized, rose or was minimized. The tiled
@@ -550,6 +552,7 @@ window_floats_layout :: proc(app: ^App, w: ^Window) {
 	layout.floats_place(tree, g.floating, g.gap, g.header, &w.panes, g.stack, &w.stacks)
 	window_panes_placed(app, w, tiled)
 	pane_motion_placed(app, w, shown)
+	place_strips_sync(w)
 }
 
 // What follows placing w.panes[first:], for the full and the floats-only relayout alike: the dividers,

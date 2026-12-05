@@ -179,14 +179,9 @@ pane_place :: proc(
 		if failure != .None {break}
 		// A refused link leaves the content showing in the split, which the notice explains.
 		opened = true
-		placed := layout.find_content(tree, content)
-		// Only a whole place has a window of its own, so the new pane leaves any enclosing place for
+		// Only a whole place has a window of its own, so the new pane leaves any enclosing place toward
 		// the named side of that place.
-		for layout.parent_place(tree, placed) != layout.INVALID_NODE {
-			left, ok := layout.stack_leave(tree, placed, side)
-			if !ok {break}
-			placed = left
-		}
+		placed := pane_tab_take_out(app, w, tree, layout.find_content(tree, content), side)
 		if !pane_link_open(app, w, placed) {window_relayout(app, w)}
 	case .Stack:
 		opened = pane_tab_attach(app, w, workspace, tab_index, node, content, focus)
