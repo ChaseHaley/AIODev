@@ -36,6 +36,17 @@ Markdown_Page_Hit :: struct {
 	shape:   platform.Cursor_Shape,
 }
 
+// What a press on a page acts on, resolved in the order a press takes them: the outline, a fold's
+// chevron, a link, then a task checkbox. `heading`, `fold` and `link` are -1 when the press is on
+// none of them, and `task` is the source offset of the checkbox or markdown.NO_SOURCE.
+Markdown_Press_Hit :: struct {
+	outline: bool,
+	heading: int,
+	fold:    int,
+	link:    int,
+	task:    int,
+}
+
 // The heading under a point on the page's outline: on a bar, or on a row while the panel is open.
 // `over` is whether the point is on the bars' strip or the open panel at all. The panel, about to open
 // when the point is on the strip, is first scrolled to show the section being read.
@@ -89,13 +100,33 @@ markdown_page_hit :: proc(page: Markdown_Page, control: bool, x, y: f32) -> Mark
 	return hit
 }
 
-// Where an outline click jumps: the heading's source offset, or -1 when the click is on the strip but
-// no heading; `handled` is false when the point is off the outline.
+// What a press at a point acts on. A fold resolves only its chevron, which a press toggles; the
+// heading line itself is text.
 @(require_results)
-markdown_page_outline_click :: proc(page: Markdown_Page, x, y: f32) -> (start: int, handled: bool) {
-	heading, over := markdown_page_outline_under(page, x, y)
-	if !over {return -1, false}
-	return heading >= 0 ? page.outline.headings[heading].start : -1, true
+markdown_page_press_hit :: proc(page: Markdown_Page, control: bool, x, y: f32) -> Markdown_Press_Hit {
+	hit := Markdown_Press_Hit {
+		heading = -1,
+		fold    = -1,
+		link    = -1,
+		task    = markdown.NO_SOURCE,
+	}
+	if heading, over := markdown_page_outline_under(page, x, y); over {
+		hit.outline, hit.heading = true, heading
+		return hit
+	}
+	if folding, on_chevron := views.markdown_fold_at(page.view, page.document, page.g, x, y);
+	   on_chevron {
+		hit.fold = folding
+		return hit
+	}
+	if link := markdown_page_link_clicked(
+		page.view, page.document, page.g, x, y, control, page.source_from, page.source_to,
+	); link >= 0 {
+		hit.link = link
+		return hit
+	}
+	hit.task = views.markdown_task_at(page.view, page.document, page.g, x, y)
+	return hit
 }
 
 // The wheel over an open panel whose rows overflow scrolls them rather than the page. `moved` is

@@ -407,15 +407,14 @@ neovim_md_float_offset :: proc(
 	}
 	if md_grid == nil {return {}}
 	cw, ch := metrics.cell_width, metrics.cell_height
-	top := clamp(md_grid.margins[0], 0, md_grid.rows)
-	rows := max(0, md_grid.rows - top - max(md_grid.margins[1], 0))
-	if rows <= 0 {return {}}
-	viewport := render.Rect {
+	rect := render.Rect {
 		origin.x + f32(md_grid.column) * cw,
-		origin.y + f32(md_grid.row + top) * ch,
+		origin.y + f32(md_grid.row) * ch,
 		f32(md_grid.columns) * cw,
-		f32(rows) * ch,
+		f32(md_grid.rows) * ch,
 	}
+	viewport := neovim_window_viewport(w, md_grid, rect)
+	if viewport.height <= 0 {return {}}
 	win, g := neovim_md_fit_window(app, w, pane, mw, buf, viewport)
 	if win == nil {return {}}
 	if s.cursor_grid == md_grid.id {
@@ -936,9 +935,11 @@ neovim_md_press :: proc(
 	if e.button != .Left {return false}
 	w.dirty = true
 	neovim_md_reset_goal(pane)
+	hit := markdown_page_press_hit(page, .Control in e.modifiers, x, y)
 	// Outline click jumps to heading and moves Neovim cursor there.
-	if start, handled := markdown_page_outline_click(page, x, y); handled {
-		if start >= 0 {
+	if hit.outline {
+		if hit.heading >= 0 {
+			start := page.outline.headings[hit.heading].start
 			if markdown_fold_reveal_doc(&win.folds, &win.document, &win.revision, start) {
 				markdown_folds_sync_doc(&win.folds, &win.document, win.revision)
 				views.markdown_view_fit(
@@ -954,27 +955,23 @@ neovim_md_press :: proc(
 		return true
 	}
 	// Heading fold chevron click.
-	if heading, on_chevron := views.markdown_fold_at(&win.view, &win.document, g, x, y); on_chevron {
-		if markdown_fold_toggle_doc(&win.folds, &win.document, heading) {
+	if hit.fold >= 0 {
+		if markdown_fold_toggle_doc(&win.folds, &win.document, hit.fold) {
 			win.revision += 1
 		}
 		return true
 	}
 	// Link click (plain on rendered lines, Ctrl+click anywhere).
-	if .Shift not_in e.modifiers || .Control in e.modifiers {
-		if link := markdown_page_link_clicked(
-			&win.view, &win.document, g, x, y, .Control in e.modifiers, win.built_from, win.built_to,
-		); link >= 0 {
-			neovim_md_link_open(app, w, pane, mw, buf, win, link)
-			return true
-		}
+	if hit.link >= 0 && (.Shift not_in e.modifiers || .Control in e.modifiers) {
+		neovim_md_link_open(app, w, pane, mw, buf, win, hit.link)
+		return true
 	}
 	// Task checkbox click: undoable Neovim edit via nvim_buf_set_text.
-	if mark := views.markdown_task_at(&win.view, &win.document, g, x, y); mark != markdown.NO_SOURCE {
+	if hit.task != markdown.NO_SOURCE {
 		text := neovim.markdown_buffer_text(buf)
-		if mark >= 0 && mark < len(text) {
-			next_ch: u8 = text[mark] == ' ' ? 'x' : ' '
-			line1, col0 := neovim.markdown_offset_to_pos(buf, mark)
+		if hit.task >= 0 && hit.task < len(text) {
+			next_ch: u8 = text[hit.task] == ' ' ? 'x' : ' '
+			line1, col0 := neovim.markdown_offset_to_pos(buf, hit.task)
 			if neovim.markdown_toggle_task(&pane.client, mw.buffer, line1 - 1, col0, next_ch) != .None {
 				neovim_lost(app)
 			}
@@ -1168,23 +1165,6 @@ neovim_markdown_place :: proc(
 	if pane == nil {return false}
 	if heading != "" {pane.markdown.pending_heading, _ = strings.clone(heading)}
 	return true
-}
-
-@(private, require_results)
-neovim_markdown_open_placed :: proc(
-	app: ^App,
-	w: ^Window,
-	node: layout.Node_Id,
-	path: string,
-	placement: Pane_Placement,
-	heading := "",
-) -> bool {
-	acting, beside, found := pane_placement_window(app, w, node, placement)
-	if !found {return false}
-	tab := acting.workspace.selected
-	return neovim_markdown_place(
-		app, acting, acting.workspace, tab, beside, path, placement, true, heading = heading,
-	)
 }
 
 @(private = "file")

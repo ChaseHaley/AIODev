@@ -504,7 +504,12 @@ markdown_open_placed :: proc(
 	focus := true,
 ) -> bool {
 	if markdown_uses_neovim(app) {
-		return neovim_markdown_open_placed(app, w, node, path, placement, heading)
+		acting, beside, found := pane_placement_window(app, w, node, placement)
+		if !found {return false}
+		return neovim_markdown_place(
+			app, acting, acting.workspace, acting.workspace.selected, beside, path, placement,
+			focus, heading = heading,
+		)
 	}
 	acting, beside, found := pane_placement_window(app, w, node, placement)
 	if !found {return false}
@@ -666,23 +671,6 @@ markdown_page_view :: proc(
 		page.source_from, page.source_to = editor.built_from, editor.built_to
 	}
 	return page, true
-}
-
-// The heading under a point on the pane's outline, as the page interaction finds it.
-@(private = "file", require_results)
-markdown_outline_under :: proc(
-	app: ^App,
-	w: ^Window,
-	pane: ^Markdown_Pane,
-	shown: layout.Pane_Rect,
-	x, y: f32,
-) -> (
-	heading: int,
-	over: bool,
-) {
-	page, ok := markdown_page_view(app, w, pane, shown)
-	if !ok {return -1, false}
-	return markdown_page_outline_under(page, x, y)
 }
 
 // The wheel over an open panel whose rows overflow scrolls them rather than the page.
@@ -932,7 +920,9 @@ markdown_text_at :: proc(
 	if bar, visible := pane_scrollbar_geometry(app, w, shown); visible && ui.scrollbar_contains(bar, x, y) {
 		return false
 	}
-	_, over := markdown_outline_under(app, w, pane, shown, x, y)
+	page, ok := markdown_page_view(app, w, pane, shown)
+	if !ok {return true}
+	_, over := markdown_page_outline_under(page, x, y)
 	return !over
 }
 
@@ -1100,15 +1090,16 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if pane_scrollbar_press(app, w, shown, x, y) {return}
 	g := markdown_geometry_of(app, w, shown)
 	editing := markdown_editing(pane)
+	page, _ := markdown_page_view(app, w, pane, shown)
+	hit := markdown_page_press_hit(page, .Control in e.modifiers, x, y)
 	// A press on the outline jumps to a heading and never starts a selection.
-	if page, ok := markdown_page_view(app, w, pane, shown); ok {
-		if start, handled := markdown_page_outline_click(page, x, y); handled {
-			if start >= 0 {
-				if markdown_fold_reveal(pane, start) {markdown_view_fitted(app, w, pane, document, g)}
-				views.markdown_scroll_to_offset(&pane.view, start, int(g.area.height))
-			}
-			return
+	if hit.outline {
+		if hit.heading >= 0 {
+			start := page.outline.headings[hit.heading].start
+			if markdown_fold_reveal(pane, start) {markdown_view_fitted(app, w, pane, document, g)}
+			views.markdown_scroll_to_offset(&pane.view, start, int(g.area.height))
 		}
+		return
 	}
 	if editing && .Shift not_in e.modifiers {
 		if count := ui.click_run_count(w.markdown_clicks, pane.id, x, y, e.time_ns); count > 1 {
@@ -1122,22 +1113,16 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 			return
 		}
 	}
-	if heading, on_chevron := views.markdown_fold_at(&pane.view, document, g, x, y); on_chevron {
-		markdown_fold_toggle(pane, heading)
+	if hit.fold >= 0 {
+		markdown_fold_toggle(pane, hit.fold)
 		return
 	}
-	if .Shift not_in e.modifiers || .Control in e.modifiers {
-		from, to := 0, -1
-		if editor := pane.editor; editor != nil {from, to = editor.built_from, editor.built_to}
-		if link := markdown_page_link_clicked(
-			&pane.view, document, g, x, y, .Control in e.modifiers, from, to,
-		); link >= 0 {
-			markdown_link_open(app, w, pane, link)
-			return
-		}
+	if hit.link >= 0 && (.Shift not_in e.modifiers || .Control in e.modifiers) {
+		markdown_link_open(app, w, pane, hit.link)
+		return
 	}
-	if mark := views.markdown_task_at(&pane.view, document, g, x, y); mark != markdown.NO_SOURCE {
-		markdown_task_toggle(app, pane, mark)
+	if hit.task != markdown.NO_SOURCE {
+		markdown_task_toggle(app, pane, hit.task)
 		return
 	}
 	if editing {

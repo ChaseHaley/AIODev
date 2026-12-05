@@ -241,7 +241,7 @@ neovim_close_deferred :: proc(
 	if !is_pane || content.kind != .Neovim {return false}
 	pane := neovim_find(app, content.id)
 	if pane == nil || !pane.started || pane.exited {return false}
-	if !pane.closing && pane.client.unsaved == 0 {return false}
+	if !pane.closing && neovim_unsaved_buffers(pane) == 0 {return false}
 	if !pane.closing {
 		if neovim.quit_confirm(&pane.client) != .None {return false}
 		pane.closing = true
