@@ -284,17 +284,24 @@ cell_value :: proc(
 	if ghostty.terminal_grid_ref(terminal, point, &ref) != .Success {
 		return {}, ref, false
 	}
+	value, ok = cell_value_at(&ref)
+	return value, ref, ok
+}
+
+// The cell at a grid ref, for a caller that already holds its row's ref and sets only the column.
+@(private, require_results)
+cell_value_at :: proc(ref: ^ghostty.Grid_Ref) -> (value: Cell_Value, ok: bool) {
 	cell: ghostty.Cell
-	if ghostty.grid_ref_cell(&ref, &cell) != .Success {
-		return {}, ref, false
+	if ghostty.grid_ref_cell(ref, &cell) != .Success {
+		return {}, false
 	}
 	keys := [?]ghostty.Cell_Data{.Codepoint, .Wide, .Has_Text, .Has_Hyperlink}
 	values := [?]rawptr{&value.codepoint, &value.wide, &value.has_text, &value.has_link}
 	if ghostty.cell_get_multi(cell, len(keys), &keys[0], &values[0], nil) != .Success {
-		return {}, ref, false
+		return {}, false
 	}
 	value.ok = true
-	return value, ref, true
+	return value, true
 }
 
 @(private, require_results)
@@ -304,8 +311,14 @@ row_continues :: proc(terminal: ghostty.Terminal, tag: ghostty.Point_Tag, y: u32
 	if ghostty.terminal_grid_ref(terminal, point, &ref) != .Success {
 		return false
 	}
+	return row_continues_at(&ref)
+}
+
+// Whether the row a grid ref names continues the one above it, for a caller that already holds its ref.
+@(private, require_results)
+row_continues_at :: proc(ref: ^ghostty.Grid_Ref) -> bool {
 	row: ghostty.Row
-	if ghostty.grid_ref_row(&ref, &row) != .Success {
+	if ghostty.grid_ref_row(ref, &row) != .Success {
 		return false
 	}
 	continuation: bool

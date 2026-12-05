@@ -290,16 +290,19 @@ pattern_read :: proc(s: ^Session) -> (done: bool, err: runtime.Allocator_Error) 
 	defer sync.mutex_unlock(&s.mutex)
 	for p.next_row < last {
 		y := p.next_row
-		if _, ok := screen_row_ref(s.terminal, y); !ok {
+		row, ok := screen_row_ref(s.terminal, y)
+		if !ok {
 			// The screen shrank during the pass; the next pass reads it again.
 			p.end_row = y
 			break
 		}
+		cell := row
 		for x in 0 ..< p.columns {
-			value, _, _ := cell_value(s.terminal, .Screen, u16(x), u32(y))
+			cell.x = u16(x)
+			value, _ := cell_value_at(&cell)
 			read_cell(p, value, y, x) or_return
 		}
-		continues := row_continues(s.terminal, .Screen, u32(y))
+		continues := row_continues_at(&row)
 		append(&p.chunk_rows, Chunk_Row{len(p.chunk_text), continues}) or_return
 		p.next_row += 1
 	}
