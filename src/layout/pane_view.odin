@@ -192,13 +192,43 @@ pane_view_pending :: proc(l: ^Layout) -> Pane_View {
 	return l.panes_changed ? PANE_VIEW_TRANSITIONS[view][l.panes_event] : view
 }
 
+// Takes the view of the tiling, or of the floating group `floating` when given, through `event` where the
+// table says from the view its `fill` gives it; the zoom stays anchored only while it still shows a place.
+@(private)
+view_event :: proc(
+	l: ^Layout,
+	fill: Pane_Fill,
+	event: Pane_View_Event,
+	floating: ^Float = nil,
+) {
+	zoom, place := &l.zoom, &l.zoom_place
+	if floating != nil {zoom, place = &floating.zoom, &floating.zoom_place}
+	_, zoom^ = pane_view_parts(PANE_VIEW_TRANSITIONS[pane_view_of(fill, zoom^)][event])
+	if zoom^ != .Place {place^ = 0}
+}
+
+// Points the zoom anchor for Place `place` at `anchor`, the Place that takes its place (0 to forget it), in
+// the tiling and in the float group holding the place. Reports which of the two it changed, because a
+// rewrite may follow it with more than the anchor's move.
+@(private)
+place_anchor_repoint :: proc(l: ^Layout, place: Node_Id, anchor: u64) -> (tiled: bool, group: ^Float) {
+	if int(place) >= len(l.nodes) {return}
+	p, ok := l.nodes[place].(Place)
+	if !ok {return}
+	if l.zoom_place == p.id {l.zoom_place, tiled = anchor, true}
+	if root := float_root(l, place); root != INVALID_NODE {
+		if f, f_ok := node_float(l, root); f_ok && f.zoom_place == p.id {
+			f.zoom_place, group = anchor, f
+		}
+	}
+	return
+}
+
 // Records `event`, a change to the tab's panes (Panes_Changed or Place_Panes_Changed), which takes the
 // tiling's zoom where the table says now; a fill showing a floating pane ends.
 @(private)
 panes_changed :: proc(l: ^Layout, event := Pane_View_Event.Panes_Changed) {
-	view := pane_view_of(l.fill_float == 0 ? l.fill : .None, l.zoom)
-	_, l.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[view][event])
-	if l.zoom != .Place {l.zoom_place = 0}
+	view_event(l, l.fill_float == 0 ? l.fill : .None, event)
 	l.fill_float = 0
 	l.panes_changed, l.panes_event = true, event
 }

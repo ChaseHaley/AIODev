@@ -270,6 +270,26 @@ node_set_hidden :: proc(l: ^Layout, id: Node_Id, hidden: bool) {
 	}
 }
 
+// Moves the marks that place `from` in its tree, a slot of its own, a float and a hidden tab, onto `to`,
+// leaving `from` plain. `linked` and `hidden` say whether those two marks travel too: a rewrite that keeps
+// part of a node's place keeps them where they are.
+@(private)
+node_marks_move :: proc(l: ^Layout, from, to: Node_Id, linked := true, hidden := true) {
+	if linked && node_linked(l, from) {
+		node_set_linked(l, from, false)
+		node_set_linked(l, to, true)
+	}
+	if floating, marked := node_float(l, from); marked {
+		frame := floating^
+		node_set_float(l, from, false)
+		node_set_float(l, to, true, frame)
+	}
+	if hidden && node_hidden(l, from) {
+		node_set_hidden(l, from, false)
+		node_set_hidden(l, to, true)
+	}
+}
+
 // Whether `node` is hidden beneath `ancestor` (exclusive of `ancestor` itself).
 @(private)
 hidden_below :: proc(l: ^Layout, ancestor, node: Node_Id) -> bool {
@@ -290,7 +310,7 @@ tab_pane :: proc(l: ^Layout, tab: Node_Id) -> Node_Id {
 		return tab
 	case Place:
 		if shown := stack_first_shown(l, n.child); shown != INVALID_NODE {return tab_pane(l, shown)}
-		return pane_leftmost(l, n.child)
+		return first_pane(l, n.child)
 	case Split:
 		if n.stacked {return tab_pane(l, stack_first_shown(l, tab))}
 		if remembered := pane_ordered(l, tab, n.tab_focus);
@@ -298,7 +318,7 @@ tab_pane :: proc(l: ^Layout, tab: Node_Id) -> Node_Id {
 			return remembered
 		}
 		if shown := pane_first_below(l, tab); shown != INVALID_NODE {return shown}
-		return pane_leftmost(l, tab)
+		return first_pane(l, tab)
 	}
 	return INVALID_NODE
 }
@@ -330,18 +350,44 @@ pane_first_below :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The first pane under `id`, shown or not.
-@(private)
-pane_leftmost :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
+// The first pane under `id`, shown or not; INVALID_NODE when it holds none.
+@(require_results)
+first_pane :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
+	if int(id) >= len(l.nodes) {return INVALID_NODE}
 	switch node in l.nodes[id] {
 	case Vacant:
 	case Pane:
 		return id
 	case Place:
-		return pane_leftmost(l, node.child)
+		return first_pane(l, node.child)
 	case Split:
-		if found := pane_leftmost(l, node.first); found != INVALID_NODE {return found}
-		return pane_leftmost(l, node.second)
+		if found := first_pane(l, node.first); found != INVALID_NODE {return found}
+		return first_pane(l, node.second)
+	}
+	return INVALID_NODE
+}
+
+// The pane after `pane` in first_pane's order under `id`, or INVALID_NODE at the end or when `pane` is not
+// under `id`; the step of a walk over a subtree's panes.
+@(require_results)
+next_pane :: proc(l: ^Layout, id: Node_Id, pane: Node_Id) -> Node_Id {
+	passed := false
+	return pane_after(l, id, pane, &passed)
+}
+
+@(private, require_results)
+pane_after :: proc(l: ^Layout, id: Node_Id, after: Node_Id, passed: ^bool) -> Node_Id {
+	if int(id) >= len(l.nodes) {return INVALID_NODE}
+	switch node in l.nodes[id] {
+	case Vacant:
+	case Pane:
+		if passed^ {return id}
+		passed^ = id == after
+	case Place:
+		return pane_after(l, node.child, after, passed)
+	case Split:
+		if found := pane_after(l, node.first, after, passed); found != INVALID_NODE {return found}
+		return pane_after(l, node.second, after, passed)
 	}
 	return INVALID_NODE
 }
@@ -485,7 +531,7 @@ in_stack :: proc(l: ^Layout, id: Node_Id) -> bool {
 // (D-116), unless the user grouped a lone pane into it (`kept`). When a 1-tab Place loses its sole tab, the
 // Place itself collapses out of its parent.
 @(private)
-node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := true) -> Node_Id {
+node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve, hand_over: bool) -> Node_Id {
 	parent := parent_of(l, id)
 	if parent == INVALID_NODE {
 		l.root = INVALID_NODE
@@ -494,10 +540,7 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := tr
 	#partial switch parent_node in l.nodes[parent] {
 	case Place:
 		// Emptying a 1-tab Place collapses the Place itself out of its parent.
-		if l.zoom_place == parent_node.id {l.zoom_place = 0}
-		if root := float_root(l, parent); root != INVALID_NODE {
-			if f, ok := node_float(l, root); ok && f.zoom_place == parent_node.id {f.zoom_place = 0}
-		}
+		place_anchor_repoint(l, parent, 0)
 		if !parent_node.hidden && stack_tab(l, parent) == parent {
 			if successor := stack_successor(l, parent); successor != INVALID_NODE {
 				if hand_over {stack_hand_over(l, parent, successor)} else {node_set_hidden(l, successor, false)}
@@ -516,22 +559,15 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := tr
 		sibling := branch.first == id ? branch.second : branch.first
 		grandparent := parent_of(l, parent)
 		node_replace(l, grandparent, parent, sibling)
-		if branch.linked {node_set_linked(l, sibling, true)}
-		if branch.floating {node_set_float(l, sibling, true, branch.float)}
-		if branch.hidden {node_set_hidden(l, sibling, true)}
+		node_marks_move(l, parent, sibling)
 		l.nodes[parent] = Vacant{}
 		// D-116 2 -> 1 rule: dissolve only when dropping from 2+ tabs to 1 tab of a single lone Pane.
 		if dissolve && branch.stacked && grandparent != INVALID_NODE {
 			if p, ok := l.nodes[grandparent].(Place); ok {
 				if _, lone := l.nodes[sibling].(Pane); lone && !p.kept {
+					place_anchor_repoint(l, grandparent, 0)
 					node_replace(l, parent_of(l, grandparent), grandparent, sibling)
-					if p.linked {node_set_linked(l, sibling, true)}
-					if p.floating {node_set_float(l, sibling, true, p.float)}
-					if p.hidden {node_set_hidden(l, sibling, true)}
-					if l.zoom_place == p.id {l.zoom_place = 0}
-					if root := float_root(l, sibling); root != INVALID_NODE {
-						if f, f_ok := node_float(l, root); f_ok && f.zoom_place == p.id {f.zoom_place = 0}
-					}
+					node_marks_move(l, grandparent, sibling)
 					l.nodes[grandparent] = Vacant{}
 				}
 			}
@@ -539,6 +575,20 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve := true, hand_over := tr
 		return sibling
 	}
 	return INVALID_NODE
+}
+
+// Collapses what pane `node` leaves behind as it closes: a place it leaves shows its next tab, and a place
+// left holding one lone pane dissolves.
+@(private)
+node_close_collapse :: proc(l: ^Layout, node: Node_Id) -> Node_Id {
+	return node_collapse(l, node, true, true)
+}
+
+// Collapses what `node` leaves behind as it is detached for a move, keeping focus in it; `keep_place` leaves
+// a place holding one lone pane intact, which a reorder inside it needs.
+@(private)
+node_detach_collapse :: proc(l: ^Layout, node: Node_Id, keep_place: bool) -> Node_Id {
+	return node_collapse(l, node, !keep_place, false)
 }
 
 // Wraps `node` (a Pane or non-stacked Split) in a new 1-tab Place (pane group, D-116), transferring any
@@ -556,13 +606,6 @@ place_wrap :: proc(l: ^Layout, node: Node_Id, kept := false) -> (Node_Id, runtim
 	}
 	if err := reserve(&l.nodes, len(l.nodes) + 1); err != nil {return INVALID_NODE, err}
 	parent := parent_of(l, node)
-	frame: Float
-	floating, was_floating := node_float(l, node)
-	if was_floating {frame = floating^; node_set_float(l, node, false)}
-	linked := node_linked(l, node)
-	if linked {node_set_linked(l, node, false)}
-	hidden := node_hidden(l, node)
-	if hidden {node_set_hidden(l, node, false)}
 	focus_order: u64
 	if s, is_split := &l.nodes[node].(Split); is_split {
 		focus_order = s.tab_focus
@@ -574,14 +617,11 @@ place_wrap :: proc(l: ^Layout, node: Node_Id, kept := false) -> (Node_Id, runtim
 		Place {
 			id        = l.next_place_id,
 			child     = node,
-			linked    = linked,
-			floating  = was_floating,
-			float     = frame,
-			hidden    = hidden,
 			tab_focus = focus_order,
 			kept      = kept,
 		},
 	)
+	node_marks_move(l, node, place)
 	node_replace(l, parent, node, place)
 	return place, nil
 }
@@ -594,20 +634,12 @@ place_ungroup :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	p, ok := l.nodes[place_node].(Place)
 	if !ok || stack_count(l, place_node) != 1 {return false}
 	child := p.child
-	if l.zoom_place == p.id {
-		l.zoom_place = 0
-		if _, is_pane := l.nodes[child].(Pane); !is_pane && l.zoom == .Place {panes_changed(l)}
-	}
-	if root := float_root(l, place_node); root != INVALID_NODE {
-		if f, f_ok := node_float(l, root); f_ok && f.zoom_place == p.id {
-			f.zoom_place = 0
-			if _, is_pane := l.nodes[child].(Pane); !is_pane && f.zoom == .Place {f.zoom = .None}
-		}
-	}
+	tiled, group := place_anchor_repoint(l, place_node, 0)
+	_, is_pane := l.nodes[child].(Pane)
+	if tiled && !is_pane && l.zoom == .Place {panes_changed(l)}
+	if group != nil && !is_pane && group.zoom == .Place {group.zoom = .None}
 	node_replace(l, parent_of(l, place_node), place_node, child)
-	if p.linked {node_set_linked(l, child, true)}
-	if p.floating {node_set_float(l, child, true, p.float)}
-	if p.hidden {node_set_hidden(l, child, true)}
+	node_marks_move(l, place_node, child)
 	if p.tab_focus != 0 {
 		#partial switch &c in l.nodes[child] {
 		case Split: c.tab_focus = p.tab_focus
@@ -640,12 +672,7 @@ place_promote :: proc(l: ^Layout, place_node: Node_Id) -> bool {
 	if !ok {return false}
 	outer := parent_place(l, place_node)
 	if outer == INVALID_NODE {return false}
-	if l.zoom_place == p.id {l.zoom_place = place_id(l, outer)}
-	if root := float_root(l, place_node); root != INVALID_NODE {
-		if f, f_ok := node_float(l, root); f_ok && f.zoom_place == p.id {
-			f.zoom_place = place_id(l, outer)
-		}
-	}
+	place_anchor_repoint(l, place_node, place_id(l, outer))
 	tab := stack_tab(l, place_node)
 	if tab == place_node {
 		// Direct stack-in-stack: replace `place_node` in `outer` directly with `p.child`.
@@ -771,11 +798,12 @@ subtree_movable :: proc(l: ^Layout, id, target: Node_Id) -> bool {
 }
 
 // Takes subtree `id` out of the tree, keeping its nodes for the caller to place again, shown: its parent
-// collapses as node_collapse does, and a place it leaves shows its next tab. Focus inside it stays.
+// collapses, and a place it leaves shows its next tab while `keep_place` keeps a place that would dissolve.
+// Focus inside it stays.
 @(private)
-subtree_detach :: proc(l: ^Layout, id: Node_Id, dissolve := true) -> bool {
+subtree_detach :: proc(l: ^Layout, id: Node_Id, keep_place := false) -> bool {
 	if parent_of(l, id) == INVALID_NODE {return false}
-	_ = node_collapse(l, id, dissolve, hand_over = false)
+	_ = node_detach_collapse(l, id, keep_place)
 	node_set_hidden(l, id, false)
 	return true
 }
@@ -806,7 +834,7 @@ tab_move :: proc(l: ^Layout, id, target: Node_Id, index: int, nest := false) -> 
 	same_place := is_place(l, dest_root) && parent_place(l, id) == dest_root
 	if !same_place {panes_changed(l)}
 	// Reordering within a 2-tab place must not dissolve it mid-move.
-	if !subtree_detach(l, id, dissolve = !same_place) {return false}
+	if !subtree_detach(l, id, keep_place = same_place) {return false}
 	anchor := is_place(l, dest_root) ? dest_root : keep
 	_ = stack_place(l, anchor, index, id)
 	return true

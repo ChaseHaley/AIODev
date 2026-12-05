@@ -227,22 +227,9 @@ stacks_wrap_legacy :: proc(l: ^Layout) {
 			if _, is_p := l.nodes[parent].(Place); is_p {continue}
 			if ps, is_ps := l.nodes[parent].(Split); is_ps && ps.stacked {continue}
 		}
-		frame: Float
-		floating, was_floating := node_float(l, id)
-		if was_floating {frame = floating^; node_set_float(l, id, false)}
-		linked := node_linked(l, id)
-		if linked {node_set_linked(l, id, false)}
 		l.next_place_id += 1
-		place := allocate_node(
-			l,
-			Place {
-				id       = l.next_place_id,
-				child    = id,
-				linked   = linked,
-				floating = was_floating,
-				float    = frame,
-			},
-		)
+		place := allocate_node(l, Place{id = l.next_place_id, child = id})
+		node_marks_move(l, id, place)
 		node_replace(l, parent, id, place)
 	}
 }

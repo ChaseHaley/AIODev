@@ -456,29 +456,19 @@ node_join :: proc(
 		group, in_float := node_float(l, group_root)
 		event := pane_view_join_event(l, anchor)
 		if in_float {
-			_, group.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[pane_view_of(.None, group.zoom)][event])
-			if group.zoom != .Place {group.zoom_place = 0}
+			view_event(l, .None, event, group)
 			if float_root(l, fill_floating(l)) == group_root {panes_changed(l)}
 		} else {
 			panes_changed(l, event)
 		}
 	}
-	frame: Float
-	floating, was_floating := node_float(l, anchor)
-	if was_floating {frame = floating^; node_set_float(l, anchor, false)}
-	linked := (join_slot || stacked) && node_linked(l, anchor)
-	if linked {node_set_linked(l, anchor, false)}
-	hidden := !stacked && node_hidden(l, anchor)
-	if hidden {node_set_hidden(l, anchor, false)}
 	first, second := anchor, added
 	if before {first, second = added, anchor}
 	branch := allocate_node(
 		l,
-		Split {
-			axis = axis, ratio = ratio, first = first, second = second, linked = linked,
-			floating = was_floating, float = frame, stacked = stacked, hidden = hidden,
-		},
+		Split{axis = axis, ratio = ratio, first = first, second = second, stacked = stacked},
 	)
+	node_marks_move(l, anchor, branch, linked = join_slot || stacked, hidden = !stacked)
 	node_replace(l, parent, anchor, branch)
 	if shown != INVALID_NODE {stack_hand_over(l, shown, added)}
 	return added
@@ -661,12 +651,11 @@ remove :: proc(l: ^Layout, node: Node_Id) -> bool {
 	} else {
 		// A fill showing the pane ends with it; the group's zoom goes where the table says.
 		if fill_floating(l) == node {panes_changed(l)}
-		if group, _ := node_float(l, float_group); changes {
-			_, group.zoom = pane_view_parts(PANE_VIEW_TRANSITIONS[pane_view_of(.None, group.zoom)][event])
-			if group.zoom != .Place {group.zoom_place = 0}
+		if group, has_group := node_float(l, float_group); changes && has_group {
+			view_event(l, .None, event, group)
 		}
 	}
-	sibling := node_collapse(l, node, dissolve = true)
+	sibling := node_close_collapse(l, node)
 	if l.root == INVALID_NODE {
 		l.focus = INVALID_NODE
 	} else if l.focus == node {
