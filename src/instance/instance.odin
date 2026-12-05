@@ -14,7 +14,6 @@ FLAG_LUA_TYPES :: "--lua-types"
 USAGE ::
 	"Usage: " + APP_NAME + " [" + FLAG_INSTANCE + " <name>] [" + FLAG_DATA_DIR + " <dir>] [" +
 	FLAG_NO_ACTIVATE + "] [" + FLAG_LUA_TYPES + " <file>]"
-// A name has 1..MAX_NAME_LENGTH ASCII letters, digits, hyphens or underscores.
 MAX_NAME_LENGTH :: 32
 // Compose the two-digit bound without runtime formatting or allocation.
 @(private)

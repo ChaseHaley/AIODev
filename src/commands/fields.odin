@@ -105,7 +105,6 @@ fields_numeric :: proc(values: []json.Value) -> bool {
 	return true
 }
 
-// Joins numeric values with commas into one allocation.
 @(private = "file")
 fields_join :: proc(values: []json.Value) -> (string, bool) {
 	buffer: [64]u8
@@ -154,8 +153,6 @@ fields_json :: proc(value: json.Value) -> (string, bool) {
 	return text, err == nil
 }
 
-// The program line a fields object's command key names: a string is one argument, an array is the
-// program and its arguments.
 @(private, require_results)
 fields_program_line :: proc(program: json.Value, allocator: runtime.Allocator) -> (string, Parse_Error) {
 	line: string

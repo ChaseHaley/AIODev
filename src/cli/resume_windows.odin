@@ -135,7 +135,6 @@ resume_program_find :: proc(
 	return "", .Not_Found
 }
 
-// `directory`\`name``suffix` in `allocator` when it is a file.
 @(private)
 program_in :: proc(directory, name, suffix: string, allocator := context.allocator) -> (string, bool) {
 	parts := [2]string{directory, strings.concatenate({name, suffix}, context.temp_allocator)}

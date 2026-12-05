@@ -25,7 +25,6 @@ Float :: struct {
 	focus:      Node_Id,
 }
 
-// The smallest share of the content area either side of a floating pane may take.
 FLOAT_MINIMUM :: f32(0.08)
 
 // Keeps a pane inside the content area and at least FLOAT_MINIMUM on each side.
@@ -82,7 +81,6 @@ float_is_root :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return floating
 }
 
-// The first pane under `id` that its places show, for focus and capsule restoration.
 @(private)
 pane_first :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -101,7 +99,6 @@ pane_first :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// A pane inside the floating group holding `id`, for focus and capsule restoration.
 float_pane :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	root := float_root(l, id)
 	return root == INVALID_NODE ? INVALID_NODE : pane_first(l, root)
@@ -135,7 +132,6 @@ pane_tiled :: proc(l: ^Layout, node: Node_Id) -> bool {
 	return float_root(l, node) == INVALID_NODE && link_root(l, node) == INVALID_NODE
 }
 
-// A pane that joins a tree by a move arrives tiled and shown.
 @(private)
 pane_settle :: proc(pane: ^Pane) {
 	pane.linked, pane.floating, pane.float, pane.hidden = false, false, {}, false
@@ -305,7 +301,6 @@ focus_set :: proc(l: ^Layout, node: Node_Id) -> (floats_changed: bool) {
 	return
 }
 
-// Whether the floating group holding `node` is zoomed, to a place or a pane.
 float_zoomed :: proc(l: ^Layout, node: Node_Id) -> bool {
 	floating, ok := float_of(l, node)
 	return ok && floating.zoom != .None
@@ -441,7 +436,6 @@ floats_place :: proc(
 	}
 }
 
-// Appends every pane of the floating group holding `node` where its split places it, zoomed or not.
 float_group_place :: proc(
 	l: ^Layout,
 	node: Node_Id,
@@ -488,8 +482,6 @@ float_place_dividers :: proc(
 	}
 }
 
-// Appends dividers inside every shown floating group, or inside the place a group zoomed to its place
-// shows, bottom groups first.
 floats_dividers :: proc(
 	l: ^Layout,
 	area: Rect,
@@ -524,7 +516,6 @@ float_latest :: proc(l: ^Layout, minimized: bool) -> Node_Id {
 	return found == INVALID_NODE ? INVALID_NODE : pane_first(l, found)
 }
 
-// How many floating groups are shown and how many are minimized.
 float_counts :: proc(l: ^Layout) -> (shown, minimized: int) {
 	for _, i in l.nodes {
 		floating, ok := node_float(l, Node_Id(i))
@@ -552,7 +543,6 @@ float_stack_restore :: proc(l: ^Layout) {
 	}
 }
 
-// Reorders a floating group without focusing or restoring it.
 @(require_results)
 float_restack :: proc(l: ^Layout, node: Node_Id, raise: bool) -> bool {
 	root := float_root(l, node)

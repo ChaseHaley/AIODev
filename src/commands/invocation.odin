@@ -83,7 +83,6 @@ MAX_LINES :: 10000
 COMMAND_FILE_LIMIT :: 64 * 1024
 TEXT_FILE_LIMIT :: 1024 * 1024
 
-// A byte limit as help writes it, such as 64 KiB or 1 MiB.
 @(require_results)
 limit_text :: proc(bytes: i64) -> string {
 	MIB :: 1024 * 1024
@@ -98,7 +97,6 @@ SPLIT_DEFAULT :: Invocation{ratio = 0.5, focus = true}
 // What help says a split given no --direction does.
 DIRECTION_AUTO_HELP :: "the pane's longer side (down when it is taller than wide, else right)"
 
-// The words that name a direction.
 DIRECTION_WORDS :: [layout.Direction]string {
 	.Left  = "left",
 	.Right = "right",
@@ -312,8 +310,6 @@ argument_limits := #partial [Argument]Help_Limits {
 #assert(SPLIT_DEFAULT.ratio == 0.5)
 #assert(MAX_LINES == 10000)
 
-// Whether the argument takes a value after its option; one that shows nothing after the option is a
-// flag and stands alone.
 @(private, require_results)
 argument_takes_value :: proc(argument: Argument) -> bool {
 	return argument_grammar[argument].usage != ""
@@ -357,8 +353,6 @@ ARGUMENT_LUA_TYPES :: [Argument]string {
 @(private, rodata)
 file_alternatives := [?][2]Argument{{.Program, .Command_File}, {.Text, .Text_File}, {.File, .Layout}}
 
-// The argument the command also accepts in place of `argument`, which then stops being required:
-// the file form of a value, or the value a file form stands for.
 @(require_results)
 argument_alternative :: proc(command: ^Command, argument: Argument) -> (Argument, bool) {
 	for pair in file_alternatives {
@@ -375,14 +369,12 @@ invocation :: proc(id: Command_Id, focus: bool) -> Invocation {
 	return {id = id, ratio = SPLIT_DEFAULT.ratio, focus = focus}
 }
 
-// The direction the invocation names, or none when it was not given and the pane's longer side decides.
 @(require_results)
 given_direction :: proc(invocation: Invocation) -> Maybe(layout.Direction) {
 	if .Direction not_in invocation.given {return nil}
 	return invocation.direction
 }
 
-// A direction word, such as `left`.
 @(require_results)
 parse_direction :: proc(word: string) -> (layout.Direction, bool) {
 	@(static, rodata)
@@ -401,7 +393,6 @@ parse_ratio :: proc(text: string) -> (f32, bool) {
 	return ratio, true
 }
 
-// The argument an option names, such as Directory for --cwd.
 @(private, require_results)
 option_argument :: proc(option: string) -> (Argument, bool) {
 	for grammar, argument in argument_grammar {
@@ -410,7 +401,6 @@ option_argument :: proc(option: string) -> (Argument, bool) {
 	return {}, false
 }
 
-// Where an invocation keeps a path argument; nil for an argument that names no path.
 @(private)
 argument_path :: proc(invocation: ^Invocation, argument: Argument) -> ^string {
 	switch argument {
@@ -447,14 +437,12 @@ invocation_paths_resolve :: proc(
 	return nil
 }
 
-// How a diagnostic names an argument: its option, or its positional form.
 @(private)
 argument_name :: proc(argument: Argument) -> string {
 	grammar := argument_grammar[argument]
 	return grammar.option != "" ? grammar.option : grammar.usage
 }
 
-// Writes how usage shows an argument, such as `--ratio 0.05-0.95`.
 argument_write :: proc(b: ^strings.Builder, argument: Argument) {
 	strings.write_string(b, argument_grammar[argument].option)
 	strings.write_string(b, argument_grammar[argument].usage)
@@ -471,7 +459,6 @@ argument_description :: proc(argument: Argument) -> string {
 	return description
 }
 
-// The help for one of the command's arguments: the command's own note over the shared wording.
 @(require_results)
 argument_help :: proc(command: ^Command, argument: Argument) -> Argument_Help {
 	help := argument_grammar[argument].help
@@ -672,7 +659,6 @@ parse_invocation_with_program :: proc(
 	return result, {}
 }
 
-// The command's grammar on one line, such as `pane.send [--pane <pane>] [--enter] <text>`.
 @(require_results)
 usage :: proc(command: ^Command, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)

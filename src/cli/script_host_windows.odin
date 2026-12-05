@@ -56,7 +56,6 @@ Event_Stream :: struct {
 	lines:  [dynamic]string,
 }
 
-// Runs `aio exec`: an action by name over the pipe, or a script until it has nothing left to do.
 @(private, require_results)
 exec_run :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 	if o.exec.target == .Action {return exec_action(o, pipe, caller)}
@@ -232,7 +231,6 @@ exec_report :: proc(s: ^scripting.State, fail_fast: bool) -> bool {
 	return fail_fast && len(errors) > 0
 }
 
-// Hands the received event lines the script still wants to it.
 @(private)
 exec_deliver :: proc(s: ^scripting.State, host: ^Script_Host) {
 	stream := host.stream
@@ -255,7 +253,6 @@ exec_deliver :: proc(s: ^scripting.State, host: ^Script_Host) {
 	clear(&host.received)
 }
 
-// Runs one action or command by name with the arguments as its fields and prints its result.
 @(private, require_results)
 exec_action :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 	args, problem := exec_args(o.exec, context.temp_allocator)
@@ -289,7 +286,6 @@ exec_action :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 	return status
 }
 
-// Backend.command: one command over the pipe as the pane the script acts for, in aio's directory.
 @(private)
 host_command :: proc(data: rawptr, pane: u32, name, fields, origin: string) -> string {
 	host := (^Script_Host)(data)
@@ -323,7 +319,6 @@ unreachable_reply :: proc(status: cli_protocol.Status) -> string {
 	return strings.to_string(b)
 }
 
-// Backend.interest: subscribes again only when the script wants a kind the stream lacks.
 @(private)
 host_interest :: proc(data: rawptr, kinds: events.Kinds) {
 	host := (^Script_Host)(data)
@@ -340,7 +335,6 @@ host_log :: proc(_: rawptr, level, message: string) {
 	fmt.eprintfln("%s: %s", level, message)
 }
 
-// Subscribes one connection to the kinds in host.subscribed and starts its reader.
 @(private)
 stream_open :: proc(host: ^Script_Host) {
 	client, status := connect_verified(host.pipe, context.allocator)
@@ -382,7 +376,6 @@ stream_open :: proc(host: ^Script_Host) {
 	host.stream = stream
 }
 
-// Stops the reader, closes the connection and drops lines the script did not take.
 @(private)
 stream_close :: proc(host: ^Script_Host) {
 	stream := host.stream
@@ -486,7 +479,6 @@ config_check_run :: proc(o: Options, pipe: string) -> cli_protocol.Status {
 	return status
 }
 
-// The init.lua a running, verified AIODev loads, or "" when none answers; config check needs none.
 @(private, require_results)
 config_lua_path :: proc(pipe: string) -> string {
 	client, status := connect_verified(pipe, probe = true)

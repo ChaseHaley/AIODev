@@ -67,7 +67,6 @@ NAMES :: [Kind]string {
 	.App_Quitting         = "app.quitting",
 }
 
-// The kind a dotted name such as "pane.exited" names.
 @(require_results)
 kind_named :: proc(name: string) -> (Kind, bool) {
 	names := NAMES
@@ -193,7 +192,6 @@ take :: proc(q: ^Queue) -> Batch {
 	return batch
 }
 
-// Frees a taken batch's fields and storage.
 release :: proc(q: ^Queue, batch: ^Batch) {
 	for event in batch.list {delete(event.fields, batch.allocator)}
 	delete(batch.list)

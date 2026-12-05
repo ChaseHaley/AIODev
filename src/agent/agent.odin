@@ -24,7 +24,6 @@ HARNESS_NAMES :: [Harness]string {
 	.Agy    = "agy",
 }
 
-// The harness a program's canonical name names; None for any other program.
 harness_named :: proc(name: string) -> Harness {
 	names := HARNESS_NAMES
 	for harness in Harness {
@@ -67,8 +66,6 @@ session_id_valid :: proc(id: string) -> bool {
 	return true
 }
 
-// The command that resumes `session` the way `launch` started its program, in `allocator`. A line
-// past RESUME_LINE_LIMIT keeps only the session.
 resume_line :: proc(launch: Launch, session: string, allocator := context.allocator) -> string {
 	names := HARNESS_NAMES
 	b := strings.builder_make(allocator)

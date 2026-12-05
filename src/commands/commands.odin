@@ -181,12 +181,10 @@ find_by_key :: proc(
 	return fallback
 }
 
-// Whether two shortcuts are one binding: the same key and the same binding modifiers.
 shortcut_equal :: proc(a, b: input.Shortcut) -> bool {
 	return a.key == b.key && normalized(a.modifiers) == normalized(b.modifiers)
 }
 
-// Whether two sets bind the same shortcuts in the same order.
 shortcut_set_equal :: proc(a, b: Shortcut_Set) -> bool {
 	if a.count != b.count {return false}
 	for i in 0 ..< a.count {
@@ -268,7 +266,6 @@ register :: proc(registry: ^Registry, command: Command) -> Error {
 	return .None
 }
 
-// A runtime command's name is one unqualified word, so it cannot take a built-in's dotted name.
 @(require_results)
 runtime_name_valid :: proc(name: string) -> bool {
 	return len(name) != 0 && strings.index_byte(name, '.') < 0
@@ -564,7 +561,6 @@ shortcut_alternatives_text :: proc(alternatives: []string, allocator := context.
 	return text
 }
 
-// The stored text of a set: its labels in order, joined by SHORTCUT_SEPARATOR.
 @(require_results)
 shortcut_set_text :: proc(set: Shortcut_Set, allocator := context.allocator) -> string {
 	labels := make([]string, set.count, context.temp_allocator)

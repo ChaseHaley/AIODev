@@ -146,7 +146,6 @@ query_chord :: proc(text: string) -> (modifiers: input.Modifiers, key: input.Key
 	if modifier, named := query_modifier(strings.trim_right(rest, QUERY_SEPARATORS)); named {
 		return modifiers + {modifier}, {}, false, true
 	}
-	// Modifier words written against the key: `alt8`, `ctrlshiftc`.
 	glued: for {
 		for entry in QUERY_MODIFIER_WORDS {
 			if len(rest) > len(entry.word) && strings.equal_fold(rest[:len(entry.word)], entry.word) {
@@ -252,8 +251,6 @@ shortcut_query_match :: proc(q: ^Shortcut_Query, shortcut: input.Shortcut) -> Sh
 	return {}
 }
 
-// The chord a query names in full: its key with a held modifier or the leader, which a binding needs
-// for a typing key. False when the query names no such chord.
 shortcut_query_chord :: proc(q: ^Shortcut_Query) -> (input.Shortcut, bool) {
 	if !q.chord || !q.keyed || q.modifiers & {.Control, .Alt, .Super, .Leader} == {} {return {}, false}
 	return {q.key, q.modifiers}, true
@@ -381,7 +378,6 @@ shortcut_free :: proc(registry: ^Registry, chord: input.Shortcut, leader: Maybe(
 	return true
 }
 
-// The byte offsets of a label's matched parts, written to `out`, for drawing them highlighted.
 shortcut_hit_positions :: proc(label: string, hit: Shortcut_Hit, out: []int) -> []int {
 	count := 0
 	rest := label

@@ -33,7 +33,6 @@ FORMAT_WORDS := [Format]string {
 	.Json = "json",
 }
 
-// The caller, format and directory words that precede the command.
 HEADER_LENGTH :: 3
 
 // The command whose reply is AIODev's command catalogue; aio's `commands` and `help` ask it.
@@ -64,8 +63,6 @@ BUILD_KIND :: #config(AIO_BUILD_KIND, "development")
 // for any other build.
 BUILD_VERSION :: #config(AIO_BUILD_VERSION, "")
 
-// A build as `aio version` names it: `0.10.0 (4dc71c8, release)`, or `dev (510462e+dirty, verify)`
-// for a build without a release version.
 @(require_results)
 build_text :: proc(version, id, kind: string, allocator := context.allocator) -> string {
 	return fmt.aprintf("%s (%s, %s)", version != "" ? version : "dev", id, kind, allocator = allocator)
@@ -78,7 +75,6 @@ Request :: struct {
 	// aio's working directory, against which AIODev resolves relative path arguments; "" leaves
 	// them as given.
 	directory: string,
-	// The command name and its arguments.
 	command:   []string,
 }
 
@@ -109,13 +105,11 @@ request_decode :: proc(args: []string) -> (Request, bool) {
 	return {}, false
 }
 
-// The reply to a request: ok exactly when the status is Ok.
 @(require_results)
 response :: proc(status: Status, text: string) -> control.Response {
 	return {ok = status == .Ok, text = text, status = u8(status)}
 }
 
-// The exit status a reply carries. A reply without one maps ok to Ok and anything else to Failed.
 @(require_results)
 response_status :: proc(r: control.Response) -> Status {
 	if r.status != 0 {return Status(r.status)}

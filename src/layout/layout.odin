@@ -18,7 +18,6 @@ Content :: struct {
 	id:   u32,
 }
 
-// The key a content's kind and id make, for places that identify content by one number.
 @(require_results)
 content_key :: proc(content: Content) -> u64 {
 	return u64(content.kind) << 32 | u64(content.id)
@@ -72,7 +71,6 @@ direction_parts :: proc(direction: Direction) -> (axis: Axis, before: bool) {
 	return .Horizontal, false
 }
 
-// The direction a side placed `before` or after along `axis` points; the inverse of direction_parts.
 @(private, require_results)
 direction_of :: proc(axis: Axis, before: bool) -> Direction {
 	if axis == .Horizontal {return before ? .Left : .Right}
@@ -243,7 +241,6 @@ parent_of :: proc(l: ^Layout, child: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// Hangs `replacement` where `child` hung from `parent`, or makes it the root when `child` had no parent.
 @(private)
 node_replace :: proc(l: ^Layout, parent, child, replacement: Node_Id) {
 	if parent == INVALID_NODE {
@@ -297,16 +294,12 @@ insert_beside :: proc(
 	return wrap(l, node, axis, before, beside_ratio(share, before), content, join_slot)
 }
 
-// The ratio of a split that gives `share` to a new side placed before or after the other; a split's ratio
-// is its first side's share.
 @(private)
 beside_ratio :: proc(share: f32, before: bool) -> f32 {
 	part := split_share_clamp(share)
 	return split_share_clamp(before ? part : 1 - part)
 }
 
-// Where a pane sits against the rest of its parent split: the sibling node, the split's axis,
-// whether the pane comes first, and the pane's share. False for a lone root pane.
 placement :: proc(
 	l: ^Layout,
 	node: Node_Id,
@@ -327,7 +320,6 @@ placement :: proc(
 	return sibling, s.axis, before, share, true
 }
 
-// Sets the pane's share, rather than the split's first side's share.
 @(require_results)
 set_ratio :: proc(l: ^Layout, node: Node_Id, share: f32) -> bool {
 	parent := parent_of(l, node)
@@ -346,12 +338,10 @@ pane_content :: proc(l: ^Layout, node: Node_Id) -> (Content, bool) {
 	return pane.content, is_pane
 }
 
-// The content of the focused pane; false when nothing holds focus.
 focused_content :: proc(l: ^Layout) -> (Content, bool) {
 	return pane_content(l, l.focus)
 }
 
-// Appends the content of every pane under `node`, first to second.
 contents :: proc(l: ^Layout, node: Node_Id, out: ^[dynamic]Content) {
 	if int(node) >= len(l.nodes) {return}
 	switch n in l.nodes[node] {
@@ -366,7 +356,6 @@ contents :: proc(l: ^Layout, node: Node_Id, out: ^[dynamic]Content) {
 	}
 }
 
-// The first pane under `id` other than `not`, or INVALID_NODE.
 @(require_results)
 pane_other :: proc(l: ^Layout, id, not: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -383,7 +372,6 @@ pane_other :: proc(l: ^Layout, id, not: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
-// The smallest node whose panes are exactly `group`, in any order, or INVALID_NODE.
 find_group :: proc(l: ^Layout, group: []Content) -> Node_Id {
 	if len(group) == 0 || l.root == INVALID_NODE || int(l.root) >= len(l.nodes) {return INVALID_NODE}
 	found := INVALID_NODE
@@ -411,7 +399,6 @@ group_match :: proc(l: ^Layout, node: Node_Id, group: []Content, found: ^Node_Id
 	return count
 }
 
-// Adds a new pane for `content` beside `node`; `ratio` is the first side's share.
 @(private, require_results)
 wrap :: proc(
 	l: ^Layout,
@@ -497,7 +484,6 @@ node_join :: proc(
 	return added
 }
 
-// Places a moved pane beside `target`, taking half the space they then divide.
 @(private)
 place_pane :: proc(
 	l: ^Layout,
@@ -510,8 +496,6 @@ place_pane :: proc(
 	return node_wrap(l, target, pane, axis, before, 0.5, join_slot)
 }
 
-// Splits the pane at `node`; the new pane takes `ratio` on the `direction` side. With `join_slot` the new
-// pane joins the slot `node` is in, even when `node` is the slot itself.
 @(require_results)
 split_direction :: proc(
 	l: ^Layout,
@@ -554,8 +538,6 @@ swap :: proc(l: ^Layout, first, second: Node_Id) -> bool {
 	return true
 }
 
-// Trades the places of the stacks rooted at `a` and `b`, whose panes keep their nodes; each place keeps its
-// marks, as swap's slots do.
 @(private)
 stacks_trade :: proc(l: ^Layout, a, b: Node_Id) {
 	a_parent, b_parent := parent_of(l, a), parent_of(l, b)
@@ -621,7 +603,6 @@ shown_count :: proc(l: ^Layout, id: Node_Id) -> int {
 	return 0
 }
 
-// Whether both sides of a split take space, which is what gives it a divider and a ratio that shows.
 @(private)
 split_divides :: proc(l: ^Layout, s: Split) -> bool {
 	return first_shown(l, s.first) != INVALID_NODE && first_shown(l, s.second) != INVALID_NODE
@@ -771,7 +752,6 @@ nearest_toward :: proc(rects: []Pane_Rect, from: int, direction: Direction) -> i
 	return beside >= 0 ? beside : past
 }
 
-// Where `r` starts and ends along `axis`.
 @(private, require_results)
 span :: proc(r: Rect, axis: Axis) -> (start, end: f32) {
 	if axis == .Horizontal {return r.x, r.x + r.width}
@@ -922,8 +902,6 @@ dividers_shown :: proc(l: ^Layout, g: Geometry, shows: Pane_Zoom, out: ^[dynamic
 	floats_dividers(l, g.floating, g.gap, g.header, out, g.stack)
 }
 
-// Places the tiled panes, each stack's shown tab framed by `frame`, and adds where those stacks draw to
-// `stacks` when given; floats_place adds the floating panes above them.
 compute :: proc(
 	l: ^Layout,
 	area: Rect,
@@ -1069,7 +1047,6 @@ node_area :: proc(
 	return {}, false
 }
 
-// The area `target` takes in the tabs of the stack run at `id`, each filling `inside`.
 @(private, require_results)
 tab_area :: proc(
 	l: ^Layout,
@@ -1196,7 +1173,6 @@ balance_run :: proc(l: ^Layout, id: Node_Id, axis: Axis) {
 	balance_run(l, s.second, axis)
 }
 
-// Gives every region in the divider's same-axis run an equal share; other layout regions keep their sizes.
 @(require_results)
 balance_related :: proc(l: ^Layout, node: Node_Id) -> bool {
 	if int(node) >= len(l.nodes) {return false}
@@ -1270,8 +1246,6 @@ dock_pane :: proc(
 	return added, true
 }
 
-// Adds a pane for `content` along an edge of the whole tiling, taking half of it: dock_pane for a pane that
-// does not exist yet.
 @(require_results)
 dock_content :: proc(
 	l: ^Layout,
@@ -1285,7 +1259,6 @@ dock_content :: proc(
 	return wrap(l, l.root, axis, before, 0.5, content)
 }
 
-// Whether `node` lies under `region`.
 @(private, require_results)
 node_holds :: proc(l: ^Layout, region, node: Node_Id) -> bool {
 	for x := node; x != INVALID_NODE; x = parent_of(l, x) {

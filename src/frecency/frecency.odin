@@ -25,7 +25,6 @@ score :: proc(u: Usage, now: i64) -> f64 {
 	return u.weight * math.pow(2, -age / HALF_LIFE)
 }
 
-// The usage after one more use at `now`.
 use :: proc(u: Usage, now: i64) -> Usage {
 	return {count = u.count + 1, last = max(now, u.last), weight = score(u, now) + 1}
 }

@@ -77,7 +77,6 @@ turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 	return .Ok
 }
 
-// Whether the recording marker names an AIODev process that is still running.
 @(private, require_results)
 recording_live :: proc(directory: string) -> bool {
 	marker, join_error := filepath.join({directory, turns.RECORDING_MARKER}, context.temp_allocator)

@@ -15,8 +15,6 @@ join :: proc(args: []string, allocator := context.allocator) -> (string, runtime
 	return join_program(args[0], args[1:], allocator)
 }
 
-// Joins a program and the arguments after it, which a command line names first; join is this over an
-// argument list, for a caller that already holds the program apart.
 @(require_results)
 join_program :: proc(
 	program: string,

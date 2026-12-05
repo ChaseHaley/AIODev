@@ -109,7 +109,6 @@ exec_options :: proc(o: Options) -> (Options, string) {
 	return o, ""
 }
 
-// A script file ends in .lua or names a directory; any other word names an action.
 @(require_results)
 script_path :: proc(word: string) -> bool {
 	extension :: ".lua"
@@ -144,7 +143,6 @@ duration_ms :: proc(text: string) -> (int, bool) {
 	return count * unit, true
 }
 
-// Config check reads its own options after the check word.
 @(require_results)
 config_options :: proc(o: Options) -> (Options, string) {
 	o := o
@@ -236,7 +234,6 @@ json_quote :: proc(b: ^strings.Builder, text: string) {
 	strings.write_byte(b, '"')
 }
 
-// What exec prints for a result: the JSON as given, or indented with --json; "" for no result.
 @(require_results)
 exec_result_text :: proc(value: string, indent: bool, allocator := context.allocator) -> string {
 	if value == "" || !indent {return value}
@@ -316,7 +313,6 @@ json_space_end :: proc(text: string, from: int) -> int {
 	return i
 }
 
-// The index after the string starting at the quote at `from`.
 @(private, require_results)
 json_string_end :: proc(text: string, from: int) -> int {
 	i := from + 1
@@ -333,7 +329,6 @@ json_string_end :: proc(text: string, from: int) -> int {
 	return len(text)
 }
 
-// The index after the value starting at `from`.
 @(private, require_results)
 json_value_end :: proc(text: string, from: int) -> int {
 	if from >= len(text) {return from}

@@ -102,7 +102,6 @@ start :: proc() -> cli_protocol.Status {
 	return status
 }
 
-// The process image `name` in `folder`, as verify_server checks it.
 @(private, require_results)
 server_identity :: proc(
 	folder, name: string,
@@ -117,7 +116,6 @@ server_identity :: proc(
 	return {image = image}, true
 }
 
-// Checks the connected server against SERVER_NAME, then SERVER_ALTERNATE, in `folder`.
 @(private, require_results)
 verify_beside :: proc(client: ^control.Client, folder: string) -> control.Error {
 	identity, identity_ok := server_identity(folder, SERVER_NAME, context.temp_allocator)
@@ -228,7 +226,6 @@ own_build :: proc() -> string {
 // AIODev is unreachable; under --json the reply's text holds both lines.
 @(private, require_results)
 version :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
-	// aio prints its own build before it asks AIODev's.
 	delegate_before_acting(pipe)
 	own := own_build()
 	line := fmt.tprintf("aio %s", own)
@@ -269,7 +266,6 @@ send :: proc(pipe: string, request: []string, check_build: bool) -> (control.Res
 	return send_on(&client, request, check_build)
 }
 
-// One request on a verified connection; see send.
 @(private, require_results)
 send_on :: proc(
 	client: ^control.Client,
@@ -462,7 +458,6 @@ wait :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 	start := time.tick_now()
 	// The build is checked once, not on every poll.
 	check_build := true
-	// The screen's digest when it last changed, and when that poll saw it.
 	screen: u64
 	changed := start
 	for polls := 0;; polls += 1 {

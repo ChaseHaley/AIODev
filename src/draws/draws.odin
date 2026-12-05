@@ -23,7 +23,6 @@ KIND_WORDS := [Kind]string {
 	.Glyph = "glyph",
 }
 
-// The named kinds joined for help and error text, such as "rect or glyph" or "rect|glyph".
 @(require_results)
 kind_names :: proc(separator: string, allocator := context.allocator) -> string {
 	b, err := strings.builder_make(allocator)
@@ -38,7 +37,6 @@ kind_names :: proc(separator: string, allocator := context.allocator) -> string 
 	return strings.to_string(b)
 }
 
-// The kind a `--kind` word names; All is not a word.
 @(require_results)
 kind_named :: proc(word: string) -> (Kind, bool) {
 	if word == "" {return .All, false}
@@ -106,7 +104,6 @@ channel :: proc(v: f32) -> u8 {
 	return u8(math.round(clamp(v, 0, 1) * 255))
 }
 
-// rounded turns f32 geometry into the integer client pixels the report prints.
 @(private, require_results)
 rounded :: proc(v: f32) -> int {
 	return int(math.round(v))

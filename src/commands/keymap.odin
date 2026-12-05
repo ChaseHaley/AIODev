@@ -67,13 +67,11 @@ Keymap_Conflict :: struct {
 BINDING_SOURCE_DEFAULTS :: "defaults"
 BINDING_SOURCE_SETTINGS :: "settings"
 
-// The source text for a binding: "file:line", or BINDING_SOURCE_DEFAULTS when line is 0.
 @(require_results)
 binding_source_text :: proc(file: string, line: int) -> string {
 	return line > 0 ? fmt.tprintf("%s:%d", file, line) : BINDING_SOURCE_DEFAULTS
 }
 
-// The file and line binding_source_text wrote; a name without a line comes back whole with 0.
 @(require_results)
 binding_source_file :: proc(source: string) -> (file: string, line: int) {
 	colon := strings.last_index_byte(source, ':')

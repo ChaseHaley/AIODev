@@ -77,7 +77,6 @@ HARNESS_HOOKS :: [Harness]Harness_Hooks {
 	},
 }
 
-// Every harness installs this many turn hooks, one per kind.
 TURN_HOOK_COUNT :: 5
 #assert(TURN_HOOK_COUNT == len(turns.Hook_Kind))
 
@@ -122,7 +121,6 @@ turn_hook_words :: proc(harness: Harness, word: turns.Hook_Kind) -> string {
 	return fmt.tprintf("turn-hook %s %s", harness_hook_word(harness), words[word])
 }
 
-// The command a harness runs for one of its turn hooks, quoting `program` as its shell needs.
 @(require_results)
 turn_hook_command :: proc(
 	harness: Harness,
@@ -135,7 +133,6 @@ turn_hook_command :: proc(
 	return fmt.aprintf(`%s"%s" %s`, call, program, turn_hook_words(harness, word), allocator = allocator)
 }
 
-// Whether AIODev installs hooks for `harness`: its row of the table names the word its hooks pass.
 harness_hooked :: proc(harness: Harness) -> bool {
 	hooks := HARNESS_HOOKS
 	return hooks[harness].hook != .None
@@ -153,14 +150,12 @@ harness_hooks_directory :: proc(harness: Harness) -> string {
 	return path
 }
 
-// A harness's settings folder and the file in it, laid out as the table says.
 @(require_results)
 harness_hooks_file :: proc(harness: Harness) -> (directory, file: string, layout: Hooks_Layout) {
 	hooks := HARNESS_HOOKS
 	return harness_hooks_directory(harness), hooks[harness].file, hooks[harness].layout
 }
 
-// The command a harness runs to record its session, quoted as its shell needs.
 @(require_results)
 session_hook_command :: proc(harness: Harness, program: string, allocator := context.allocator) -> string {
 	hooks, names := HARNESS_HOOKS, HARNESS_NAMES
@@ -288,8 +283,6 @@ handler_runs :: proc(handler: json.Object, command: string) -> bool {
 	return is_string && string(text) == command
 }
 
-// Where `insertion` goes at the start of the object or array opening at `open`, and the insertion with
-// the comma that separates it from the members already there.
 @(private)
 container_insert :: proc(body: string, open: int, insertion: string) -> (int, string) {
 	next := skip_space(body, open + 1)
@@ -314,7 +307,6 @@ member_value :: proc(body: string, open: int, key: string) -> (int, bool) {
 	return 0, false
 }
 
-// The index just past the value starting at `i`.
 @(private)
 value_end :: proc(body: string, i: int) -> int {
 	if i >= len(body) {return i}
@@ -341,7 +333,6 @@ value_end :: proc(body: string, i: int) -> int {
 	return j
 }
 
-// The index just past the string whose opening quote is at `i`.
 @(private)
 string_end :: proc(body: string, i: int) -> int {
 	for j := i + 1; j < len(body); j += 1 {

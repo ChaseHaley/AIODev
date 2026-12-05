@@ -35,7 +35,6 @@ hook_session :: proc(harness: Harness, payload: []u8) -> (session: string, repea
 	return session, harness == .Agy && input.invocation > 0, session_id_valid(session)
 }
 
-// The record's file text, in `allocator`.
 record_encode :: proc(record: Record, allocator := context.allocator) -> (string, bool) {
 	data, err := json.marshal(record, {}, allocator)
 	return string(data), err == nil
@@ -50,7 +49,6 @@ record_parse :: proc(data: []u8) -> (Record, bool) {
 	return record, harness_named(record.harness) != .None && session_id_valid(record.session)
 }
 
-// Whether the record was written under the pane's agent process `program`.
 record_owned :: proc(record: Record, harness: Harness, program: u32) -> bool {
 	if harness_named(record.harness) != harness || program == 0 {return false}
 	for id in record.processes {

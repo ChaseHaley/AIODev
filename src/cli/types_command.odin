@@ -48,9 +48,7 @@ LUARC_STATE_WORDS := [Luarc_State]string {
 }
 
 Types_Written :: struct {
-	// The definition file, <folder>\types\aio.lua.
 	path:  string,
-	// <folder>\.luarc.json and what became of it.
 	luarc: string,
 	state: Luarc_State,
 }

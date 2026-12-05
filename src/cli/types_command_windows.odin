@@ -7,7 +7,6 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 
-// The reply `aio --json types` prints.
 @(private)
 Types_Reply :: struct {
 	ok:               bool,
@@ -93,7 +92,6 @@ types_run :: proc(o: Options, pipe, caller: string) -> cli_protocol.Status {
 	return .Ok
 }
 
-// Reports a failure, as a reply object under --json, and returns its status.
 @(private, require_results)
 types_fail :: proc(o: Options, status: cli_protocol.Status, problem: string) -> cli_protocol.Status {
 	if !o.json {

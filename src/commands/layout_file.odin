@@ -8,7 +8,6 @@ import "core:math"
 import "core:path/filepath"
 import "core:strings"
 
-// The largest layout file layout.apply reads, in bytes.
 LAYOUT_FILE_SIZE_MAX :: 1 << 20
 
 // The most panes one layout may open. Building a run of n panes gives each new pane the share of the
