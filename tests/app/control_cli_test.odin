@@ -44,13 +44,13 @@ cli_pipe_failure_waits_for_control_enabled_to_change :: proc(t: ^testing.T) {
 	cli_sync_quietly(&state)
 	_, failed := state.cli.(app.Cli_Pipe_Failed)
 	testing.expect(t, failed)
-	testing.expect_value(t, state.notices.next_id, 1)
+	testing.expect_value(t, len(state.notices.items), 1)
 
 	control.destroy(squatter)
 	cli_sync_quietly(&state)
 	_, failed = state.cli.(app.Cli_Pipe_Failed)
 	testing.expect(t, failed, "a sync without a change to control.enabled must not retry")
-	testing.expect_value(t, state.notices.next_id, 1)
+	testing.expect_value(t, len(state.notices.items), 1)
 
 	state.settings.control.enabled = false
 	app.control_cli_sync(&state)
@@ -59,7 +59,7 @@ cli_pipe_failure_waits_for_control_enabled_to_change :: proc(t: ^testing.T) {
 	app.control_cli_sync(&state)
 	_, running := state.cli.(^control.Server)
 	testing.expect(t, running, "turning control.enabled off and on starts the pipe again")
-	testing.expect_value(t, state.notices.next_id, 1)
+	testing.expect_value(t, len(state.notices.items), 1)
 }
 
 @(private = "file")

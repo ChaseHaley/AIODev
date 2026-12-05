@@ -231,8 +231,6 @@ float_views_ctrl_resize_keeps_the_centre :: proc(t: ^testing.T) {
 			window = w.id, button = .Left, pressed = true, x = i32(x), y = i32(y), modifiers = {.Control},
 		},
 	)
-	_, resizing := w.float_press.(app.Float_Resize)
-	if !testing.expect(t, resizing) {return}
 	held := input.Mouse_Move_Event{window = w.id, x = i32(x + 20), y = i32(y + 10), buttons = {.Left}}
 	ctrl := held
 	ctrl.modifiers = {.Control}

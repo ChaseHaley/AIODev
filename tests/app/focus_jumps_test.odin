@@ -20,7 +20,6 @@ focus_jumps_walk_back_and_forward :: proc(t: ^testing.T) {
 	j: app.Focus_Jumps
 	defer app.focus_jumps_destroy(&j)
 	for id in ([]u32{1, 2, 2, 3}) {app.focus_jumps_note(&j, shell(id))}
-	testing.expect_value(t, len(j.entries), 3)
 	jump, ok := app.focus_jumps_step(&j, -1, jumps_all_reachable, nil)
 	testing.expect(t, ok && jump == shell(2))
 	jump, ok = app.focus_jumps_step(&j, -1, jumps_all_reachable, nil)
@@ -40,10 +39,10 @@ focus_jumps_new_focus_drops_forward_path :: proc(t: ^testing.T) {
 	for id in ([]u32{1, 2, 3}) {app.focus_jumps_note(&j, shell(id))}
 	_, _ = app.focus_jumps_step(&j, -1, jumps_all_reachable, nil)
 	app.focus_jumps_note(&j, shell(4))
-	testing.expect_value(t, len(j.entries), 3)
-	testing.expect_value(t, j.entries[2], shell(4))
 	_, ok := app.focus_jumps_step(&j, 1, jumps_all_reachable, nil)
 	testing.expect(t, !ok)
+	jump, back := app.focus_jumps_step(&j, -1, jumps_all_reachable, nil)
+	testing.expect(t, back && jump == shell(2), "the new focus drops the forward path")
 }
 
 @(test)
@@ -53,7 +52,6 @@ focus_jumps_skip_closed_panes :: proc(t: ^testing.T) {
 	for id in ([]u32{1, 2, 3}) {app.focus_jumps_note(&j, shell(id))}
 	jump, ok := app.focus_jumps_step(&j, -1, jumps_skip_two, nil)
 	testing.expect(t, ok && jump == shell(1))
-	testing.expect_value(t, len(j.entries), 2)
 	jump, ok = app.focus_jumps_step(&j, 1, jumps_skip_two, nil)
 	testing.expect(t, ok && jump == shell(3))
 }
@@ -71,13 +69,26 @@ focus_jumps_replace_keeps_the_pane_in_place :: proc(t: ^testing.T) {
 	app.focus_jumps_note(&j, app.focus_jump_of(&first, settings))
 	app.focus_jumps_note(&j, app.focus_jump_of(&second, settings))
 	app.focus_jumps_note(&j, shell(2))
-	testing.expect_value(t, len(j.entries), 4)
 
 	app.focus_jumps_replace(&j, &second, settings, markdown)
 	app.focus_jumps_replace(&j, &first, {.Terminal, 2}, {.Neovim, 3})
+	// Walking the path shows the replaced panes in the places they kept.
 	want := []app.Focus_Jump{shell(1), {settings, 1}, {content = markdown}, {content = {.Neovim, 3}}}
-	testing.expectf(t, slice.equal(j.entries[:], want), "entries %v, want %v", j.entries[:], want)
-	testing.expect_value(t, j.index, 3)
+	check :: proc(t: ^testing.T, j: ^app.Focus_Jumps, want: app.Focus_Jump) {
+		jump, ok := app.focus_jumps_step(j, -1, jumps_all_reachable, nil)
+		testing.expectf(t, ok && jump == want, "jump %v, want %v", jump, want)
+	}
+	check(t, &j, want[2])
+	check(t, &j, want[1])
+	_, forward := app.focus_jumps_step(&j, 1, jumps_all_reachable, nil)
+	testing.expect(t, forward)
+	jump, ok := app.focus_jumps_step(&j, 1, jumps_all_reachable, nil)
+	testing.expectf(t, ok && jump == want[3], "the later pane keeps its place: %v", jump)
+	check(t, &j, want[2])
+	check(t, &j, want[1])
+	check(t, &j, want[0])
+	_, back := app.focus_jumps_step(&j, -1, jumps_all_reachable, nil)
+	testing.expect(t, !back)
 }
 
 // What a tick does for the jump list after its events: linked windows follow their tabs, then the

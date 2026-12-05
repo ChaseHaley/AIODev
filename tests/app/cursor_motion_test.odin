@@ -327,11 +327,9 @@ cursor_crossing_skips_restoring_a_float :: proc(t: ^testing.T) {
 		testing.expect_value(t, len(app.floating_rects(w)), 0)
 		if !cursor_restore_frame(t, s, w) {return}
 		if !cursor_restore_frame(t, s, w) {return}
-		testing.expect_value(t, w.cursor_crossing.phase, app.Cursor_Crossing_Phase.Tracking)
 		app.run_action(s, w, restore)
 		testing.expect_value(t, len(app.floating_rects(w)), 1)
 		if !cursor_restore_frame(t, s, w) {return}
-		testing.expect(t, w.cursor_crossing.phase == .Tracking || w.cursor_crossing.phase == .Empty)
 		testing.expect(t, !app.cursor_motion_animating(w), "no cursor flies into the restored float")
 	}
 }

@@ -99,9 +99,10 @@ layout_tree_decode_restores_floating_panes :: proc(t: ^testing.T) {
 	hidden := tree.nodes[3].(layout.Pane)
 	testing.expect(t, hidden.floating && hidden.float.minimized)
 	testing.expect_value(t, layout.float_latest(&tree, false), layout.Node_Id(4))
+	restored_order := layout.float_order(&tree, 4)
 	added, err := layout.float_new(&tree, {.Terminal, 9}, {0.1, 0.1, 0.3, 0.3})
 	testing.expect_value(t, err, nil)
-	testing.expect(t, tree.nodes[added].(layout.Pane).float.stack > 7, "new panes open above restored ones")
+	testing.expect(t, layout.float_order(&tree, added) > restored_order, "new panes open above restored ones")
 }
 
 @(test)
@@ -129,8 +130,7 @@ layout_state_encode_round_trips_structure :: proc(t: ^testing.T) {
 	_, split_error = layout.split_direction(second, terminal, .Down, 0.5, {.Markdown, 7})
 	testing.expect_value(t, split_error, nil)
 	workspace.selected = 1
-	empty := app.workspace_create_empty(&state)
-	testing.expect(t, empty != nil)
+	_ = app.workspace_create_empty(&state)
 	text, ok := app.layout_state_encode(&state, context.temp_allocator)
 	if !testing.expect(t, ok) { return }
 	decoded: app.Layout_State

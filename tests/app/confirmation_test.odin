@@ -79,7 +79,7 @@ confirmation_both_subjects_advance_draw_fade_and_release_payload :: proc(t: ^tes
 		app.update_motion(state)
 		c.motion.started = time.tick_add(time.tick_now(), -200 * time.Millisecond)
 		app.update_motion(state)
-		testing.expect_value(t, c.motion.value, f32(1))
+		testing.expect(t, ui.presence_visible(c.presence), "the question is fully shown")
 		l := ui.confirm_layout(f32(w.width), f32(w.height), w.scale, c.extended, c.show_option)
 		app.handle_event(state, input.Mouse_Move_Event{
 			window = w.id, x = i32(l.accept.x + 10), y = i32(l.accept.y + 10),
@@ -108,7 +108,7 @@ confirmation_both_subjects_advance_draw_fade_and_release_payload :: proc(t: ^tes
 		state.animations = false
 		c = confirmation_open_subject(t, state, w, swap)
 		app.update_motion(state)
-		testing.expect_value(t, c.motion.value, f32(1))
+		testing.expect(t, ui.presence_visible(c.presence), "disabled motion still shows the question")
 		confirmation_test_key(state, w, .Escape)
 		app.update_motion(state)
 		testing.expect(t, ui.confirmation_shown(&w.confirmation) == nil)

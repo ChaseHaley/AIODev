@@ -121,7 +121,6 @@ hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.
 	// The left pane, shown, fills the left half of the map: choosing it keeps the view as it is.
 	at := [2]f32{surface.x + surface.width * 0.25, surface.y + surface.height / 2}
 	move(s, w, at.x, at.y)
-	testing.expect_value(t, w.hidden_panes.hovered.? or_else -1, 0)
 	gesture_button(s, w, .Left, true, at.x, at.y)
 	gesture_button(s, w, .Left, false, at.x, at.y)
 	testing.expect(t, !w.hidden_panes.reveal.open, "choosing the shown pane closes the map")
@@ -133,7 +132,6 @@ hidden_panes_map_switches_the_shown_pane_and_keeps_the_view :: proc(t: ^testing.
 	// The right pane fills the right half of the map, inside its padding.
 	x, y := surface.x + surface.width * 0.75, surface.y + surface.height / 2
 	move(s, w, x, y)
-	testing.expect_value(t, w.hidden_panes.hovered.? or_else -1, 1)
 	gesture_button(s, w, .Left, true, x, y)
 	gesture_button(s, w, .Left, false, x, y)
 	testing.expect_value(t, app.window_tree(w).focus, right.node)

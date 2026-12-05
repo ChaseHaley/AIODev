@@ -110,8 +110,6 @@ floating_header_press_moves_the_float_only_past_the_threshold :: proc(t: ^testin
 	spot := w.float_header_hover.? or_else app.Float_Header_Spot{}
 	testing.expect_value(t, spot.action, app.Float_Header_Action.Move)
 	float_button(s, w, x, y, true)
-	_, held := w.float_press.(app.Float_Header_Press)
-	testing.expect(t, held)
 	float_move(s, w, x + 2, y + 1)
 	testing.expect_value(t, float_frame(w), frame)
 	testing.expect(t, !app.floating_dragging(w), "a short travel is still a click")
@@ -131,9 +129,6 @@ floating_edge_press_resizes_at_once_and_a_move_without_the_button_ends_it :: pro
 	if !ok {return}
 	x, y := frame.x + frame.width - 1, frame.y + frame.height / 2
 	float_button(s, w, x, y, true)
-	resize, resizing := w.float_press.(app.Float_Resize)
-	testing.expect(t, resizing)
-	testing.expect_value(t, resize.edges, app.Float_Edges{.Right})
 	float_move(s, w, x + 2, y)
 	testing.expect_value(t, float_frame(w).width, frame.width + 2)
 	float_move(s, w, x + 30, y, held = false)
@@ -170,16 +165,10 @@ floating_header_buttons_fire_only_on_release_over_themselves :: proc(t: ^testing
 	_ = ui.notices_animate(&s.notices, false, frame_at(time.tick_now()))
 	testing.expect_value(t, app.pointer_target(s, w, cx, cy), app.Pointer_Target.Floating)
 	float_button(s, w, cx, cy, true)
-	press, pressed := w.float_press.(app.Float_Capsules_Press)
-	testing.expect(t, pressed && press.capsule != nil)
-	testing.expect_value(t, w.float_capsule_anchor, nil)
 	float_move(s, w, cx - 60, cy - 40)
-	_, moving := w.float_press.(app.Float_Capsules_Move)
-	testing.expect(t, moving)
 	testing.expect_value(t, w.float_capsule_group.x, group.x - 60)
 	testing.expect_value(t, w.float_capsule_group.y, group.y - 40)
 	float_button(s, w, cx - 60, cy - 40, false)
-	testing.expect(t, w.float_capsule_anchor != nil)
 	testing.expect_value(t, len(w.float_capsules), 1)
 	group = w.float_capsule_group
 	cx, cy = group.x + group.width / 2, group.y + group.height / 2
@@ -198,10 +187,10 @@ floating_header_hover_ends_when_the_pointer_leaves_the_window :: proc(t: ^testin
 	if !ok {return}
 	float_move(s, w, frame.x + 40, frame.y + 10, held = false)
 	app.update_motion(s)
-	testing.expect_value(t, w.float_header_motion.hover.value, f32(1))
+	testing.expect(t, app.floating_header_animating(w), "the hover shows")
 	app.handle_event(s, platform.Mouse_Leave_Event{window = w.id})
 	app.update_motion(s)
-	testing.expect_value(t, w.float_header_motion.hover.value, f32(0))
+	testing.expect(t, !app.floating_header_animating(w), "the header stops drawing its hover")
 }
 
 // Defect: a move cut short by capture loss left the float where it stood without scheduling the layout

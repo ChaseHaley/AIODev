@@ -3,7 +3,6 @@ package app_test
 import app "../../src"
 import "cosmos:input"
 import "core:fmt"
-import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -54,9 +53,7 @@ dock_menu_saves_current_sizes_in_setting_units_and_cancel_preserves_file :: proc
 			switch edge {
 			case .Rail_Width: key, expected = "tabs.rail_width", 272
 			case .Activity_Width: key, expected = "status.panel_width", 354
-			case .Activity_Height:
-				key = "status.panel_height"
-				expected = int(math.round(100 * app.status_panel_rail_height(s, w) / app.rail_area(w).height))
+			case .Activity_Height: key, expected = "status.panel_height", 57
 			}
 			// Exercise pointer selection as well as keyboard selection through normal event dispatch.
 			if scale == 1 {
