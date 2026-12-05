@@ -509,7 +509,7 @@ parse_options :: proc(args: []string, environment: string) -> (Options, string) 
 		j += 1
 		value := o.args[j]
 		switch option {
-		case "--pane":
+		case cli_protocol.PANE_OPTION_WORD:
 			if seen_pane || value == "" {return {}, "use --pane once with a pane"}
 			o.wait.pane, seen_pane = value, true
 		case "--text":
