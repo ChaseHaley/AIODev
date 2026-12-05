@@ -23,7 +23,6 @@ Upload_Error :: enum u8 {
 	Write_Failed,
 }
 
-// The extension of a PNG, JPEG, GIF or WebP image, read from its signature; "" for anything else.
 @(require_results)
 image_extension :: proc(data: []u8) -> string {
 	s := string(data)
@@ -40,8 +39,6 @@ image_extension :: proc(data: []u8) -> string {
 	return ""
 }
 
-// Saves an image as `<dir>/aiodev-<UTC yyyymmdd-hhmmss>-<seq>.<ext>`, after removing uploads older
-// than UPLOAD_KEEP, and returns the saved file's path.
 @(require_results)
 upload_save :: proc(
 	dir: string,
@@ -80,7 +77,6 @@ upload_save :: proc(
 	return full, .None
 }
 
-// Removes the uploads in `dir` last written before `now - UPLOAD_KEEP`; other files stay.
 upload_prune :: proc(dir: string, now: time.Time) {
 	files, err := os.read_all_directory_by_path(dir, context.temp_allocator)
 	if err != nil {return}

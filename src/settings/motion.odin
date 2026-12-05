@@ -150,7 +150,6 @@ motion_context_has_effect :: proc(c: Motion_Context) -> bool {
 	return c == .Split || c == .Close
 }
 
-// Indexed by motion.Effect; nil for a context without effects.
 motion_effect_names :: proc(c: Motion_Context) -> []string {
 	if !motion_context_has_effect(c) {return nil}
 	return MOTION_EFFECT_NAME[c][:]
@@ -178,7 +177,6 @@ motion_context_from_key :: proc(key: string) -> (Motion_Context, bool) {
 	return .Panes, false
 }
 
-// Whether `c` is `root` or lies below it in the context tree.
 @(private)
 motion_context_within :: proc(c, root: Motion_Context) -> bool {
 	at := c
@@ -199,7 +197,6 @@ motion_curve_builtin :: proc(name: string) -> bool {
 	return false
 }
 
-// A curve by name: a built-in, then one of the file's curves.
 motion_curve_find :: proc(s: ^Settings, name: string) -> (motion.Curve, bool) {
 	@(static, rodata)
 	builtins := motion.BUILTIN_CURVES
@@ -273,13 +270,11 @@ Motion_Spec :: struct {
 	effect:   Maybe(motion.Effect),
 }
 
-// Whether `token` reads as a duration, such as 160ms, or as a number missing its unit.
 @(private)
 motion_token_numeric :: proc(token: string) -> bool {
 	return len(token) > 0 && token[0] >= '0' && token[0] <= '9'
 }
 
-// Whether `token` names an effect of any context.
 @(private)
 motion_token_effect :: proc(token: string) -> bool {
 	for names in MOTION_EFFECT_NAME {
@@ -454,7 +449,6 @@ motion_resolve_specs :: proc(
 	return
 }
 
-// How long a resolved motion lasts at the global speed; zero when it is off.
 motion_duration :: proc(s: ^Settings, r: Motion_Resolved) -> time.Duration {
 	if !r.on {return 0}
 	return time.Duration(math.round(f64(r.duration) / s.motion.speed)) * time.Millisecond
@@ -527,7 +521,6 @@ motion_preset_index :: proc(s: ^Settings, name: string) -> int {
 	return -1
 }
 
-// A preset by name: a built-in, then one of the file's presets.
 @(private)
 motion_preset_find :: proc(s: ^Settings, name: string) -> (Motion_Preset, bool) {
 	@(static, rodata)
@@ -828,7 +821,6 @@ parse_motion_preset_key :: proc(
 	return name_error
 }
 
-// Reports each context whose curve names no curve; it inherits its curve instead.
 @(private, require_results)
 motion_finalize :: proc(s: ^Settings, diagnostics: ^[dynamic]Diagnostic) -> runtime.Allocator_Error {
 	for spec, c in s.motion.specs {
@@ -854,7 +846,6 @@ Motion_Curve_Remove :: struct {
 	name: string,
 }
 
-// Renames user curve `from` to `to`, and every context and saved preset naming it, in one revision.
 Motion_Curve_Rename :: struct {
 	from, to: string,
 }
@@ -866,7 +857,6 @@ Motion_Preset_Apply :: struct {
 	root: Motion_Context,
 }
 
-// Saves the current context values as user preset `name`, replacing one of that name.
 Motion_Preset_Save :: struct {
 	name: string,
 }
@@ -1071,7 +1061,6 @@ motion_preset_save :: proc(
 	return motion_edit_line(revision, key, motion_preset_text(model.motion.contexts), allocator)
 }
 
-// Removes a user curve or preset line.
 @(private, require_results)
 motion_line_remove :: proc(
 	model: ^Settings,

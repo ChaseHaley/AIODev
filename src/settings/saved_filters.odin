@@ -100,7 +100,6 @@ saved_filter_parse :: proc(text: string) -> (filter: Saved_Filter, valid: bool) 
 	return
 }
 
-// An id is SAVED_FILTER_ID_LEN lowercase hexadecimal digits.
 @(require_results)
 saved_filter_id_valid :: proc(id: string) -> bool {
 	if len(id) != SAVED_FILTER_ID_LEN {return false}
@@ -145,13 +144,11 @@ saved_filter_pattern_valid :: proc(pattern: string) -> bool {
 	return !strings.contains_any(pattern, SAVED_FILTER_PATTERN_FORBIDDEN)
 }
 
-// The text a token for `filter` carries and the field shows: its name, or its pattern while it has none.
 @(require_results)
 saved_filter_label :: proc(filter: Saved_Filter) -> string {
 	return filter.name == "" ? filter.pattern : filter.name
 }
 
-// The filter with id `id`, and its position; false when none.
 @(require_results)
 saved_filters_find_id :: proc(value, id: string) -> (filter: Saved_Filter, index: int, found: bool) {
 	cursor := saved_filters_scan(value)
@@ -174,7 +171,6 @@ saved_filters_find :: proc(value, label: string) -> (filter: Saved_Filter, index
 	return {}, -1, false
 }
 
-// The filter whose pattern is exactly `pattern`, and its position; false when none.
 @(require_results)
 saved_filters_find_pattern :: proc(
 	value, pattern: string,

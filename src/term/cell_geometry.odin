@@ -7,8 +7,6 @@ Grid_Extent :: struct {
 	padding_right, padding_bottom: u32,
 }
 
-// grid_extent reports the grid's pixel size and the surface padding beyond its right and bottom
-// edges. A grid larger than its surface reports no padding instead of wrapping around zero.
 @(require_results)
 grid_extent :: proc(g: Geometry) -> Grid_Extent {
 	width := u32(g.columns) * g.cell_width
@@ -30,13 +28,11 @@ cell_index :: proc(padding, cell: u32, value: f32, count: u16) -> int {
 	return clamp(int((value - f32(padding)) / f32(cell)), 0, int(count) - 1)
 }
 
-// cell_column returns the viewport column containing surface x, clamped to the grid.
 @(require_results)
 cell_column :: proc(g: Geometry, x: f32) -> int {
 	return cell_index(g.padding_left, g.cell_width, x, g.columns)
 }
 
-// cell_at returns the viewport cell containing the surface point, clamped to the grid.
 @(require_results)
 cell_at :: proc(g: Geometry, x, y: f32) -> (column, row: int) {
 	column = cell_index(g.padding_left, g.cell_width, x, g.columns)

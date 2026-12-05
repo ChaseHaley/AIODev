@@ -35,7 +35,6 @@ Custom_Theme_Field :: enum {
 	Glass,
 }
 
-// The settings key suffix that names each glass field, such as glass_frost.
 @(private, rodata)
 GLASS_FIELD_SUFFIX := [theme_api.Glass_Field]string {
 	.On = "glass",
@@ -81,7 +80,6 @@ glass_parse :: proc(
 	return 0, false, .Format
 }
 
-// The percent span a glass level's value takes.
 @(private)
 glass_limits :: proc(field: theme_api.Glass_Field) -> (minimum, maximum: int) {
 	if field == .Frost {return 10, 100}
@@ -370,7 +368,6 @@ parse_custom_theme_key :: proc(
 	return nil
 }
 
-// Adds the compiled-in default theme when no file or settings line defines its ID.
 @(private, require_results)
 theme_default_add :: proc(s: ^Settings) -> runtime.Allocator_Error {
 	if theme_api.find(s.themes[:], theme_api.DEFAULT_ID) != nil {return nil}
@@ -411,7 +408,6 @@ theme_display_name :: proc(s: ^Settings, id: string) -> string {
 	return id
 }
 
-// Whether `layer` is a theme defined in the settings file rather than a theme file.
 @(private, require_results)
 theme_layer_custom :: proc(layer: ^theme_api.Layer) -> bool {
 	return layer != nil && !layer.external
@@ -473,7 +469,6 @@ theme_base :: proc(s: ^Settings) -> theme_api.Theme {
 	return theme_api.default()
 }
 
-// Whether the active theme is defined in the settings file and so may be edited in place.
 theme_custom :: proc(s: ^Settings) -> bool {
 	return theme_layer_custom(theme_api.find(s.themes[:], s.theme.name))
 }

@@ -35,7 +35,6 @@ TOKEN_ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345678
 
 Token :: [TOKEN_LENGTH]u8
 
-// A new token from the system's secure random source.
 token_new :: proc() -> Token {
 	random: [32]u8
 	crypto.rand_bytes(random[:])
@@ -138,8 +137,7 @@ key_named :: proc(word: string) -> (key: Key, named: bool) {
 }
 
 // Parses a report whose mac the caller has verified with mac_valid, at the terminal's clock `now`.
-// Its time is checked before anything else, so a report out of the window is ignored whatever else it
-// holds. Rejected reports carry the owning pid, 0 when none is usable, and the time; only Accepted
+// Rejected reports carry the owning pid, 0 when none is usable, and the time; only Accepted
 // ones carry a command, in `allocator`.
 report_parse :: proc(
 	body: string,
@@ -218,7 +216,6 @@ command_valid :: proc(command: Command) -> bool {
 	return command.cwd == "" || text_valid(command.cwd) && path_absolute(command.cwd)
 }
 
-// A copy of `command` in `allocator`; false when memory runs out.
 command_clone :: proc(command: Command, allocator := context.allocator) -> (Command, bool) {
 	clone: Command
 	argv, argv_error := make([]string, len(command.argv), allocator)
@@ -268,7 +265,6 @@ command_decode :: proc(data: []u8, allocator := context.allocator) -> (Command, 
 	return command_clone(read, allocator)
 }
 
-// The first time pair's value, which the time check reads before the body is parsed.
 @(private)
 report_time :: proc(pairs: string) -> (i64, bool) {
 	rest := pairs
@@ -281,7 +277,6 @@ report_time :: proc(pairs: string) -> (i64, bool) {
 	return 0, false
 }
 
-// The value of [1-9][0-9]*; false for any other text or one too large for u64.
 @(private)
 decimal_parse :: proc(text: string) -> (u64, bool) {
 	if text == "" || text[0] < '1' || text[0] > '9' {return 0, false}
@@ -320,8 +315,6 @@ known_key :: proc(name: string) -> bool {
 	return known
 }
 
-// Decodes a report's argv and cwd values into a command in `allocator`; false when either breaks the
-// command's rules.
 @(private)
 command_parse :: proc(
 	argv_value, cwd_value: string,
@@ -363,8 +356,7 @@ command_parse :: proc(
 	return command, true
 }
 
-// Standard base64 of UTF-8 text without control characters, padding optional but correct when
-// present, decoded into `allocator`. On failure the text returned is still the caller's to free.
+// On failure the text returned is still the caller's to free.
 @(private)
 base64_text :: proc(encoded: string, allocator := context.allocator) -> (string, bool) {
 	data := encoded
@@ -408,7 +400,6 @@ base64_text :: proc(encoded: string, allocator := context.allocator) -> (string,
 	return text, text_valid(text)
 }
 
-// UTF-8 text without the C0 and C1 control characters or DEL.
 @(private)
 text_valid :: proc(text: string) -> bool {
 	if !utf8.valid_string(text) {return false}

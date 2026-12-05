@@ -114,7 +114,6 @@ Line_Rewrite :: struct {
 	held:    string,
 }
 
-// Starts a rewrite of `text`, writing its BOM first.
 @(require_results)
 line_rewrite_init :: proc(
 	text: string,
@@ -145,19 +144,16 @@ line_rewrite_next :: proc(rewrite: ^Line_Rewrite) -> (Line, bool) {
 	return line_next(&rewrite.scanner)
 }
 
-// The line ending the text uses, for a line this rewrite inserts.
 @(require_results)
 line_rewrite_eol :: proc(rewrite: ^Line_Rewrite) -> string {
 	return rewrite.scanner.eol
 }
 
-// The comment held above the line being decided, trimmed; empty when none is held.
 @(require_results)
 line_rewrite_held :: proc(rewrite: ^Line_Rewrite) -> string {
 	return strings.trim_space(rewrite.held)
 }
 
-// Writes the comment held above the line being decided.
 @(require_results)
 line_rewrite_flush :: proc(rewrite: ^Line_Rewrite) -> runtime.Allocator_Error {
 	if rewrite.held == "" {return nil}
@@ -166,14 +162,12 @@ line_rewrite_flush :: proc(rewrite: ^Line_Rewrite) -> runtime.Allocator_Error {
 	return write_parts(&rewrite.builder, held)
 }
 
-// Writes a kept line after the comment held above it.
 @(require_results)
 line_rewrite_keep :: proc(rewrite: ^Line_Rewrite, line: Line) -> runtime.Allocator_Error {
 	if err := line_rewrite_flush(rewrite); err != nil {return err}
 	return write_parts(&rewrite.builder, line.raw)
 }
 
-// Holds `line`, a comment, until the next line decides whether it stays.
 @(require_results)
 line_rewrite_hold :: proc(rewrite: ^Line_Rewrite, line: Line) -> runtime.Allocator_Error {
 	if err := line_rewrite_flush(rewrite); err != nil {return err}
@@ -181,7 +175,6 @@ line_rewrite_hold :: proc(rewrite: ^Line_Rewrite, line: Line) -> runtime.Allocat
 	return nil
 }
 
-// Drops the line being decided, with the comment held above it too unless `keep_comment`.
 @(require_results)
 line_rewrite_drop :: proc(
 	rewrite: ^Line_Rewrite,
@@ -192,7 +185,6 @@ line_rewrite_drop :: proc(
 	return nil
 }
 
-// Writes `comment` in place of the comment held above the line a replacement stands in for.
 @(require_results)
 line_rewrite_replacement_comment :: proc(
 	rewrite: ^Line_Rewrite,
@@ -203,14 +195,12 @@ line_rewrite_replacement_comment :: proc(
 	return write_parts(&rewrite.builder, "# ", comment, eol)
 }
 
-// Writes a replacement line for the one being decided.
 @(require_results)
 line_rewrite_write :: proc(rewrite: ^Line_Rewrite, parts: ..string) -> runtime.Allocator_Error {
 	rewrite.held = ""
 	return write_parts(&rewrite.builder, ..parts)
 }
 
-// Writes a last held comment and returns the rebuilt text.
 @(require_results)
 line_rewrite_finish :: proc(
 	rewrite: ^Line_Rewrite,
@@ -223,7 +213,6 @@ line_rewrite_finish :: proc(
 	return strings.clone(strings.to_string(rewrite.builder), allocator)
 }
 
-// Removes the lines whose key is `key`, or starts with it when `prefix`, keeping every other byte.
 @(require_results)
 remove_lines_text :: proc(
 	text, key: string,

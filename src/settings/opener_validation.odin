@@ -47,7 +47,6 @@ opener_offers_text :: proc(offers: Opener_Offers) -> string {
 	return set_text(names, u32(transmute(u8)offers))
 }
 
-// The file values of Opener_Placement, and how Settings shows them.
 OPENER_PLACEMENT_NAME :: [Opener_Placement]string {
 	.Auto          = "auto",
 	.Right_Split   = "right",
@@ -81,7 +80,6 @@ opener_field_key :: proc(id: string, field: Opener_Field) -> string {
 	return fmt.tprintf("%s%s.%s", OPENER_PREFIX, id, opener_field_names[field])
 }
 
-// Reads comma-separated link kinds; a program offered for none is refused.
 opener_offers_parse :: proc(value: string) -> (Opener_Offers, bool) {
 	names, _ := opener_offers_choices()
 	mask, _, ok := set_parse(names, value)

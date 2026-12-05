@@ -53,7 +53,6 @@ State :: struct {
 	result_message, result_file, result_value: string,
 	errors: [dynamic]Run_Error,
 	pending_errors: [dynamic]Run_Error,
-	// The host's copy of runtime.lua's declarations, rebuilt when its serial moves.
 	declared: Declarations,
 	declared_serial: int,
 }

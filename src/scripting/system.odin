@@ -12,7 +12,6 @@ push_failure :: proc "contextless" (L: ^lua.State, message: string) -> c.int {
 	return 2
 }
 
-// True when opts (argument 2) holds key with exactly the boolean value.
 @(private, require_results)
 option_is :: proc "contextless" (L: ^lua.State, key: cstring, value: bool) -> bool {
 	lua.getfield(L, 2, key)

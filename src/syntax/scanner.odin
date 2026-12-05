@@ -46,7 +46,6 @@ word_end :: proc(text: string, i: int, dollar: bool = false) -> int {
 	return j
 }
 
-// The index of the '\n' ending the line holding `i`, or len(text).
 @(private, require_results)
 line_end :: proc(text: string, i: int) -> int {
 	if i >= len(text) {return len(text)}
@@ -60,7 +59,6 @@ trim_cr :: proc(text: string, start, end: int) -> int {
 	return end - 1 if end > start && text[end - 1] == '\r' else end
 }
 
-// The end of `needle` after `from`, or len(text) when it never comes.
 @(private, require_results)
 find_after :: proc(text: string, from: int, needle: string) -> int {
 	k := strings.index(text[from:], needle)

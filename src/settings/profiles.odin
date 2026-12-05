@@ -38,7 +38,6 @@ profiles_destroy :: proc(p: ^Profiles) {
 	p^ = {}
 }
 
-// Frees one profile's owned strings, for list teardown and removal alike.
 @(private)
 profile_destroy :: proc(profile: ^Profile, allocator: runtime.Allocator) {
 	for field in ([?]string {
@@ -51,7 +50,6 @@ profile_destroy :: proc(profile: ^Profile, allocator: runtime.Allocator) {
 	}) {delete(field, allocator)}
 }
 
-// The string a text field stores; nil for Hidden, which is a flag.
 @(private)
 profile_text :: proc(profile: ^Profile, field: Profile_Field) -> ^string {
 	switch field {
@@ -120,7 +118,6 @@ legacy_shell_entries := [Legacy_Shell_Field]Schema_Entry {
 	.Icon = {key = "shell.icon", kind = .String, valid = {0, 32767}},
 }
 
-// The profile.default field each legacy key became.
 @(private, rodata)
 legacy_shell_profile_fields := [Legacy_Shell_Field]Profile_Field {
 	.Command   = .Command,
@@ -293,7 +290,6 @@ profile_default :: proc(p: ^Profiles) -> ^Profile {
 	return profile_base(p)
 }
 
-// Whether Settings may delete `profile`: never the reserved default or a machine profile.
 profile_can_remove :: proc(profile: ^Profile) -> bool {
 	return profile.id != PROFILE_DEFAULT_ID && !profile.builtin
 }
@@ -331,7 +327,6 @@ profiles_begin_detection :: proc(p: ^Profiles) {
 	}
 }
 
-// Fills unset fields from a detected shell. File fields and hidden flags win.
 @(require_results)
 profile_detect :: proc(s: ^Settings, detected: Detected_Profile) -> runtime.Allocator_Error {
 	p := &s.profiles

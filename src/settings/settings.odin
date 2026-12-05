@@ -25,7 +25,6 @@ CURSOR_STYLE_NAMES :: []string {
 	CURSOR_STYLE_NAME[Cursor_Style(1)],
 	CURSOR_STYLE_NAME[Cursor_Style(2)],
 }
-// What Settings shows for each style.
 CURSOR_STYLE_LABEL :: [Cursor_Style]string {
 	.Block     = "Block",
 	.Bar       = "Bar",
@@ -64,7 +63,6 @@ CURSOR_ANIMATION_NAME :: [Cursor_Animation]string {
 	.Ion       = "ion",
 	.Aurora    = "aurora",
 }
-// What Settings shows for each animation.
 CURSOR_ANIMATION_LABEL :: [Cursor_Animation]string {
 	.Off       = "Off",
 	.Smooth    = "Smooth",
@@ -290,7 +288,6 @@ TABS_ORIENTATION_NAMES :: []string {
 	TABS_ORIENTATION_NAME[Tabs_Orientation(0)],
 	TABS_ORIENTATION_NAME[Tabs_Orientation(1)],
 }
-// What Settings shows for each orientation.
 TABS_ORIENTATION_LABEL :: [Tabs_Orientation]string {
 	.Vertical   = "Vertical",
 	.Horizontal = "Horizontal",
@@ -334,7 +331,6 @@ STATUS_PANEL_SIDE_NAMES :: []string {
 	STATUS_PANEL_SIDE_NAME[Status_Panel_Side(0)],
 	STATUS_PANEL_SIDE_NAME[Status_Panel_Side(1)],
 }
-// What Settings shows for each side.
 STATUS_PANEL_SIDE_LABEL :: [Status_Panel_Side]string {
 	.Right = "Right",
 	.Left  = "Left",
@@ -351,7 +347,6 @@ STATUS_PANEL_VIEW_NAME :: [Status_Panel_View]string {
 	.Comfy = "comfy",
 	.Dense = "dense",
 }
-// What Settings shows for each view.
 STATUS_PANEL_VIEW_LABEL :: [Status_Panel_View]string {
 	.Comfy = "Comfy",
 	.Dense = "Dense",

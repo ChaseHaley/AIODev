@@ -90,7 +90,6 @@ profile_field_check :: proc(
 	return text, .None
 }
 
-// The first problem among a resolved profile's name and command, as its table row notes it.
 profile_check :: proc(profiles: ^Profiles, profile: ^Profile) -> Profile_Problem {
 	_, issue := profile_field_check(.Name, profile.name, .Table_Note, profiles, profile.id)
 	_, command_issue := profile_field_check(.Command, profile.command, .Table_Note)
@@ -98,7 +97,6 @@ profile_check :: proc(profiles: ^Profiles, profile: ^Profile) -> Profile_Problem
 	return issue
 }
 
-// The message for `issue` on `ctx`'s surface; `value` is the value that was checked. Temporary.
 profile_problem_text :: proc(
 	issue: Profile_Problem,
 	ctx: Profile_Validation_Context,

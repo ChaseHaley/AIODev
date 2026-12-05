@@ -100,7 +100,6 @@ neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.a
 	return text, clone_error == nil
 }
 
-// The path of the record under an instance's data directory; empty when there is none.
 @(require_results)
 neovim_record_path :: proc(data_directory: string, allocator := context.allocator) -> string {
 	if data_directory == "" {return ""}

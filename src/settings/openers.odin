@@ -7,11 +7,9 @@ OPENER_PREFIX :: "opener."
 OPENER_ORDER_KEY :: "opener.order"
 // Link program IDs follow the profile ID rules.
 OPENER_ID_MAX_LENGTH :: PROFILE_ID_MAX_LENGTH
-// Link menus offer at most this many programs.
 OPENER_LIMIT :: 32
 #assert(OPENER_LIMIT <= ORDER_LIMIT)
 
-// The kinds of link a program can be offered for.
 Opener_Link :: enum u8 {
 	Files,
 	Folders,
@@ -82,7 +80,6 @@ opener_key_split :: proc(key: string) -> (id, field: string, shaped: bool) {
 	return item_key_split(key, OPENER_PREFIX)
 }
 
-// Appends a program with an owned ID. `nil` means the limit was reached.
 @(private, require_results)
 openers_add :: proc(o: ^Openers, id: string, line: int) -> (^Opener, runtime.Allocator_Error) {
 	if found := opener_find(o, id); found != nil {return found, nil}

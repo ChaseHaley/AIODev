@@ -7,7 +7,6 @@ Theme_Settings :: struct {
 	name: string,
 }
 
-// The terminal colors a theme gives every session.
 theme_terminal :: proc(t: theme.Theme) -> Color_Settings {
 	c := Color_Settings {
 		foreground                 = t.colors[.Foreground].rgb,

@@ -24,7 +24,6 @@ mutation_edit :: proc(
 	return
 }
 
-// Splits "PREFIX.ID.field", such as profile.default.name.
 @(private)
 item_key_split :: proc(key, prefix: string) -> (id, field: string, shaped: bool) {
 	if !strings.has_prefix(key, prefix) {return "", "", false}
@@ -157,7 +156,6 @@ text_less :: proc(a, b: string) -> bool {
 	return len(a) < len(b)
 }
 
-// Whether `id` already has an explicit place in `order`.
 @(private)
 order_has :: proc(order: []string, id: string) -> bool {
 	for known in order {
@@ -253,7 +251,6 @@ remove_item_text :: proc(
 	return remove_lines_text(text, fmt.tprintf("%s%s.", prefix, id), true, allocator)
 }
 
-// Removes every line that sets `key`, like remove_item_text.
 @(private, require_results)
 remove_key_text :: proc(
 	text, key: string,
@@ -265,7 +262,6 @@ remove_key_text :: proc(
 	return remove_lines_text(text, key, false, allocator)
 }
 
-// Whether `text` sets any PREFIX.ID.* key.
 @(private)
 item_text_has :: proc(text, prefix, id: string) -> bool {
 	scanner := line_scanner_init(text)

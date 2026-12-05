@@ -310,13 +310,11 @@ theme_custom_lines :: proc(
 	return theme_edit_line(revision, custom_theme_field_key(id, "base"), base, allocator)
 }
 
-// The theme a new custom theme starts from: the selected theme, or the default for an unknown name.
 @(private)
 theme_active_id :: proc(s: ^Settings) -> string {
 	return theme.find(s.themes[:], s.theme.name) != nil ? s.theme.name : theme.DEFAULT_ID
 }
 
-// The theme selected once `custom` is deleted: its base when that survives the deletion.
 theme_delete_target :: proc(s: ^Settings, custom: ^theme.Layer) -> string {
 	base := theme.find(s.themes[:], custom.base)
 	return base != nil && base != custom ? base.id : theme.DEFAULT_ID
@@ -352,7 +350,6 @@ theme_edit_line :: proc(
 	return
 }
 
-// Drops every line whose key is `key`, or starts with it when `prefix` is set.
 @(private, require_results)
 theme_remove_lines :: proc(
 	text: ^string,

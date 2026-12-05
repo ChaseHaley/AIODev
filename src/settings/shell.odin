@@ -5,7 +5,6 @@ import "core:encoding/base64"
 import "core:fmt"
 import "core:strings"
 
-// The shells AIODev knows by name.
 Shell_Kind :: enum {
 	Other,
 	PowerShell_7,
@@ -28,7 +27,6 @@ Shell_Definition :: struct {
 	id, name, stem, command, badge: string,
 	// Runs AIODev's prompt integration.
 	powershell:                     bool,
-	// A Unix shell rather than a Windows one.
 	unix:                           bool,
 }
 
@@ -72,7 +70,6 @@ shell_definitions := [Shell_Kind]Shell_Definition {
 	.Sh = {stem = "sh", badge = "$", unix = true},
 }
 
-// The known shell a command line runs, by its executable's stem.
 shell_kind :: proc(command: string) -> Shell_Kind {
 	executable := shell_executable(command)
 	for definition, kind in shell_definitions {
@@ -81,7 +78,6 @@ shell_kind :: proc(command: string) -> Shell_Kind {
 	return .Other
 }
 
-// The text badge of the shell a command line runs.
 shell_badge :: proc(command: string) -> string {
 	return shell_definitions[shell_kind(command)].badge
 }

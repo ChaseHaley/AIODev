@@ -38,7 +38,6 @@ token_match :: proc(expected, candidate: string) -> bool {
 	return crypto.compare_constant_time(transmute([]u8)expected, transmute([]u8)candidate) == 1
 }
 
-// Loads an existing pairing token from `<dir>/remote.json`, or creates and saves a new one.
 // When `dir` is empty, generates an in-memory token without writing to disk.
 @(require_results)
 token_load_or_create :: proc(dir: string, allocator := context.allocator) -> (string, bool) {

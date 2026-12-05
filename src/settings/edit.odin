@@ -15,7 +15,6 @@ schema_find :: proc(key: string) -> ^Schema_Entry {
 	return &schema[index]
 }
 
-// The SCHEMA position of `key`, or -1.
 schema_index :: proc(key: string) -> int {
 	@(static, rodata)
 	schema := SCHEMA
@@ -34,13 +33,11 @@ schema_description :: proc(key: string) -> string {
 	return entry != nil ? entry.description : ""
 }
 
-// The file line that set a schema key, or zero when the file leaves it at its default.
 setting_line :: proc(s: ^Settings, key: string) -> int {
 	index := schema_index(key)
 	return index < 0 ? 0 : s.lines[index]
 }
 
-// Whether saving `key` must be checked against every command shortcut.
 setting_affects_bindings :: proc(key: string) -> bool {
 	if strings.has_prefix(key, KEY_BINDING_PREFIX) {return true}
 	entry := schema_find(key)
