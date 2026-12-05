@@ -203,7 +203,7 @@ app_events_settle :: proc(app: ^App) {
 app_events_layout_track :: proc(app: ^App) {
 	digest := u64(len(app.workspaces))
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		digest = app_events_mix(digest, u64(workspace.id))
 		digest = app_events_mix(digest, u64(len(workspace.tabs)))
 		for tab in workspace.tabs {

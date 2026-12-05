@@ -81,7 +81,7 @@ workspace_move_picker_open :: proc(app: ^App, w: ^Window, request: Workspace_Mov
 	workspace_picker_open(app, w)
 	if _, listing := w.workspace_picker.state.(Workspace_Picker_List); !listing {return}
 	workspace_picker_list_set(w, Workspace_Move_Target{request = request})
-	workspace_picker_filter(app, w)
+	workspace_picker_filter_reset(app, w)
 }
 
 workspace_move_new :: proc(app: ^App, w: ^Window, whole_tab: bool, index: int) {

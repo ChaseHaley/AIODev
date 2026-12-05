@@ -248,7 +248,7 @@ layout_state_encode :: proc(
 ) {
 	workspaces := make([dynamic]Saved_Workspace, 0, len(app.workspaces), context.temp_allocator)
 	for workspace in app.workspaces {
-		if workspace.provisional || len(workspace.tabs) == 0 {continue}
+		if !workspace_listed(workspace) || len(workspace.tabs) == 0 {continue}
 		tabs := make([]Saved_Tab, len(workspace.tabs), context.temp_allocator)
 		for tab, i in workspace.tabs {
 			encoded: bool

@@ -605,7 +605,8 @@ pane_remove :: proc(
 	content, is_pane := layout.pane_content(&tab.tree, node)
 	if !is_pane {return}
 	if tab.tree.root == node || layout.pane_count(&tab.tree) <= 1 {
-		workspace_close_tab_retire(app, workspace, tab_index)
+		workspace_close_tab(app, workspace, tab_index)
+		workspace_close_empty(app, workspace)
 		return
 	}
 	visible := tab_index == workspace.selected

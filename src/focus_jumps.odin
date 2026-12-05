@@ -113,7 +113,7 @@ focus_jumps_follow :: proc(app: ^App, owner: ^Window, content: layout.Content) {
 focus_jump_find :: proc(app: ^App, jump: Focus_Jump) -> (^Workspace, Workspace_Pane, bool) {
 	if jump.workspace == 0 {return content_pane_find(app, jump.content)}
 	workspace := workspace_find(app, jump.workspace)
-	if workspace == nil || workspace.provisional {return nil, {}, false}
+	if !workspace_listed(workspace) {return nil, {}, false}
 	pane, found := workspace_content_pane(app, workspace, jump.content)
 	return found ? workspace : nil, pane, found
 }

@@ -220,37 +220,21 @@ workspace_picker_rename_error :: proc(p: ^Workspace_Picker) -> bool {
 	return renaming && rename.error
 }
 
-// How many targets the current part of the picker lays out: one ordered list, whose end is the nil
-// workspace_picker_target_at reports past it.
-workspace_picker_count :: proc(w: ^Window) -> int {
-	count := 0
-	for workspace_picker_target_at(w, count) != nil {count += 1}
-	return count
+// How many cells the icon or tint grid lays out, and whether one is open.
+@(private, require_results)
+workspace_picker_grid_count :: proc(p: ^Workspace_Picker) -> (cells: int, open: bool) {
+	#partial switch _ in p.state {
+	case Workspace_Picker_Icons: return len(WORKSPACE_ICONS) + WORKSPACE_ICON_CONTROLS, true
+	case Workspace_Picker_Tint: return len(WORKSPACE_ICON_COLORS) + 1, true
+	}
+	return 0, false
 }
 
-// The target at a cursor position: the picker's one ordered target list of workspace rows, a move's
-// destinations or a grid's cells. Nil past the last target.
-workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_Target {
-	p := &w.workspace_picker
-	if index < 0 {return nil}
-	#partial switch _ in p.state {
-	case Workspace_Picker_Icons:
-		if index >= len(WORKSPACE_ICONS) + WORKSPACE_ICON_CONTROLS {return nil}
-		switch index - len(WORKSPACE_ICONS) {
-		case 0: return Picker_Emoji_Field{}
-		case 1: return Picker_Emoji_Apply{}
-		case 2: return Picker_Tint_Open{}
-		}
-		return Picker_Icon{index}
-	case Workspace_Picker_Tint:
-		if index > len(WORKSPACE_ICON_COLORS) {return nil}
-		if index == len(WORKSPACE_ICON_COLORS) {return Picker_Tint_Back{}}
-		return Picker_Tint{index}
-	}
-	if index < len(p.rows) {return Picker_Workspace{p.rows[index].id}}
-	tail := index - len(p.rows)
+// The target after the workspace rows: a move's destinations or the browse actions, in their one order.
+@(private, require_results)
+workspace_picker_tail_at :: proc(p: ^Workspace_Picker, index: int) -> Workspace_Picker_Target {
 	if move, moving := workspace_picker_move(p); moving {
-		switch tail {
+		switch index {
 		case 0: return Picker_New_Workspace{}
 		case 1:
 			if workspace_move_offers_window(move) {return Picker_New_Window{}}
@@ -258,8 +242,42 @@ workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_T
 		return nil
 	}
 	@(static, rodata) actions := WORKSPACE_ACTIONS
-	if tail >= len(actions) {return nil}
-	return Picker_Action{actions[tail]}
+	if index >= len(actions) {return nil}
+	return Picker_Action{actions[index]}
+}
+
+// How many targets the current part of the picker lays out: one ordered list, whose end is the nil
+// workspace_picker_target_at reports past it.
+workspace_picker_count :: proc(w: ^Window) -> int {
+	p := &w.workspace_picker
+	if cells, open := workspace_picker_grid_count(p); open {return cells}
+	tail := 0
+	for workspace_picker_tail_at(p, tail) != nil {tail += 1}
+	return len(p.rows) + tail
+}
+
+// The target at a cursor position: the picker's one ordered target list of workspace rows, a move's
+// destinations or a grid's cells. Nil past the last target.
+workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_Target {
+	p := &w.workspace_picker
+	if index < 0 {return nil}
+	if cells, open := workspace_picker_grid_count(p); open {
+		if index >= cells {return nil}
+		#partial switch _ in p.state {
+		case Workspace_Picker_Icons:
+			switch index - len(WORKSPACE_ICONS) {
+			case 0: return Picker_Emoji_Field{}
+			case 1: return Picker_Emoji_Apply{}
+			case 2: return Picker_Tint_Open{}
+			}
+			return Picker_Icon{index}
+		case Workspace_Picker_Tint:
+			if index == len(WORKSPACE_ICON_COLORS) {return Picker_Tint_Back{}}
+			return Picker_Tint{index}
+		}
+	}
+	if index < len(p.rows) {return Picker_Workspace{p.rows[index].id}}
+	return workspace_picker_tail_at(p, index - len(p.rows))
 }
 
 // The cursor position of a target, and whether the current part of the picker shows it.

@@ -86,7 +86,8 @@ workspace_default_name :: proc(app: ^App) -> string {
 // Provisional previews never reserve names; an editor may exclude its own workspace.
 workspace_name_taken :: proc(app: ^App, name: string, except: u32) -> bool {
 	for workspace in app.workspaces {
-		if !workspace.provisional && workspace.id != except && strings.equal_fold(workspace.name, name) {
+		if workspace_listed(workspace) && workspace.id != except &&
+		   strings.equal_fold(workspace.name, name) {
 			return true
 		}
 	}
@@ -226,12 +227,15 @@ tab_close :: proc(app: ^App, w: ^Window, index: int) {
 	for id in ids {
 		if current := tab_index_by_id(workspace, id); current >= 0 {
 			closed_record_tab(app, workspace, current)
-			workspace_close_tab_retire(app, workspace, current)
-			// The close retired a workspace left with no tabs.
-			if !workspace_registered(app, workspace) {return}
+			workspace_close_tab(app, workspace, current)
 		}
 	}
-	if several && len(workspace.tabs) > 0 {workspace_tab_choose(workspace, workspace.selected)}
+	// The last tab leaves nothing for the workspace to show; it retires with it.
+	if len(workspace.tabs) == 0 {
+		workspace_close_empty(app, workspace)
+		return
+	}
+	if several {workspace_tab_choose(workspace, workspace.selected)}
 }
 
 // The tabs a close of `index` affects, its whole selected group when marked, and their panes.
@@ -412,19 +416,6 @@ workspace_close_tab :: proc(app: ^App, workspace: ^Workspace, original_index: in
 			if was_selected {focus_enter(app, w)}
 		}
 	}
-}
-
-// Closes a tab and retires the workspace when it was the last, as workspace_close_empty does: the window
-// showing it receives the replacement workspace or closes.
-@(private)
-workspace_close_tab_retire :: proc(
-	app: ^App,
-	workspace: ^Workspace,
-	original_index: int,
-	replace_window := true,
-) {
-	workspace_close_tab(app, workspace, original_index)
-	workspace_close_empty(app, workspace, replace_window)
 }
 
 window_update_title :: proc(app: ^App, w: ^Window) {

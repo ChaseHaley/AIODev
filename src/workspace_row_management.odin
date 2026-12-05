@@ -226,7 +226,7 @@ workspace_picker_return :: proc(app: ^App, w: ^Window) {
 	id := workspace_picker_icon_id(p)
 	workspace_picker_transition(w, Workspace_Picker_List{})
 	ui.field_set(&p.query, ui.field_string(&p.saved_query))
-	workspace_picker_filter(app, w)
+	workspace_picker_filter_reset(app, w)
 	workspace_row_reveal(w, id)
 	w.dirty = true
 }

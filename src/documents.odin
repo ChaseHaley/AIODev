@@ -140,7 +140,7 @@ document_icon :: proc(document: Document) -> ui.Icon {
 @(require_results)
 document_scopes :: proc(app: ^App, content: layout.Content) -> (scopes: Document_Scopes, found: bool) {
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		for tab in workspace.tabs {
 			if layout.find_content(&tab.tree, content) == layout.INVALID_NODE {continue}
 			scopes = {pane = content_documents(app, content), tab = &tab.documents}

@@ -50,7 +50,7 @@ window_preview_discard :: proc(app: ^App, id: input.Window_Id) {
 	if preview == nil || preview.phase != .Preparing {return}
 	workspace_id := preview.workspace.id
 	window_close(app, preview)
-	if workspace := workspace_find(app, workspace_id); workspace != nil && workspace.provisional {
+	if workspace := workspace_find(app, workspace_id); !workspace_listed(workspace) {
 		preview_workspace_discard(app, workspace)
 	}
 }
@@ -101,17 +101,6 @@ tear_off_window_show :: proc(app: ^App, preview: ^Window, name: string) -> bool 
 	if window_commit(app, preview) {return true}
 	delete(name)
 	return false
-}
-
-// A committed tear-off's workspace becomes an ordinary listed one, owning its suggested `name`. Its
-// workspace and tabs were kept quiet while it was provisional, so they are announced now.
-window_preview_publish :: proc(app: ^App, preview: ^Window, name: string) {
-	preview.workspace.provisional = false
-	preview.workspace.name = name
-	app_event_push(app, .Workspace_Created, Event_Workspace{preview.workspace.id})
-	for tab in preview.workspace.tabs {
-		app_event_push(app, .Tab_Created, Event_Tab{tab.id, preview.workspace.id})
-	}
 }
 
 // A small live picture of what a drag would carry into a new window.

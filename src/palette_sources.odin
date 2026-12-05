@@ -28,7 +28,7 @@ palette_tab_count :: proc(user: rawptr) -> int {
 	app := cast(^App)user
 	count := 0
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		count += len(workspace.tabs)
 	}
 	return count
@@ -39,7 +39,7 @@ palette_tab_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
 	app := cast(^App)user
 	remaining := index
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		if remaining < len(workspace.tabs) {
 			tab := workspace.tabs[remaining]
 			return {
@@ -67,7 +67,7 @@ palette_pane_count :: proc(user: rawptr) -> int {
 	app := cast(^App)user
 	count := 0
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		for tab in workspace.tabs {count += tab_pane_count(tab)}
 	}
 	return count
@@ -79,7 +79,7 @@ palette_pane_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
 	app := cast(^App)user
 	remaining := index
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		for tab, tab_index in workspace.tabs {
 			count := tab_pane_count(tab)
 			if remaining >= count {
@@ -110,7 +110,7 @@ palette_workspace_count :: proc(user: rawptr) -> int {
 	app := cast(^App)user
 	count := 0
 	for workspace in app.workspaces {
-		if !workspace.provisional {count += 1}
+		if workspace_listed(workspace) {count += 1}
 	}
 	return count
 }
@@ -120,7 +120,7 @@ palette_workspace_at :: proc(user: rawptr, index: int) -> views.Palette_Item {
 	app := cast(^App)user
 	remaining := index
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		if remaining == 0 {
 			detail := ""
 			if tab := selected_tab(workspace); tab != nil {
@@ -209,7 +209,7 @@ palette_activate_tab :: proc(app: ^App, w: ^Window, key: u64) -> bool {
 // its workspace, else in `w`. A pane closed since the row was listed reports that it could not be shown.
 palette_activate_pane :: proc(app: ^App, w: ^Window, key: u64) -> bool {
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		walk := workspace_panes(app, workspace)
 		for pane in workspace_pane_next(&walk) {
 			if palette_pane_key(workspace, pane.content) != key {continue}

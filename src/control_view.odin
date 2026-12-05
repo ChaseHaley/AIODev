@@ -23,7 +23,7 @@ control_view :: proc(app: ^App) -> Outcome {
 		[dynamic]cli_protocol.View_Workspace_Report, 0, len(app.workspaces), context.temp_allocator,
 	)
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		w := window_for_workspace(app, workspace)
 		report := cli_protocol.View_Workspace_Report {
 			id = workspace.id,
@@ -52,7 +52,7 @@ control_view :: proc(app: ^App) -> Outcome {
 view_content_reports :: proc(app: ^App) -> []cli_protocol.View_Content_Report {
 	reports := make([dynamic]cli_protocol.View_Content_Report, context.temp_allocator)
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		w := window_for_workspace(app, workspace)
 		placer := pane_placer_make(app, w)
 		walk := workspace_other_panes(app, workspace)

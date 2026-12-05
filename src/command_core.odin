@@ -182,7 +182,7 @@ pane_target_resolve :: proc(app: ^App, text: string, caller: u32) -> (Pane_Targe
 	match: Pane_Target
 	ids := make([dynamic]u32, context.temp_allocator)
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		walk := workspace_session_panes(app, workspace)
 		for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
 			if pane.session == nil || pane.session.name != text {continue}
@@ -251,7 +251,7 @@ pane_reports :: proc(app: ^App, only: ^Pane_Target) -> []cli_protocol.Pane_Repor
 	processes: []procinfo.Process_Info
 	snapped := false
 	for workspace in app.workspaces {
-		if workspace.provisional || only != nil && only.workspace != workspace {continue}
+		if !workspace_listed(workspace) || only != nil && only.workspace != workspace {continue}
 		w := window_for_workspace(app, workspace)
 		placer := pane_placer_make(app, w)
 		walk := workspace_session_panes(app, workspace)
@@ -411,7 +411,7 @@ closed_pane_report :: proc(app: ^App, text: string, caller: u32) -> (cli_protoco
 tab_reports :: proc(app: ^App) -> []cli_protocol.Tab_Report {
 	reports := make([dynamic]cli_protocol.Tab_Report, context.temp_allocator)
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		w := window_for_workspace(app, workspace)
 		for tab, index in workspace.tabs {
 			selected := workspace.selected == index
@@ -434,7 +434,7 @@ tab_reports :: proc(app: ^App) -> []cli_protocol.Tab_Report {
 workspace_reports :: proc(app: ^App) -> []cli_protocol.Workspace_Report {
 	reports := make([dynamic]cli_protocol.Workspace_Report, context.temp_allocator)
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		w := window_for_workspace(app, workspace)
 		report := cli_protocol.Workspace_Report {
 			id      = workspace.id,

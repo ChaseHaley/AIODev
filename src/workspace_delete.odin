@@ -7,25 +7,6 @@ workspace_delete_request :: proc(app: ^App, w: ^Window, workspace: ^Workspace) {
 	pending_close_open_workspace(app, w, workspace, workspace_delete_plan(app, workspace))
 }
 
-// Removes `workspace` from the app. Windows play its deletion where it was on screen, and `actor`, the
-// window it was deleted from, plays it over its own workspace; see workspace_overview_deleted.
-@(private)
-workspace_delete_release :: proc(app: ^App, workspace: ^Workspace, actor: ^Window = nil) {
-	workspace_overview_deleted(app, workspace, actor)
-	walk := workspace_session_panes(app, workspace)
-	for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
-		session_close(app, pane.content.id)
-	}
-	for current, i in app.workspaces {
-		if current == workspace {ordered_remove(&app.workspaces, i); break}
-	}
-	for tab in workspace.tabs {
-		app_event_push(app, .Tab_Closed, Event_Tab{tab.id, workspace.id})
-	}
-	app_event_push(app, .Workspace_Deleted, Event_Workspace{workspace.id})
-	workspace_destroy(workspace)
-}
-
 // Performs exactly the plan the question presented. The plan carries the owner and destination
 // identities, so the commit resolves them instead of deriving a second, possibly different plan.
 @(private)
@@ -47,7 +28,7 @@ workspace_delete_commit :: proc(app: ^App, plan: Workspace_Delete_Plan, actor: ^
 	} else if plan.destination != 0 && destination == nil {return false}
 	committed := false
 	defer if plan.fresh &&
-	   !committed {workspace_delete_release(app, destination); workspace_pickers_refresh(app)}
+	   !committed {workspace_retire(app, destination)}
 	if plan.created_tab && !plan.fresh {
 		created: bool
 		session, created = tab_create(app, destination)
@@ -61,9 +42,8 @@ workspace_delete_commit :: proc(app: ^App, plan: Workspace_Delete_Plan, actor: ^
 	}
 	// Replacing pre-flights every view before the old workspace is released (D-053).
 	if owner != nil && !workspace_adopt(app, owner, destination, .Replace) {return false}
-	workspace_delete_release(app, workspace, actor)
+	workspace_retire(app, workspace, actor)
 	committed = true
-	workspace_mutation_finish(app, destination, {.Names})
 	return true
 }
 

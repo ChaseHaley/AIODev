@@ -73,7 +73,7 @@ workspace_picker_drag_hover :: proc(
 		workspace_picker_transition(w, Workspace_Picker_List{})
 		workspace_picker_list_set(w, Workspace_Move_Target{request, true})
 		ui.field_set(&p.query, "")
-		workspace_picker_filter(app, w)
+		workspace_picker_filter_reset(app, w)
 	}
 	row := workspace_picker_hit(w, x, y)
 	#partial switch _ in workspace_picker_target_at(w, row) {

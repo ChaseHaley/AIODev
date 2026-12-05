@@ -150,7 +150,7 @@ pane_to_window :: proc(
 		// A pane that leaves its slot joins an ordinary window, where it must be shown.
 		layout.pane_adopt(&destination.tree, layout_pane)
 	}
-	window_preview_publish(app, preview, name)
+	workspace_publish(app, preview.workspace, name)
 	workspace_mutation_finish(app, preview.workspace, {.Names})
 	pane_move_finish(app, move, destination)
 	_ = window_activate(app, preview)

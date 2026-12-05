@@ -56,11 +56,9 @@ show_window :: proc(app: ^App) {
 	if len(app.workspaces) == 0 {return}
 	if app_tray_only(app) {
 		workspace := app.workspaces[0]
-		if len(workspace.tabs) == 0 {
-			if _, created := tab_create(app, workspace); !created {
-				notify(app, .Error, "Could not create a tab.")
-				return
-			}
+		if !workspace_ensure_tab(app, workspace) {
+			notify(app, .Error, "Could not create a tab.")
+			return
 		}
 		if !window_open(app, workspace) {
 			notify(app, .Error, "Could not open the AIODev window.")

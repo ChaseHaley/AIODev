@@ -4,9 +4,23 @@ package main
 // has stopped borrowing a preview runtime and its owning window has finished preparing.
 @(require_results)
 workspace_eligible :: proc(app: ^App, workspace: ^Workspace) -> bool {
-	if !workspace_registered(app, workspace) || workspace.provisional {return false}
+	if !workspace_registered(app, workspace) || !workspace_listed(workspace) {return false}
 	owner := window_for_workspace(app, workspace)
 	return owner == nil || owner.phase != .Preparing
+}
+
+// A workspace people see and pick, rather than a tear-off preview borrowing a runtime until a drop.
+@(require_results)
+workspace_listed :: proc(workspace: ^Workspace) -> bool {
+	return workspace != nil && !workspace.provisional
+}
+
+// The workspaces people see, as opposed to every record the app holds.
+@(require_results)
+workspace_listed_count :: proc(app: ^App) -> int {
+	count := 0
+	for workspace in app.workspaces {if workspace_listed(workspace) {count += 1}}
+	return count
 }
 
 // Editing stored workspace data is not a display action, so it needs only the live record.

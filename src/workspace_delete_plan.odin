@@ -32,7 +32,7 @@ workspace_delete_plan :: proc(app: ^App, workspace: ^Workspace) -> Workspace_Del
 	} else {
 		// A hidden workspace has nobody to replace. Only the last workspace still needs a fresh
 		// one, so the shared set never becomes empty (D-053).
-		plan.fresh = len(app.workspaces) == 1
+		plan.fresh = workspace_listed_count(app) == 1
 	}
 	plan.created_tab = plan.created_tab || plan.fresh
 	return plan

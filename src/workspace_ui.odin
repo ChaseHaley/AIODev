@@ -78,15 +78,9 @@ workspace_discard_empty :: proc(app: ^App, workspace: ^Workspace) -> bool {
 	   window_for_workspace(app, workspace) != nil {
 		return false
 	}
-	for current, i in app.workspaces {
-		if current != workspace {continue}
-		ordered_remove(&app.workspaces, i)
-		if !workspace.provisional {app_event_push(app, .Workspace_Deleted, Event_Workspace{workspace.id})}
-		workspace_destroy(workspace)
-		workspace_pickers_refresh(app)
-		return true
-	}
-	return false
+	if !workspace_registered(app, workspace) {return false}
+	workspace_retire(app, workspace)
+	return true
 }
 
 // What creating a workspace with its first tab did. A workspace that cannot take its tab is discarded,
@@ -113,18 +107,33 @@ workspace_first_tab :: proc(
 
 // A workspace holding one new tab, which every path that opens AIODev with a shell starts from.
 @(require_results)
-workspace_create_with_tab :: proc(
-	app: ^App,
-	command: string = "",
-	directory: string = "",
-	profile_id: string = "",
-) -> (workspace: ^Workspace, session: u32, outcome: Workspace_Create_Outcome) {
+workspace_create_with_tab :: proc(app: ^App) -> (workspace: ^Workspace, session: u32,
+	outcome: Workspace_Create_Outcome) {
 	workspace = workspace_create_empty(app)
 	if workspace == nil {return nil, 0, .Workspace_Failed}
 	opened: bool
-	session, opened = workspace_first_tab(app, workspace, command, directory, profile_id)
+	session, opened = workspace_first_tab(app, workspace)
 	if !opened {return nil, 0, .Tab_Failed}
 	return workspace, session, .Created
+}
+
+// A committed tear-off's preview becomes an ordinary listed workspace owning `name`. Its workspace and
+// tabs were kept quiet while it was provisional, so they are announced now.
+workspace_publish :: proc(app: ^App, workspace: ^Workspace, name: string) {
+	workspace.provisional = false
+	workspace.name = name
+	app_event_push(app, .Workspace_Created, Event_Workspace{workspace.id})
+	for tab in workspace.tabs {
+		app_event_push(app, .Tab_Created, Event_Tab{tab.id, workspace.id})
+	}
+}
+
+// Gives a workspace the tab it needs to show, when it has none.
+@(require_results)
+workspace_ensure_tab :: proc(app: ^App, workspace: ^Workspace) -> bool {
+	if len(workspace.tabs) != 0 {return true}
+	_, created := tab_create(app, workspace)
+	return created
 }
 
 workspace_find :: proc(app: ^App, id: u32) -> ^Workspace {
@@ -147,9 +156,7 @@ workspace_select :: proc(app: ^App, w: ^Window, workspace: ^Workspace) -> bool {
 		if owner == w {return true}
 		return window_activate(app, owner)
 	}
-	if len(workspace.tabs) == 0 {
-		if _, created := tab_create(app, workspace); !created {return false}
-	}
+	if !workspace_ensure_tab(app, workspace) {return false}
 	// Loading happens inside adoption before ownership changes, so an unreadable settings file
 	// leaves the old view intact.
 	return workspace_adopt(app, w, workspace, .Retain)
@@ -326,7 +333,13 @@ workspace_picker_filter :: proc(app: ^App, w: ^Window) {
 			break
 		}
 	}
-	p.selected, p.scroll, w.dirty = 0, 0, true
+	w.dirty = true
+}
+
+// Filters as a new or edited query does, with the cursor and scroll at the first target.
+workspace_picker_filter_reset :: proc(app: ^App, w: ^Window) {
+	w.workspace_picker.selected, w.workspace_picker.scroll = 0, 0
+	workspace_picker_filter(app, w)
 }
 
 @(private)
@@ -363,7 +376,7 @@ workspace_pickers_refresh :: proc(app: ^App, preserve_scroll := false) {
 		if index, shown := workspace_picker_target_index(w, selected); shown {
 			p.selected = index
 		} else if _, row := selected.(Picker_Workspace); !row {p.selected = len(p.rows)}
-		if preserve_scroll {p.scroll = scroll}
+		if preserve_scroll {p.scroll = scroll} else {p.scroll = 0}
 		workspace_picker_layout_changed(w)
 	}
 }
@@ -386,7 +399,7 @@ workspace_picker_open :: proc(app: ^App, w: ^Window) {
 	window_overlays_cancel(app, w)
 	ui.field_set(&w.workspace_picker.query, "")
 	workspace_picker_transition(w, Workspace_Picker_List{})
-	workspace_picker_filter(app, w)
+	workspace_picker_filter_reset(app, w)
 	for row, i in w.workspace_picker.rows {if row.id == w.workspace.id {w.workspace_picker.selected = i}}
 }
 
@@ -463,7 +476,7 @@ workspace_picker_text :: proc(app: ^App, w: ^Window, value: string) {
 		workspace_picker_select_target(w, Picker_Emoji_Field{})
 		return
 	}
-	workspace_picker_filter(app, w)
+	workspace_picker_filter_reset(app, w)
 }
 
 workspace_picker_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
@@ -497,14 +510,14 @@ workspace_picker_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 			change := ui.field_key(&p.query, e)
 			if workspace_picker_icons(p) && change != .None {
 				workspace_picker_select_target(w, Picker_Emoji_Field{})
-			} else if change == .Edited { workspace_picker_filter(app, w) }
+			} else if change == .Edited { workspace_picker_filter_reset(app, w) }
 		}
 	case:
 		edit := field_edit_key(app, &p.query, e)
 		if workspace_picker_icons(p) && (edit.change != .None || edit.pasted) {
 			workspace_picker_select_target(w, Picker_Emoji_Field{})
 		} else if edit.change == .Edited || edit.pasted {
-			workspace_picker_filter(app, w)
+			workspace_picker_filter_reset(app, w)
 		}
 	}
 	w.dirty = true

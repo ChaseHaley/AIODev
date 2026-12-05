@@ -10,7 +10,7 @@ import "aio:layout"
 // has may be a Neovim pane's status entry, found as the pane that shows that Neovim.
 session_pane_find :: proc(app: ^App, id: u32) -> (^Workspace, Workspace_Pane, bool) {
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		if pane, found := workspace_first_session(app, workspace, id); found {return workspace, pane, true}
 	}
 	for neovim in app.neovim_panes {
@@ -22,7 +22,7 @@ session_pane_find :: proc(app: ^App, id: u32) -> (^Workspace, Workspace_Pane, bo
 // The pane showing `content` in the first workspace that has it, never a tear-off preview.
 content_pane_find :: proc(app: ^App, content: layout.Content) -> (^Workspace, Workspace_Pane, bool) {
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		if pane, found := workspace_content_pane(app, workspace, content); found {return workspace, pane, true}
 	}
 	return nil, {}, false

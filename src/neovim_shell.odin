@@ -158,7 +158,7 @@ neovim_open_over_menu :: proc(app: ^App, w: ^Window, shell: layout.Content, dire
 neovim_exited :: proc(app: ^App, pane: ^Neovim_Pane) {
 	content := layout.Content{.Neovim, pane.id}
 	for workspace in app.workspaces {
-		if workspace.provisional {continue}
+		if !workspace_listed(workspace) {continue}
 		for tab, index in workspace.tabs {
 			node := layout.find_content(&tab.tree, content)
 			if node == layout.INVALID_NODE {continue}
