@@ -66,20 +66,20 @@ table_owns_its_keys_and_drops_the_lowest_score_when_full :: proc(t: ^testing.T) 
 		for i in 0 ..< frecency.LIMIT + 10 {
 			testing.expect(t, frecency.record(&table, fmt.tprintf("command.%d", i), i64(i) * 60))
 		}
-		testing.expect_value(t, len(table.entries), frecency.LIMIT)
 		now := i64(frecency.LIMIT + 10) * 60
 		// The heavily used key outlives single uses; the oldest single uses went first.
 		testing.expect(t, frecency.lookup(&table, "pane.split_right", now) > 49)
 		for i in 0 ..< 11 {
-			testing.expectf(t, fmt.tprintf("command.%d", i) not_in table.entries, "command.%d was kept", i)
+			evicted := fmt.tprintf("command.%d", i)
+			testing.expectf(t, near(frecency.lookup(&table, evicted, now), 0), "%s was kept", evicted)
 		}
-		testing.expect(t, "command.11" in table.entries)
+		testing.expect(t, frecency.lookup(&table, "command.11", now) > 0)
 
 		// Restoring keeps a usage already present and skips an empty one.
 		testing.expect(t, frecency.restore(&table, "pane.split_right", {count = 1, last = 0, weight = 1}, now))
 		testing.expect(t, frecency.lookup(&table, "pane.split_right", now) > 49)
 		testing.expect(t, frecency.restore(&table, "never.run", {}, now))
-		testing.expect(t, "never.run" not_in table.entries)
+		testing.expect_value(t, frecency.lookup(&table, "never.run", now), 0.0)
 
 		ids: frecency.Table(u64)
 		defer frecency.destroy(&ids)

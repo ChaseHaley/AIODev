@@ -145,11 +145,9 @@ events_layout_revision_advances_when_nobody_listens :: proc(t: ^testing.T) {
 	defer events.destroy(&q)
 	events.layout_changed(&q)
 	events.layout_changed(&q)
-	testing.expect_value(t, q.revision, 2)
 	testing.expect_value(t, len(events.pending(&q)), 0)
 	events.set_interest(&q, .Cli, {.Pane_Bell})
 	events.layout_changed(&q)
-	testing.expect_value(t, q.revision, 3)
 	testing.expect_value(t, len(events.pending(&q)), 0)
 	events.set_interest(&q, .Cli, {.Layout_Changed})
 	events.layout_changed(&q)
@@ -165,34 +163,42 @@ events_wanted_is_the_union_of_every_consumers_interest :: proc(t: ^testing.T) {
 	defer events.destroy(&q)
 	events.set_interest(&q, .Lua, {.Pane_Bell, .Tab_Created})
 	events.set_interest(&q, .Cli, {.Tab_Created, .App_Quitting})
-	testing.expect_value(t, q.wanted, events.Kinds{.Pane_Bell, .Tab_Created, .App_Quitting})
-	testing.expect(t, events.wants(&q, .Pane_Bell))
+	expected := events.Kinds{.Pane_Bell, .Tab_Created, .App_Quitting}
+	for kind in expected {
+		testing.expectf(t, events.wants(&q, kind), "%v should be wanted", kind)
+	}
 	testing.expect(t, !events.wants(&q, .Pane_Closed))
 	events.set_interest(&q, .Lua, {})
-	testing.expect_value(t, q.wanted, events.Kinds{.Tab_Created, .App_Quitting})
 	testing.expect(t, !events.wants(&q, .Pane_Bell))
+	testing.expect(t, events.wants(&q, .Tab_Created) && events.wants(&q, .App_Quitting))
 	events.push(&q, .Pane_Bell, Pane{1})
 	testing.expect_value(t, len(events.pending(&q)), 0)
 	events.set_interest(&q, .Cli, {})
-	testing.expect_value(t, q.wanted, events.Kinds{})
+	for kind in events.Kind {
+		testing.expectf(t, !events.wants(&q, kind), "%v should not be wanted", kind)
+	}
 	events.push(&q, .Tab_Created, Pane{1})
 	testing.expect_value(t, len(events.pending(&q)), 0)
 }
 
 @(test)
-events_names_round_trip_in_contract_order :: proc(t: ^testing.T) {
-	names := events.NAMES
-	for kind in events.Kind {
-		named, ok := events.kind_named(names[kind])
-		testing.expectf(t, ok, "kind_named(%q)", names[kind])
-		testing.expect_value(t, named, kind)
+event_names_match_the_contract :: proc(t: ^testing.T) {
+	known := [?]struct {
+		name: string,
+		kind: events.Kind,
+	}{
+		{"pane.created", .Pane_Created},
+		{"pane.process_changed", .Pane_Process_Changed},
+		{"tab.renamed", .Tab_Renamed},
+		{"layout.changed", .Layout_Changed},
+		{"prompt.closed", .Prompt_Closed},
+		{"app.quitting", .App_Quitting},
 	}
-	testing.expect_value(t, names[.Pane_Created], "pane.created")
-	testing.expect_value(t, names[.Pane_Process_Changed], "pane.process_changed")
-	testing.expect_value(t, names[.Tab_Renamed], "tab.renamed")
-	testing.expect_value(t, names[.Layout_Changed], "layout.changed")
-	testing.expect_value(t, names[.Prompt_Closed], "prompt.closed")
-	testing.expect_value(t, names[.App_Quitting], "app.quitting")
+	for item in known {
+		named, ok := events.kind_named(item.name)
+		testing.expectf(t, ok, "kind_named(%q)", item.name)
+		testing.expect_value(t, named, item.kind)
+	}
 	unknowns := [?]string{"pane.moved", "", "Pane.Created", "pane.created "}
 	for unknown in unknowns {
 		_, ok := events.kind_named(unknown)

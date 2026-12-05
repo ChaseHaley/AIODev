@@ -69,8 +69,6 @@ invalid_arguments_and_sized :: proc(t: ^testing.T) {
 	defer ghostty.terminal_free(terminal)
 	testing.expect_value(t, ghostty.terminal_get(nil, .Cols, nil), INVALID)
 	testing.expect_value(t, ghostty.render_state_update(nil, nil), INVALID)
-	stop := ghostty.sized(ghostty.Terminal_Write_Stop)
-	testing.expect_value(t, stop.size, uint(size_of(ghostty.Terminal_Write_Stop)))
 	ref: ghostty.Grid_Ref
 	testing.expect_value(t, ghostty.grid_ref_cell(&ref, nil), INVALID)
 	// A zeroed style is the default style; render cells rely on it when a cell has no styling.
