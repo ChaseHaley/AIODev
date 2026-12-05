@@ -1081,7 +1081,8 @@ markdown_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if pane_scrollbar_press(app, w, shown, x, y) {return}
 	g := markdown_geometry_of(app, w, shown)
 	editing := markdown_editing(pane)
-	page, _ := markdown_page_view(app, w, pane, shown)
+	page, ok := markdown_page_view(app, w, pane, shown)
+	if !ok {return}
 	hit := markdown_page_press_hit(page, .Control in e.modifiers, x, y)
 	// A press on the outline jumps to a heading and never starts a selection.
 	if hit.outline {
