@@ -659,11 +659,7 @@ neovim_focused :: proc(app: ^App, w: ^Window) -> ^Neovim_Pane {
 neovim_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	key, consumed := content_key_prelude(app, w, e, true)
 	if consumed {return}
-	if key.found && (key.runtime || action_available(app, w, key.action)) {
-		key_suppress(w, e)
-		run_window_command(app, w, key.command, .Key)
-		return
-	}
+	if content_key_command(app, w, e, key) {return}
 	status_inbox_typed(w, e)
 	if ui.find_has_keyboard(&w.find) {
 		find_bar_key(app, w, e, key.logical)

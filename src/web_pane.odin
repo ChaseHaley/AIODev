@@ -278,9 +278,7 @@ web_accel_callback :: proc "c" (user: rawptr, pane_id: u32, vk: u32, kind: u32, 
 	}
 	// Steal bound AIODev shortcuts (palette, splits, focus moves, fullscreen, close pane, tabs).
 	if command := commands.find_by_key(&app.registry, e.key, e.modifiers, e.unshifted); command != nil {
-		if action, builtin := action_builtin(command.id); builtin && !action_available(app, w, action) {
-			return false
-		}
+		if !command_available(app, w, command.id) {return false}
 		return web_accel_queue(app, w.id, e)
 	}
 	return false
@@ -1783,9 +1781,7 @@ web_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 			return
 		}
 	}
-	if key.found && (key.runtime || action_available(app, w, key.action)) {
-		key_suppress(w, e)
-		run_window_command(app, w, key.command, .Key)
+	if content_key_command(app, w, e, key) {
 		web_page_refocus(app, w)
 		return
 	}

@@ -50,9 +50,7 @@ keymap_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) -> bool {
 		case commands.Command_Target:
 			command := commands.find(&app.registry, target.id)
 			if command == nil {return false}
-			if action, builtin := action_builtin(target.id); builtin && !action_available(app, w, action) {
-				return false
-			}
+			if !command_available(app, w, target.id) {return false}
 			invocation := commands.invocation(target.id, focus = true)
 			if target.fields != "" {
 				parsed, err := commands.parse_fields(&app.registry, command.name, target.fields, context.temp_allocator)

@@ -1282,11 +1282,7 @@ settings_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	case .None:
 	}
 	search_owns := views.editor_focus(p) == .Search && views.key_search_toggles(e)
-	if key.found && !editor_owns(key.logical) && !search_owns &&
-	   (key.runtime || action_available(app, w, key.action)) {
-		run_window_command(app, w, key.command, .Key)
-		return
-	}
+	if !editor_owns(key.logical) && !search_owns && content_key_command(app, w, e, key) {return}
 	status_inbox_typed(w, e)
 	editor_outcome(app, w, views.editor_key(p, e))
 }

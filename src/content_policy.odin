@@ -12,6 +12,10 @@ Content_Policy :: struct {
 	owns_session:      bool,
 	// Reports program status (OSC 7501) that status surfaces show: content_status.
 	reports_status:    bool,
+	// A shell runs behind it, which its own content menu and Reopen act on.
+	shell:             bool,
+	// The content menu offers it, so a pane header and Swap Pane Neovim reach it.
+	menu:              bool,
 	// One page per workspace, so the content id is always 0.
 	one_per_workspace: bool,
 	// May have a linked window.
@@ -34,17 +38,20 @@ Content_Policy :: struct {
 @(rodata)
 CONTENT_POLICY := [layout.Content_Kind]Content_Policy {
 	.Terminal = {
-		owns_session = true, reports_status = true, linkable = true, documents = true, commands = true,
-		display_name = "Terminal", word = "terminal",
+		owns_session = true, reports_status = true, shell = true, menu = true, linkable = true,
+		documents = true, commands = true, display_name = "Terminal", word = "terminal",
 	},
 	.Settings = {one_per_workspace = true, icon = .Settings, display_name = "Settings", word = "settings"},
 	.Markdown = {
-		linkable = true, documents = true, file = true, icon = .Markdown, display_name = "Markdown",
-		word = "markdown",
+		menu = true, linkable = true, documents = true, file = true, icon = .Markdown,
+		display_name = "Markdown", word = "markdown",
 	},
 	.Changes = {linkable = true, icon = .Changes, display_name = "Agent changes", word = "changes"},
-	.Web = {linkable = true, documents = true, icon = .Globe, display_name = "Web", word = "web"},
-	.Neovim = {reports_status = true, linkable = true, icon = .Code, display_name = "Neovim", word = "neovim"},
+	.Web = {menu = true, linkable = true, documents = true, icon = .Globe, display_name = "Web", word = "web"},
+	.Neovim = {
+		reports_status = true, shell = true, menu = true, linkable = true, icon = .Code,
+		display_name = "Neovim", word = "neovim",
+	},
 }
 
 // The title of content that does not title itself through a session.
@@ -105,7 +112,8 @@ content_badge :: proc(
 		return
 	}
 	badge.icon = policy.icon
-	#partial switch content.kind {
+	switch content.kind {
+	case .Terminal, .Settings, .Markdown, .Changes:
 	case .Web:
 		if pane := web_find(app, content.id); pane != nil {
 			badge.atlas, result = web_favicon_atlas(app, &pane.favicon)
@@ -122,7 +130,8 @@ content_badge :: proc(
 // Where content lives, shown after its title. Sessions report their own directory.
 @(require_results)
 content_directory :: proc(app: ^App, content: layout.Content) -> string {
-	#partial switch content.kind {
+	switch content.kind {
+	case .Terminal, .Settings:
 	case .Markdown:
 		if pane := markdown_find(app, content.id); pane != nil {return pane.directory}
 	case .Changes:
@@ -139,6 +148,10 @@ pane_owns_session :: proc(kind: layout.Content_Kind) -> bool {
 	return CONTENT_POLICY[kind].owns_session
 }
 
+pane_has_shell :: proc(kind: layout.Content_Kind) -> bool {
+	return CONTENT_POLICY[kind].shell
+}
+
 content_reports_status :: proc(kind: layout.Content_Kind) -> bool {
 	return CONTENT_POLICY[kind].reports_status
 }
@@ -147,9 +160,10 @@ content_reports_status :: proc(kind: layout.Content_Kind) -> bool {
 // Neovim pane's own status entry (WORK-548); nil for content that reports none.
 @(require_results)
 content_status :: proc(app: ^App, content: layout.Content, session: ^Session_Entry) -> ^Session_Entry {
-	#partial switch content.kind {
+	switch content.kind {
 	case .Terminal:
 		return session
+	case .Settings, .Markdown, .Changes, .Web:
 	case .Neovim:
 		if app == nil {return nil}
 		if pane := neovim_find(app, content.id); pane != nil {return &pane.status}

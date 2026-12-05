@@ -63,7 +63,7 @@ pane_scrollbar_geometry :: proc(
 ) {
 	extent: ui.Scroll_Extent
 	area: render.Rect
-	#partial switch pane.content.kind {
+	switch pane.content.kind {
 	case .Terminal:
 		entry := workspace_session_for_content(app, pane.content)
 		if entry == nil || !app.settings.terminal.scrollbar {return}
@@ -86,7 +86,7 @@ pane_scrollbar_geometry :: proc(
 		extent = {views.markdown_total(&page.view), int(area.height), page.view.scroll}
 	case .Neovim:
 		return neovim_scrollbar_geometry(app, w, pane, window)
-	case:
+	case .Settings, .Changes, .Web:
 		return
 	}
 	return ui.scrollbar_layout(area, extent, pane_scrollbar_state(w, pane.content), w.scale)
@@ -97,22 +97,13 @@ pane_scrollbar_draw :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	if visible {ui.scrollbar_draw(&w.list, app.theme, bar, pane_scrollbar_state(w, pane.content))}
 }
 
-// The content whose visible bar holds the point, on the topmost pane there.
-pane_scrollbar_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (content: layout.Content, found: bool) {
-	pane, hit := layout.hit_test(w.panes[:], x, y)
-	if !hit {return}
-	bar, visible := pane_scrollbar_geometry(app, w, pane)
-	if !visible || !ui.scrollbar_contains(bar, x, y) {return}
-	return pane.content, true
-}
-
 // Moves the held bar's view to `offset` on it: rows for a terminal, pixels for a page, a window's first
 // line or page pixels for Neovim. Moves come faster than frames, so a terminal's bar may be the one
 // captured before earlier moves scrolled; the view goes to the row rather than by the difference from
 // that bar.
 @(private = "file")
 pane_scrollbar_drag_to :: proc(app: ^App, content: layout.Content, window: i64, offset: int) {
-	#partial switch content.kind {
+	switch content.kind {
 	case .Terminal:
 		if entry := workspace_session_for_content(app, content); entry != nil {
 			term.scroll_viewport_to(entry.session, offset)
@@ -121,6 +112,7 @@ pane_scrollbar_drag_to :: proc(app: ^App, content: layout.Content, window: i64, 
 		if page := markdown_find(app, content.id); page != nil {page.view.scroll = offset}
 	case .Neovim:
 		neovim_scrollbar_scroll_to(app, content.id, window, offset)
+	case .Settings, .Changes, .Web:
 	}
 }
 
@@ -139,7 +131,7 @@ pane_scrollbar_press :: proc(
 	// A track press pages once from wherever the view is; a thumb press leaves it in place.
 	side := ui.scrollbar_side(bar, y)
 	offset := ui.scrollbar_press(&grab, bar, y)
-	#partial switch pane.content.kind {
+	switch pane.content.kind {
 	case .Terminal:
 		entry := workspace_session_for_content(app, pane.content)
 		if entry != nil && offset != bar.extent.offset {
@@ -149,6 +141,7 @@ pane_scrollbar_press :: proc(
 		if page := markdown_find(app, pane.content.id); page != nil {page.view.scroll = offset}
 	case .Neovim:
 		if offset != bar.extent.offset {neovim_scrollbar_scroll_to(app, pane.content.id, window, offset)}
+	case .Settings, .Changes, .Web:
 	}
 	w.scrollbars.drag = nil
 	if grab.active {
@@ -227,8 +220,11 @@ pane_scrollbar_hover_leave :: proc(w: ^Window, kind: layout.Content_Kind) {
 // Terminal bars belong to the Scrollbar pointer surface.
 
 terminal_scrollbar_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (content: layout.Content, found: bool) {
-	content, found = pane_scrollbar_at(app, w, x, y)
-	return content, found && content.kind == .Terminal
+	pane, hit := layout.hit_test(w.panes[:], x, y)
+	if !hit || pane.content.kind != .Terminal {return}
+	bar, visible := pane_scrollbar_geometry(app, w, pane)
+	if !visible || !ui.scrollbar_contains(bar, x, y) {return}
+	return pane.content, true
 }
 
 // Terminal scrollbar pointer surface

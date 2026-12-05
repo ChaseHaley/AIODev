@@ -7,7 +7,7 @@ import "aio:settings"
 
 @(private, require_results)
 pane_content_menu_available :: proc(kind: layout.Content_Kind) -> bool {
-	return pane_owns_session(kind) || kind == .Markdown || kind == .Web || kind == .Neovim
+	return CONTENT_POLICY[kind].menu
 }
 
 // A deferred choice still belongs to the same content, and only while this window shows its tree.
@@ -126,17 +126,18 @@ pane_content_menu_split :: proc(
 // Markdown's poll already releases panes that no layout references.
 @(private)
 pane_content_discard :: proc(app: ^App, content: layout.Content) {
-	#partial switch content.kind {
+	switch content.kind {
 	case .Terminal: session_close(app, content.id)
 	case .Web: web_pane_remove(app, content.id)
 	case .Neovim: neovim_pane_remove(app, content.id)
+	case .Settings, .Markdown, .Changes:
 	}
 }
 
 // A bad file or missing profile leaves the layout unchanged.
 @(private, require_results)
 pane_content_make :: proc(app: ^App, kind: layout.Content_Kind, value: string) -> (layout.Content, bool) {
-	#partial switch kind {
+	switch kind {
 	case .Terminal:
 		if _, found := settings.profile_resolve(&app.settings, value); !found {
 			notify(app, .Error, "That shell profile is not available.")
@@ -159,6 +160,7 @@ pane_content_make :: proc(app: ^App, kind: layout.Content_Kind, value: string) -
 		}
 	case .Neovim:
 		if pane := neovim_pane_create(app, "", value); pane != nil {return {.Neovim, pane.id}, true}
+	case .Settings, .Changes:
 	}
 	notify(app, .Error, "Could not open the pane content.")
 	return {}, false

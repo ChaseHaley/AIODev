@@ -154,7 +154,7 @@ hidden_pane_grid_size :: proc(
 ) {
 	columns, rows: int
 	insets: Pane_Insets
-	#partial switch content.kind {
+	switch content.kind {
 	case .Terminal:
 		if entry == nil {return}
 		g := term.geometry(entry.session)
@@ -164,7 +164,7 @@ hidden_pane_grid_size :: proc(
 		if pane == nil || pane.exited {return}
 		columns, rows = int(pane.client.screen.columns), int(pane.client.screen.rows)
 		insets = neovim_insets(app, w)
-	case:
+	case .Settings, .Markdown, .Changes, .Web:
 		return
 	}
 	if columns <= 0 || rows <= 0 {return}

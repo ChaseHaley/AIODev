@@ -1462,6 +1462,13 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 	return true
 }
 
+// Whether the app can run a command now: commands Lua runs itself always can.
+@(require_results)
+command_available :: proc(app: ^App, w: ^Window, id: commands.Command_Id) -> bool {
+	action, builtin := action_builtin(id)
+	return !builtin || w == nil || action_available(app, w, action)
+}
+
 // Runs one command for every interface, so it behaves the same from each (WORK-038). A window context
 // acts on that window's focus and reports failures as notices; its outcome carries nothing. A control
 // request names its pane, which the command's Control_Form decides how to reach.
@@ -1803,7 +1810,7 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		// A Neovim pane can have its shell behind it, which the menu's profile of that shell shows again.
 		focus := window_tree(w).focus
 		for pane in w.panes {
-			if pane.node != focus || !(pane_owns_session(pane.content.kind) || pane.content.kind == .Neovim) {
+			if pane.node != focus || !pane_has_shell(pane.content.kind) {
 				continue
 			}
 			profile_menu_open_pane(app, w, pane)

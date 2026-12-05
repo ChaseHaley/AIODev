@@ -441,6 +441,17 @@ content_key_prelude :: proc(
 	return key, false
 }
 
+// The command a key names, when the app can run it now: the shortcut gate every content pane shares,
+// after the pane's own keys and before its plain keys. Suppresses the key's release and runs it; false
+// when no command ran, so the pane keeps the key.
+@(private, require_results)
+content_key_command :: proc(app: ^App, w: ^Window, e: input.Key_Event, key: Content_Key) -> bool {
+	if !key.found || !(key.runtime || action_available(app, w, key.action)) {return false}
+	key_suppress(w, e)
+	run_window_command(app, w, key.command, .Key)
+	return true
+}
+
 // Keys for the focused terminal. Its Copy shortcut runs only for a native selection or the find bar; a
 // fullscreen program owns its selection and receives the key.
 @(private)
@@ -454,11 +465,11 @@ terminal_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	if key.found {
 		// A held Copy key stays with the app once its first press copied and ended the selection.
 		held_copy := !key.runtime && key.action == .Copy && e.repeat && key_suppressed(w, e.key)
-		if held_copy || key.runtime || action_available(app, w, key.action) {
+		if held_copy {
 			key_suppress(w, e)
-			if !held_copy {run_window_command(app, w, key.command, .Key)}
 			return
 		}
+		if content_key_command(app, w, e, key) {return}
 	}
 	status_inbox_typed(w, e)
 	if ui.find_has_keyboard(&w.find) {
@@ -648,7 +659,9 @@ leader_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) -> Leader_Result {
 		chord := e
 		chord.modifiers += {.Leader}
 		command := commands.find_by_key(&app.registry, chord.key, chord.modifiers, chord.unshifted)
-		if command != nil {run_window_command(app, w, command.id, .Key)}
+		if command != nil && command_available(app, w, command.id) {
+			run_window_command(app, w, command.id, .Key)
+		}
 		return .Consumed
 	}
 	if is_leader {

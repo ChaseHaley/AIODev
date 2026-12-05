@@ -57,7 +57,7 @@ closed_remembers :: proc(app: ^App, content: layout.Content) -> bool {
 		pane := web_find(app, content.id)
 		return pane != nil && pane.url != ""
 	}
-	return pane_owns_session(content.kind) || content.kind == .Neovim
+	return pane_has_shell(content.kind)
 }
 
 // Remembers the tab at `index` before it closes. Tabs without a pane closed_remembers keeps are not kept.

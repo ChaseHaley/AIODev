@@ -1210,10 +1210,7 @@ changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	if pane != nil && found && pane.state.panel_open && changes_search_key(app, w, pane, key.logical, e) {return}
 	// The comment editor's keys come before shortcuts, as the Settings fields' do.
 	if pane != nil && found && changes_comments_key(app, w, pane, e) {return}
-	if key.found && (key.runtime || action_available(app, w, key.action)) {
-		run_window_command(app, w, key.command, .Key)
-		return
-	}
+	if content_key_command(app, w, e, key) {return}
 	status_inbox_typed(w, e)
 	if pane == nil || !found {return}
 	modifiers := e.modifiers & {.Control, .Shift, .Alt, .Super}

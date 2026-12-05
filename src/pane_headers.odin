@@ -427,7 +427,7 @@ pane_header_documents_open :: proc(w: ^Window, pane: layout.Pane_Rect) -> bool {
 @(private = "file")
 PANE_HOVER_SURFACES :: bit_set[Pointer_Target] {
 	.Find, .Hidden_Panes, .Pane_Header, .Scrollbar, .Settings_Page, .Markdown_Page,
-	.Changes_Page, .Web_Page, .Content,
+	.Changes_Page, .Web_Page, .Neovim_Page, .Content,
 }
 
 // Follows the pane under the pointer, whose header shows its buttons.
