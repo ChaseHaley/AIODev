@@ -134,7 +134,6 @@ rail_sliding :: proc(w: ^Window) -> bool {
 	return ok && ui.motion_active(overlay.slide)
 }
 
-// Advances the overlay slide; a finished closing slide hides the rail.
 rail_slide_update :: proc(w: ^Window, frame: ui.Frame_Time) -> bool {
 	overlay, ok := &w.rail.(Rail_Overlay)
 	if !ok {return false}
@@ -161,7 +160,6 @@ rail_visible :: proc(w: ^Window) -> bool {
 	return rail_visible_in(w, w.pane_fill)
 }
 
-// Whether the rail shows when the window's pane fill is `fill`; a filling pane covers it.
 rail_visible_in :: proc(w: ^Window, fill: layout.Pane_Fill) -> bool {
 	if w.tabs_horizontal || fill != .None {return false}
 	phase, overlay := rail_overlay_phase(w)

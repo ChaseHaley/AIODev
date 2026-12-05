@@ -19,7 +19,6 @@ session_pane_find :: proc(app: ^App, id: u32) -> (^Workspace, Workspace_Pane, bo
 	return nil, {}, false
 }
 
-// The pane showing `content` in the first workspace that has it, never a tear-off preview.
 content_pane_find :: proc(app: ^App, content: layout.Content) -> (^Workspace, Workspace_Pane, bool) {
 	for workspace in app.workspaces {
 		if !workspace_listed(workspace) {continue}
@@ -28,7 +27,6 @@ content_pane_find :: proc(app: ^App, content: layout.Content) -> (^Workspace, Wo
 	return nil, {}, false
 }
 
-// The pane showing `content` in `workspace`.
 workspace_content_pane :: proc(
 	app: ^App,
 	workspace: ^Workspace,
@@ -41,8 +39,6 @@ workspace_content_pane :: proc(
 	return {}, false
 }
 
-// Where a session lives, for lists and notices that must say which pane they mean. The pane is
-// named only when its tab is split.
 session_location_at :: proc(workspace: ^Workspace, tab: int, entry: ^Session_Entry) -> string {
 	title := tab_display_title(workspace.tabs[tab], tab + 1)
 	if tab_pane_count(workspace.tabs[tab]) > 1 {
@@ -51,7 +47,6 @@ session_location_at :: proc(workspace: ^Workspace, tab: int, entry: ^Session_Ent
 	return fmt.tprintf("%s › %s", workspace.name, title)
 }
 
-// session_location_at for the first workspace holding the session; its title when none does.
 session_location :: proc(app: ^App, entry: ^Session_Entry) -> string {
 	if workspace, pane, found := session_pane_find(app, entry.id); found {
 		return session_location_at(workspace, pane.tab, entry)
@@ -64,13 +59,11 @@ session_workspace :: proc(app: ^App, session: u32) -> ^Workspace {
 	return workspace
 }
 
-// The window showing the session's workspace, or `fallback` when none does.
 session_window :: proc(app: ^App, session: u32, fallback: ^Window) -> ^Window {
 	if owner := window_for_workspace(app, session_workspace(app, session)); owner != nil {return owner}
 	return fallback
 }
 
-// Shows the session's pane, as pane_show does.
 session_show :: proc(app: ^App, w: ^Window, session: u32) -> bool {
 	workspace, pane, _ := session_pane_find(app, session)
 	return pane_show(app, w, workspace, pane)

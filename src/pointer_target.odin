@@ -336,20 +336,17 @@ pointer_modal :: proc(target: Pointer_Target) -> bool {
 	return pointer_surfaces[target].modal
 }
 
-// Lets every surface see the move: the owner hovers and sets the cursor, the rest clear their hover.
 pointer_move :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_Move_Event) {
 	host.pointer_move(&pointer_surfaces, app, w, owner, e)
 	tooltip_hover(app, w, owner, e)
 }
 
-// The pointer left the window: every surface drops its hover through its own leave.
 pointer_leave :: proc(app: ^App, w: ^Window) {
 	tooltip_cancel(w)
 	host.pointer_leave(&pointer_surfaces, app, w)
 	w.dirty = true
 }
 
-// The held drag, if any, follows the move.
 pointer_held :: proc(
 	app: ^App,
 	w: ^Window,

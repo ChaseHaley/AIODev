@@ -37,7 +37,6 @@ Remote_Watch_Digest :: struct {
 	digest: u64,
 }
 
-// Arrow presses still to send to a pane, one every REMOTE_KEY_SPACING.
 @(private)
 Remote_Key_Run :: struct {
 	pane:      u32,
@@ -87,7 +86,6 @@ remote_ensure_token :: proc(app: ^App) -> bool {
 	return true
 }
 
-// Starts, restarts or stops the loopback web server to match remote.enabled and remote.port.
 remote_sync :: proc(app: ^App) {
 	if !app.settings.remote.enabled {
 		app.remote_failed_port = 0
@@ -155,7 +153,6 @@ REMOTE_EVENT_KINDS :: events.Kinds {
 	.Settings_Changed,
 }
 
-// Copies the one-time Tailscale Serve command for the configured loopback port.
 remote_copy_tailscale_command :: proc(app: ^App) {
 	port := app.settings.remote.port
 	cmd := fmt.tprintf("tailscale serve --bg http://127.0.0.1:%d", port)
@@ -164,7 +161,6 @@ remote_copy_tailscale_command :: proc(app: ^App) {
 	}
 }
 
-// Copies the pairing token so the owner can paste it once into the phone PWA.
 remote_copy_pairing_token :: proc(app: ^App) {
 	if !remote_ensure_token(app) {
 		notify(app, .Error, "Could not read or create the Remote access pairing token.")
@@ -175,7 +171,6 @@ remote_copy_pairing_token :: proc(app: ^App) {
 	}
 }
 
-// Generates a new pairing token, invalidates all phone sessions, and copies the new token.
 remote_rotate_pairing_token :: proc(app: ^App) {
 	tok, ok := remote.token_generate()
 	if !ok {
@@ -445,7 +440,6 @@ remote_press :: proc(entry: ^Session_Entry, key: input.Key) -> bool {
 	return true
 }
 
-// Sends the next arrow of a tap's selection move once its gap has passed.
 @(private)
 remote_keys_step :: proc(app: ^App) {
 	run := &app.remote_keys

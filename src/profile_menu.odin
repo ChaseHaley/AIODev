@@ -86,7 +86,6 @@ profile_menu_destroy :: proc(menu: ^Profile_Menu) {
 	ui.menu_destroy(&menu.menu)
 }
 
-// The label of the first shortcut that runs `action` now, kept in the menu's slot `slot`.
 @(private)
 profile_menu_shortcut :: proc(app: ^App, menu: ^Profile_Menu, slot: int, action: Action) -> string {
 	return action_shortcut_text(app, action, menu.shortcuts[slot][:])
@@ -99,7 +98,6 @@ profile_menu_entry_id :: proc(action: ^Profile_Menu_Action) -> string {
 	return string(profile.id[:profile.id_length])
 }
 
-// The action row `row` stands for, or none for a row out of range.
 profile_menu_entry :: proc(menu: ^Profile_Menu, row: int) -> (Profile_Menu_Action, bool) {
 	if row < 0 || row >= len(menu.items) {return nil, false}
 	key := int(menu.items[row].payload)
@@ -194,7 +192,6 @@ profile_menu_open_new_tab :: proc(app: ^App, w: ^Window, x, y: f32) {
 	profile_menu_open(app, w, Profile_Menu_New_Tab{}, x, y)
 }
 
-// Opens the content menu for a shown pane, below the start of its header.
 profile_menu_open_pane :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	x, y := pane.rect.x + 8 * w.scale, pane.rect.y + views.HEADER_HEIGHT * w.scale
 	profile_menu_open(app, w, Profile_Menu_Swap_Pane{pane.content}, x, y)
@@ -304,8 +301,6 @@ when AIO_CONTROL {
 		}
 	}
 }
-
-// Profile menu pointer surface
 
 @(private)
 profile_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return profile_menu_shown(w)}

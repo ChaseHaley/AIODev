@@ -294,7 +294,6 @@ session_find :: proc(app: ^App, id: u32) -> ^Session_Entry {
 	return nil
 }
 
-// What a session's pane is called: the name the user gave it, else the title its program reports.
 session_display_title :: proc(entry: ^Session_Entry) -> string {
 	return entry.name != "" ? entry.name : pane_header_title(&entry.header)
 }

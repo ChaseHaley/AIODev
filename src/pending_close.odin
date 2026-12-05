@@ -73,7 +73,6 @@ pending_close_open_tab :: proc(app: ^App, w: ^Window, index: int, restore: ^[dyn
 	confirmation_ask(app, w, pc, reopening = reopening)
 }
 
-// Opens the question about closing `tabs` tabs of a place that hold `panes`, which it copies.
 pending_close_open_place_tab :: proc(app: ^App, w: ^Window, panes: []layout.Content, tabs: int) {
 	held, err := make([dynamic]layout.Content, 0, len(panes))
 	if err != nil {
@@ -125,7 +124,6 @@ pending_close_open_workspace :: proc(
 	confirmation_ask(app, w, pc, extended = true)
 }
 
-// Counts follow panes that exit while the question is `open`, then stay fixed while it closes.
 pending_close_text :: proc(
 	app: ^App,
 	pc: ^Pending_Close,
@@ -183,7 +181,6 @@ pending_close_text :: proc(
 	return text
 }
 
-// The words of closing `pc.tabs` tabs holding `pc.panes` panes, as a split app tab or a tab of a place.
 @(private)
 pending_close_tab_text :: proc(pc: ^Pending_Close, unsaved, work: bool) -> Confirmation_Text {
 	text: Confirmation_Text

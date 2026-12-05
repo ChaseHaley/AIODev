@@ -1143,7 +1143,6 @@ settings_add_glass_rows :: proc(p: ^views.Editor, s: ^settings.Settings) -> bool
 	return true
 }
 
-// Applies a theme change made on the page; a change that does not apply is reported there.
 @(private)
 editor_theme_change :: proc(app: ^App, w: ^Window, change: Theme_Change) -> (Settings_Result, bool) {
 	result := settings_change(app, change, Settings_Page{&w.editor})

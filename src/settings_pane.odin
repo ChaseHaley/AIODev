@@ -15,7 +15,6 @@ settings_tab_index :: proc(workspace: ^Workspace) -> int {
 	return found ? tab : -1
 }
 
-// The layout node of the settings pane, wherever it sits in its tab.
 settings_pane_node :: proc(workspace: ^Workspace) -> (layout.Node_Id, bool) {
 	_, node, found := settings_pane_location(workspace)
 	return node, found
@@ -45,7 +44,6 @@ settings_active :: proc(w: ^Window) -> bool {
 	return ok && content.kind == .Settings
 }
 
-// The rectangle of the settings pane the window should address, preferring the focused one.
 @(private)
 settings_pane_rect :: proc(w: ^Window) -> layout.Pane_Rect {
 	if tree := window_tree(w); tree != nil && tree.focus != layout.INVALID_NODE {
@@ -210,8 +208,6 @@ editor_open :: proc(app: ^App, w: ^Window, floating := false) -> ^Window {
 	return w
 }
 
-// Settings page pointer surface
-
 @(private)
 settings_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	_, found := settings_pane_under_pointer(w, x, y)
@@ -272,14 +268,12 @@ settings_leave :: proc(_: ^App, w: ^Window) {
 	views.editor_hover_clear(&w.editor)
 }
 
-// A press on a settings pane focuses it, then reaches the page.
 @(private)
 settings_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane_press_focus(app, w, f32(e.x), f32(e.y))
 	settings_page_press(app, w, e)
 }
 
-// The focused page takes a Left press.
 @(private)
 settings_page_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if e.button != .Left || !settings_active(w) {return}

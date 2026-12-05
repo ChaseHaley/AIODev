@@ -188,7 +188,6 @@ settings_color_group_area :: proc(title: string) -> (rank: int, found: bool) {
 	return
 }
 
-// The key of the color `token` follows in `t`, or "" when it holds its own color.
 @(private)
 settings_color_link :: proc(t: theme.Theme, token: theme.Token) -> string {
 	tokens := theme.TOKENS

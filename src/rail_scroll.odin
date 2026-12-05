@@ -16,19 +16,16 @@ RAIL_GLIDE :: 160 * time.Millisecond
 @(private = "file")
 RAIL_EDGE_SPEED :: f32(480)
 
-// Sets the rail's scroll at once, ending any glide.
 rail_scroll_set :: proc(w: ^Window, scroll: f32) {
 	w.rail_scroll = scroll
 	w.rail_glide = {value = scroll, target = scroll}
 	w.dirty = true
 }
 
-// Stores the rail's scroll clamped to its rows, after the rail's size changed under it.
 rail_scroll_clamp :: proc(w: ^Window) {
 	if layout, ok := rail_layout_query(w); ok {w.rail_scroll = layout.scroll}
 }
 
-// Glides the rail's scroll to `target`, from where it shows now; at once without animations.
 rail_scroll_glide :: proc(app: ^App, w: ^Window, target: f32) {
 	glide := &w.rail_glide
 	if !ui.motion_active(glide^) {glide^ = {value = w.rail_scroll, target = w.rail_scroll}}
@@ -48,7 +45,6 @@ rail_wheel :: proc(app: ^App, w: ^Window, delta: f32) {
 	rail_scroll_glide(app, w, views.rail_scroll_clamped(layout, from - step))
 }
 
-// Tabs dragged in the rail follow the scroll under the still pointer.
 @(private = "file")
 rail_drag_follow :: proc(app: ^App, w: ^Window) {
 	if w.tabs_horizontal || !tab_drag_active(w) {return}
@@ -77,7 +73,6 @@ rail_drag_edge_speed :: proc(w: ^Window) -> f32 {
 	return depth * RAIL_EDGE_SPEED * w.scale
 }
 
-// Advances the rail's glide and a drag's edge scrolling for `frame`; true when the rail moved.
 rail_scroll_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
 	moved := false
 	if ui.motion_update(&w.rail_glide, frame) {
@@ -118,7 +113,6 @@ rail_scrollbar_place :: proc(w: ^Window, layout: views.Rail_Layout) -> (bar: ui.
 	return ui.scrollbar_layout(area, extent, rail_scrollbar_state(w), w.scale)
 }
 
-// The rail's scrollbar where it shows now, when it shows.
 rail_scrollbar :: proc(w: ^Window) -> (bar: ui.Scrollbar, visible: bool) {
 	if !rail_visible(w) {return}
 	layout, ok := rail_layout_query(w)
@@ -145,7 +139,6 @@ rail_scrollbar_press :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	return true
 }
 
-// One page of a held track press toward (x, y) on the rail's scrollbar, glided as the press is.
 rail_scrollbar_page :: proc(app: ^App, w: ^Window, x, y: f32, side: ui.Scroll_Side) -> ui.Scroll_Page {
 	bar, visible := rail_scrollbar(w)
 	if !visible {return .Off_Track}
@@ -154,7 +147,6 @@ rail_scrollbar_page :: proc(app: ^App, w: ^Window, x, y: f32, side: ui.Scroll_Si
 	return result
 }
 
-// The held thumb follows the pointer; false when no thumb is held.
 rail_scrollbar_move :: proc(w: ^Window, y: f32) -> bool {
 	if !w.rail_bar_drag.active {return false}
 	bar, visible := rail_scrollbar(w)
@@ -162,7 +154,6 @@ rail_scrollbar_move :: proc(w: ^Window, y: f32) -> bool {
 	return true
 }
 
-// Lets go of the held thumb; false when none was held.
 rail_scrollbar_release :: proc(w: ^Window) -> bool {
 	if !w.rail_bar_drag.active {return false}
 	w.rail_bar_drag = {}
@@ -170,7 +161,6 @@ rail_scrollbar_release :: proc(w: ^Window) -> bool {
 	return true
 }
 
-// Records whether the pointer is over the rail's scrollbar, repainting when that changes.
 rail_scrollbar_hover :: proc(w: ^Window, x, y: f32) -> bool {
 	bar, visible := rail_scrollbar(w)
 	over := visible && ui.scrollbar_contains(bar, x, y)

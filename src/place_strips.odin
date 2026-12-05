@@ -58,7 +58,6 @@ Place_Strip_Target :: union {
 	Place_Strip_Zoom,
 }
 
-// A strip control of the place at `root`.
 Place_Strip_Hover :: struct {
 	root:   layout.Node_Id,
 	target: Place_Strip_Target,
@@ -91,7 +90,6 @@ Place_Strips :: struct {
 	reorder: Place_Strip_Reorder,
 }
 
-// A place's strip as laid out now, with its Zoom button's rect, empty when it has none.
 Place_Strip_Point :: struct {
 	root:  layout.Node_Id,
 	bar:   views.Tab_Bar,
@@ -123,7 +121,6 @@ place_tab_key :: proc(tree: ^layout.Layout, tab: layout.Node_Id) -> layout.Conte
 	return content
 }
 
-// The tab of Place `place_id` (or the nearest Place when `place_id` is 0) with key `key`, or INVALID_NODE.
 place_tab_in :: proc(tree: ^layout.Layout, place_id: u64, key: layout.Content) -> layout.Node_Id {
 	node := layout.find_content(tree, key)
 	if node == layout.INVALID_NODE {return layout.INVALID_NODE}
@@ -134,7 +131,6 @@ place_tab_in :: proc(tree: ^layout.Layout, place_id: u64, key: layout.Content) -
 	return layout.stack_tab(tree, node)
 }
 
-// The tab of w's tree with key `key`, or INVALID_NODE.
 place_tab_of :: proc(tree: ^layout.Layout, key: layout.Content) -> layout.Node_Id {
 	return place_tab_in(tree, 0, key)
 }
@@ -255,7 +251,6 @@ place_strips_sync :: proc(w: ^Window) {
 	}
 }
 
-// Moves `state`'s keys, marks and positions to the order of the place at `root`'s tabs.
 @(private = "file")
 place_strip_align :: proc(state: ^Place_Strip_State, tree: ^layout.Layout, root: layout.Node_Id) {
 	count := layout.stack_count(tree, root)
@@ -307,7 +302,6 @@ place_strip_state_by_id :: proc(w: ^Window, place_id: u64) -> ^Place_Strip_State
 	return nil
 }
 
-// The state of the place holding the tab with key `key` in w (in `place_id` when nonzero).
 @(private = "file")
 place_strip_state_of :: proc(w: ^Window, place_id: u64, key: layout.Content) -> ^Place_Strip_State {
 	if place_id != 0 {return place_strip_state_by_id(w, place_id)}
@@ -317,7 +311,6 @@ place_strip_state_of :: proc(w: ^Window, place_id: u64, key: layout.Content) -> 
 	return place_strip_state(w, layout.stack_root(tree, node))
 }
 
-// Whether `state`'s marked tabs ride on the pointer along their strip.
 @(private = "file")
 place_strip_lifted :: proc(w: ^Window, state: ^Place_Strip_State) -> bool {
 	reorder := w.place_strips.reorder
@@ -325,7 +318,6 @@ place_strip_lifted :: proc(w: ^Window, state: ^Place_Strip_State) -> bool {
 		place_key_index(state.keys[:], reorder.grabbed) >= 0
 }
 
-// Where tab `index` of the strip `bar` draws: following its motion, or in its slot without a state.
 @(private)
 place_tab_x :: proc(state: ^Place_Strip_State, bar: views.Tab_Bar, index: int, scale: f32) -> f32 {
 	if state == nil {return bar.x + f32(index) * bar.tab_width}
@@ -353,7 +345,6 @@ place_drag_gap :: proc(app: ^App, w: ^Window) -> Place_Drag_Gap {
 	return {layout.INVALID_NODE, -1}
 }
 
-// The tab gap `drag` opens in the strip of the place at `root`, -1 for every other strip.
 @(private = "file")
 place_drag_gap_at :: proc(drag: Place_Drag_Gap, root: layout.Node_Id) -> int {
 	return drag.root == root ? drag.index : -1
@@ -653,7 +644,6 @@ place_strip_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) ->
 	return true
 }
 
-// `target` on the strip of the place at `root` as the shared strip input takes it.
 @(private = "file")
 place_strip_tab_hit :: proc(
 	w: ^Window,
@@ -670,7 +660,6 @@ place_strip_tab_hit :: proc(
 	return {index = -1}
 }
 
-// Where the tab with key `key` stands among the tabs of the place at `root`.
 @(private = "file")
 place_strip_index :: proc(w: ^Window, root: layout.Node_Id, key: layout.Content) -> int {
 	if state := place_strip_state(w, root); state != nil {return place_key_index(state.keys[:], key)}
@@ -679,7 +668,6 @@ place_strip_index :: proc(w: ^Window, root: layout.Node_Id, key: layout.Content)
 	return tab == layout.INVALID_NODE ? -1 : layout.stack_index_in(tree, root, tab)
 }
 
-// Shows tab `index` of the place at `root`, keeping its marks.
 place_strip_show :: proc(app: ^App, w: ^Window, root: layout.Node_Id, index: int) {
 	tree := window_tree(w)
 	tab := layout.stack_tab_at(tree, root, index)
@@ -762,7 +750,6 @@ place_tab_scope :: proc(w: ^Window, place_id: u64, key: layout.Content) -> []lay
 	return tabs[:]
 }
 
-// Closes the tab with key `key` of place `place_id`, or every marked tab with it, asking once for them all.
 place_tab_close_request :: proc(app: ^App, w: ^Window, place_id: u64, key: layout.Content) {
 	place_tabs_close(app, w, place_tab_scope(w, place_id, key))
 }
@@ -847,7 +834,6 @@ place_strip_drag_along :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x: f32
 	return slot
 }
 
-// The strip of the place at `root` in w.
 @(private = "file")
 place_strip_point_for :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (Place_Strip_Point, bool) {
 	drag := place_drag_gap(app, w)
@@ -867,7 +853,6 @@ place_strip_point_for :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> (P
 	return {}, false
 }
 
-// The whole rect of the place at `root` in w, its strip and plate together.
 place_rect_of :: proc(w: ^Window, root: layout.Node_Id) -> (layout.Rect, bool) {
 	for stack in w.stacks {
 		if stack.root != root {continue}
@@ -919,7 +904,6 @@ place_strip_drag_back :: proc(app: ^App, w: ^Window) {
 	_ = place_tabs_arrange(app, w, reorder.place_id, reorder.order[:])
 }
 
-// A drag along a strip was dropped there: the tabs stay where it moved them and ease into their slots.
 place_strip_drag_done :: proc(w: ^Window) {
 	w.place_strips.reorder.active = false
 }
@@ -997,7 +981,6 @@ place_strip_carry_block :: proc(
 	}
 }
 
-// The tab of w's workspace holding the pane showing `content`, and that pane, or nil.
 @(private = "file")
 place_pane_home :: proc(w: ^Window, content: layout.Content) -> (^Tab, layout.Node_Id) {
 	for tab in w.workspace.tabs {

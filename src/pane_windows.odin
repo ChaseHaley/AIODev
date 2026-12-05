@@ -3,8 +3,7 @@ package main
 import "cosmos:input"
 import "aio:layout"
 
-// A pane, or a tab or place a drag carries with it, torn off into a window of its own; tear_off_window.odin
-// owns the preview window and thumbnail.
+// A pane, or a tab or place a drag carries with it, torn off into a window of its own.
 
 @(private = "file")
 pane_window_source_allows :: proc(workspace: ^Workspace, leaving := 1) -> bool {
@@ -18,9 +17,6 @@ pane_window_source_allows :: proc(workspace: ^Workspace, leaving := 1) -> bool {
 	return false
 }
 
-// The pane at `node` of `source`, where it really lives, and whether it can leave for a window of its
-// own with the tab or place `span` carries: its workspace keeps content, and its tab keeps a pane it can
-// show when the pane is not already linked. A carried tab or place leaves as its tree lets it.
 @(private = "file", require_results)
 pane_window_source :: proc(
 	app: ^App,
@@ -61,8 +57,6 @@ pane_window_source_can_lose :: proc(
 	return ok
 }
 
-// Prepares the hidden destination window of a tear-off, proving the pane fits before the drop. A carried
-// tab or place is measured by the pane it focuses, as a new tab measures it.
 @(require_results)
 pane_window_preview_create :: proc(
 	app: ^App,
@@ -98,7 +92,6 @@ pane_drag_thumbnail_sync :: proc(
 	drag_thumbnail_sync(app, w, &a.thumbnail, region, shown, x, y)
 }
 
-// Moves the pane, or the tab or place `span` carries with it in its arrangement, into the prepared window.
 // Every step that can fail comes first, and the window shows before the panes leave their tab, so a failure
 // leaves the source as it was and the preview still prepared.
 @(require_results)

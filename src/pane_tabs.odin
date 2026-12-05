@@ -6,8 +6,6 @@ import "core:log"
 // Tabs of a place (D-112): a stack whose tabs, each a pane or a split of panes, the layout shows one at a
 // time under a tab strip. layout/stacks.odin keeps the tree; these are the app's actions on it.
 
-// Shows tab `tab` of a place in w and focuses the pane it focuses, as focusing that pane does. False when
-// `tab` holds no pane of w's tree.
 place_tab_show :: proc(app: ^App, w: ^Window, tab: layout.Node_Id) -> bool {
 	tree := window_tree(w)
 	if tree == nil {return false}
@@ -67,7 +65,6 @@ place_tabs_arrange :: proc(app: ^App, w: ^Window, place_id: u64, keys: []layout.
 	return true
 }
 
-// Whether any of `panes` reports ongoing work, or is a Neovim with unsaved changes.
 place_tab_guarded :: proc(app: ^App, panes: []layout.Content) -> (work, unsaved: bool) {
 	for content in panes {
 		unsaved ||= neovim_unsaved(app, content)
@@ -132,8 +129,6 @@ place_tab_add :: proc(app: ^App, w: ^Window, root: layout.Node_Id) -> bool {
 	return pane_tab_shell(app, w, node, layout.stack_count(tree, root), layout.place_id(tree, root), false)
 }
 
-// Shows the tab `delta` places along the focused pane's place, wrapping at either end. False for a place of
-// one tab.
 pane_tab_step :: proc(app: ^App, w: ^Window, delta: int) -> bool {
 	tree := window_tree(w)
 	count := layout.stack_count(tree, tree.focus)
@@ -142,7 +137,6 @@ pane_tab_step :: proc(app: ^App, w: ^Window, delta: int) -> bool {
 	return place_tab_show(app, w, layout.stack_tab_at(tree, tree.focus, (index % count + count) % count))
 }
 
-// Shows tab `index`, from 0, of the focused pane's place; false when it has no such tab.
 pane_tab_select :: proc(app: ^App, w: ^Window, index: int) -> bool {
 	tree := window_tree(w)
 	tab := layout.stack_tab_at(tree, tree.focus, index)
@@ -150,7 +144,6 @@ pane_tab_select :: proc(app: ^App, w: ^Window, index: int) -> bool {
 	return place_tab_show(app, w, tab)
 }
 
-// Moves the focused pane's tab `delta` places along its place; false past either end.
 pane_tab_move :: proc(app: ^App, w: ^Window, delta: int) -> bool {
 	tree := window_tree(w)
 	if !layout.stack_move(tree, tree.focus, delta) {return false}
@@ -182,7 +175,6 @@ pane_tab_store :: proc(app: ^App, w: ^Window) {
 	if window_linked(w) && !pane_link_reconcile(app, w) {log.error("storing a linked window's tabs failed")}
 }
 
-// The index right after the tab the place holding `node` shows, where a new tab goes.
 pane_tab_after_shown :: proc(tree: ^layout.Layout, node: layout.Node_Id) -> int {
 	return layout.stack_index(tree, layout.stack_shown_tab(tree, node)) + 1
 }
@@ -271,7 +263,6 @@ pane_tab_shell :: proc(
 	return true
 }
 
-// Which side of each enclosing place a pane leaves toward.
 Pane_Leave_Side :: enum u8 {
 	// The place's longer side.
 	Longer,
@@ -281,7 +272,6 @@ Pane_Leave_Side :: enum u8 {
 	Down,
 }
 
-// The leave side that names `side`.
 @(private, require_results)
 pane_leave_side :: proc(side: layout.Direction) -> Pane_Leave_Side {
 	switch side {

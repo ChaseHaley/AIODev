@@ -26,7 +26,6 @@ Pane_Bar :: struct {
 	window:  i64,
 }
 
-// A held thumb: the bar and where the pointer grabbed it.
 Pane_Scroll_Drag :: struct {
 	content: layout.Content,
 	window:  i64,
@@ -199,7 +198,6 @@ pane_scrollbar_move :: proc(app: ^App, w: ^Window, x, y: f32) {
 	if held.content.kind == .Markdown {w.dirty = true}
 }
 
-// Ends a held thumb of `kind`; reports whether there was one.
 pane_scrollbar_end :: proc(w: ^Window, kind: layout.Content_Kind) -> bool {
 	held, ok := w.scrollbars.drag.?
 	if !ok || held.content.kind != kind {return false}
@@ -207,17 +205,13 @@ pane_scrollbar_end :: proc(w: ^Window, kind: layout.Content_Kind) -> bool {
 	return true
 }
 
-// Records the bar under the pointer, repainting only when that changes.
 pane_scrollbar_hover_set :: proc(w: ^Window, next: Maybe(Pane_Bar)) {
 	if w.scrollbars.hover != next {w.scrollbars.hover, w.dirty = next, true}
 }
 
-// The pointer left the surface that shows bars of `kind`.
 pane_scrollbar_hover_leave :: proc(w: ^Window, kind: layout.Content_Kind) {
 	if hover, ok := w.scrollbars.hover.?; ok && hover.content.kind == kind {pane_scrollbar_hover_set(w, nil)}
 }
-
-// Terminal bars belong to the Scrollbar pointer surface.
 
 terminal_scrollbar_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (content: layout.Content, found: bool) {
 	pane, hit := layout.hit_test(w.panes[:], x, y)
@@ -226,8 +220,6 @@ terminal_scrollbar_at :: proc(app: ^App, w: ^Window, x, y: f32) -> (content: lay
 	if !visible || !ui.scrollbar_contains(bar, x, y) {return}
 	return pane.content, true
 }
-
-// Terminal scrollbar pointer surface
 
 @(private)
 scrollbar_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

@@ -396,7 +396,6 @@ settings_text_edit :: proc(source, key, value: string) -> Settings_Built {
 	return {revision = updated}
 }
 
-// Each value in turn over the revision the one before it made; the first refusal refuses them all.
 @(private, require_results)
 settings_values_edit :: proc(source: string, values: []Setting_Value) -> Settings_Built {
 	revision, err := strings.clone(source)
@@ -708,7 +707,6 @@ Publish_Reset :: struct {
 	revision: string,
 }
 
-// Shows a new revision on every open settings page.
 @(private)
 settings_publish :: proc(app: ^App, publication: Settings_Publication) {
 	for window in app.windows {

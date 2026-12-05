@@ -25,7 +25,6 @@ pane_swap_destroy :: proc(swap: ^Pane_Swap) {
 	swap^ = {}
 }
 
-// The content and running session a shell swap replaces at `node`; false when no shell runs there.
 @(private, require_results)
 pane_shell_swap_session :: proc(
 	app: ^App,
@@ -42,7 +41,6 @@ pane_shell_swap_session :: proc(
 	return content, entry, entry != nil
 }
 
-// The profile `profile_id` names, saying so when settings no longer hold it.
 @(private, require_results)
 pane_shell_swap_profile :: proc(app: ^App, profile_id: string) -> (^settings.Profile, bool) {
 	profile, found := settings.profile_resolve(&app.settings, profile_id)
@@ -53,8 +51,6 @@ pane_shell_swap_profile :: proc(app: ^App, profile_id: string) -> (^settings.Pro
 	return profile, true
 }
 
-// Opens the confirmation for replacing a running pane's shell, or swaps immediately when the
-// pane has exited or the warning is off.
 pane_shell_swap_request :: proc(
 	app: ^App,
 	w: ^Window,
@@ -119,7 +115,6 @@ pane_swap_text :: proc(swap: Pane_Swap) -> Confirmation_Text {
 	}
 }
 
-// `opt_out` is the question's "Don't ask again" option.
 @(private)
 pane_swap_finish :: proc(app: ^App, w: ^Window, swap: Pane_Swap, opt_out, accept: bool) {
 	if !accept {return}

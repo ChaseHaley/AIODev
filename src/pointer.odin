@@ -4,7 +4,6 @@ import "cosmos:platform"
 import "cosmos:render"
 import "core:log"
 
-// Changes the window's pointer shape; an unchanged shape costs nothing and makes no native call.
 @(private)
 pointer_set :: proc(app: ^App, w: ^Window, shape: platform.Cursor_Shape) {
 	if shape == w.pointer_shape {return}

@@ -71,7 +71,6 @@ session_processes :: proc(app: ^App) -> []procinfo.Process_Info {
 	return err == .None ? processes : nil
 }
 
-// When update_processes next asks for a snapshot; false while nothing polls.
 process_poll_deadline :: proc(app: ^App) -> (time.Tick, bool) {
 	return app.process_deadline, app.process_deadline != {}
 }

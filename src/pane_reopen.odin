@@ -15,7 +15,6 @@ Closed_Item :: struct {
 	workspace, tab: u32,
 	// A pane rather than its whole tab.
 	pane:           bool,
-	// The encoded Closed_Record.
 	text:           string,
 }
 
@@ -137,7 +136,6 @@ closed_keys :: proc(app: ^App, contents: []layout.Content) -> []string {
 	return keys
 }
 
-// Points recorded panes that were closed and reopened since at their new sessions, found by key.
 @(private)
 closed_find_again :: proc(app: ^App, contents: []layout.Content, keys: []string) {
 	for key, i in keys {
@@ -164,7 +162,6 @@ closed_push :: proc(app: ^App, item: Closed_Item, record: Closed_Record) {
 	}
 }
 
-// Reopens the newest pane or tab closed from this window's workspace, or from one since deleted.
 closed_reopen :: proc(app: ^App, w: ^Window) {
 	index := -1
 	for i := len(app.closed) - 1; i >= 0; i -= 1 {
@@ -324,7 +321,6 @@ closed_reopen_linked :: proc(
 	pane_link_activate(linked)
 }
 
-// Whether the reopened pane and its neighbours keep the minimum pane size.
 @(private)
 closed_fits :: proc(
 	app: ^App,

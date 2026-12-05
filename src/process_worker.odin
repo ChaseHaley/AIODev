@@ -53,7 +53,6 @@ process_snapshot_ask :: proc(s: ^Process_Snapshot) -> bool {
 	return true
 }
 
-// Reports whether the worker should take a snapshot now.
 process_snapshot_begin :: proc(s: ^Process_Snapshot) -> bool {
 	if _, requested := s^.(Process_Snapshot_Requested); !requested {return false}
 	s^ = Process_Snapshot_Taking{}
@@ -150,7 +149,6 @@ process_worker_main :: proc(t: ^thread.Thread) {
 	}
 }
 
-// Asks for the processes of the shells `roots` names and everything below them.
 process_snapshot_request :: proc(pw: ^Process_Worker, platform: ^platform_api.Platform, roots: []u32) {
 	if !process_worker_start(pw, platform) {return}
 	sync.mutex_lock(&pw.mutex)

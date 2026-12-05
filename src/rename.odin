@@ -4,7 +4,6 @@ import "cosmos:input"
 import "cosmos:render"
 import "cosmos:ui"
 
-// The dialog or the chip's name field shows.
 rename_shown :: proc(w: ^Window) -> bool {
 	#partial switch _ in w.overlay {
 	case Overlay_Rename, Overlay_Input, Overlay_Chip_Name, Overlay_Group_Name: return true
@@ -29,7 +28,6 @@ rename_open :: proc(app: ^App, w: ^Window, target: Rename_Target) {
 	ui.field_select_all(&w.rename)
 }
 
-// Opens the window's workspace name for editing in its chip, with the whole name selected.
 workspace_name_begin :: proc(app: ^App, w: ^Window) {
 	if !gesture_cancel(app, w) {return}
 	overlay_open(app, w, Overlay_Chip_Name{workspace = w.workspace.id})
@@ -143,7 +141,6 @@ rename_pointer :: proc(app: ^App, w: ^Window, x: f32, pressed, extend: bool, tim
 	w.dirty = true
 }
 
-// The chip keeps its shape and size: its chevron gives way to a field holding the name.
 @(private = "file")
 workspace_name_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	s := w.scale
@@ -234,8 +231,6 @@ when AIO_CONTROL {
 		state_text(r, "rename.value", ui.field_string(&w.rename))
 	}
 }
-
-// Rename field pointer surface
 
 @(private)
 rename_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return rename_shown(w)}

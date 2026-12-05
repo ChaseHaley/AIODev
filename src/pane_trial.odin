@@ -54,8 +54,6 @@ pane_trial_evaluate :: proc(
 	return {rect = outline}
 }
 
-// Where the panes under `added` show among `rects`: a carried tab or place shows where all its shown panes
-// land together.
 @(private = "file")
 pane_trial_outline :: proc(
 	trial: ^layout.Layout,
@@ -114,8 +112,6 @@ pane_trial_split :: proc(
 	return pane_trial_evaluate(app, w, original, &trial, added, notify_failure)
 }
 
-// Measures `op` on copies of its trees as w would show the result: the destination tab's tree, or for a
-// linked window the copy of the slot the pane joins.
 @(require_results)
 pane_trial_operation :: proc(
 	app: ^App,

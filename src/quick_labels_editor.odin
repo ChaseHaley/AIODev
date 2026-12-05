@@ -74,8 +74,6 @@ editor_labels_action :: proc(app: ^App, w: ^Window, edit: views.Label_Edit, kept
 	if dropped != "" {views.editor_message(p, dropped, true)}
 }
 
-// Says why a label change was refused: on the field's row when one field caused it, as for the
-// profile fields, and in the status line.
 @(private)
 editor_labels_refused :: proc(p: ^views.Editor, edit: views.Label_Edit, message: string, kept: bool) {
 	if kept {

@@ -28,7 +28,6 @@ RESUME_RECORD_LIMIT :: 8
 @(private)
 RESUME_LINE :: "aio resume"
 
-// One owner's latest accepted report.
 @(private)
 Resume_Record :: struct {
 	pid:     u32,
@@ -102,8 +101,6 @@ resume_record_find :: proc(entry: ^Session_Entry, pid: u32) -> int {
 	return -1
 }
 
-// A free record slot, reusing an exited owner's, else the oldest report's, when the pane holds the
-// limit; -1 when none can be made.
 @(private)
 resume_record_add :: proc(entry: ^Session_Entry, root: u32) -> int {
 	if len(entry.resume_records) < RESUME_RECORD_LIMIT {

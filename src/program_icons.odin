@@ -261,7 +261,6 @@ report_icon :: proc(
 	return
 }
 
-// The first source in precedence order that has not turned out to be missing at this size.
 @(private)
 program_icon_source :: proc(
 	app: ^App,
@@ -308,7 +307,6 @@ program_icon_ladder :: proc(
 	return
 }
 
-// The first ladder source that has not turned out to be missing at this size.
 @(private)
 program_icon_present :: proc(
 	app: ^App,
@@ -324,7 +322,6 @@ program_icon_present :: proc(
 	return {}, false
 }
 
-// The user's PNG for a program's name, then its bundled artwork, at a draw size.
 @(private)
 program_named_source :: proc(
 	app: ^App,

@@ -74,8 +74,6 @@ editor_filters_action :: proc(app: ^App, w: ^Window, edit: views.Filter_Edit, ke
 	if dropped != "" {views.editor_message(p, dropped, true)}
 }
 
-// Says why a filter change was refused: on the field's row when one field caused it, as for the
-// profile fields, and in the status line.
 @(private)
 editor_filters_refused :: proc(p: ^views.Editor, edit: views.Filter_Edit, message: string, kept: bool) {
 	if kept {

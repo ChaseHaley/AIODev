@@ -25,16 +25,12 @@ pane_view_shows :: proc(w: ^Window) -> layout.Pane_Zoom {
 	return layout.pane_view_shows(pane_view_current(w))
 }
 
-// What the window's view shows of the tiling: its root, the focused pane's place or the focused pane;
-// INVALID_NODE without a tree.
 pane_view_unit :: proc(w: ^Window) -> layout.Node_Id {
 	tree := window_tree(w)
 	if tree == nil {return layout.INVALID_NODE}
 	return layout.zoomed_root(tree, pane_view_shows(w))
 }
 
-// Whether the tiling shows one pane alone: the focused pane, filling or zoomed, or a place of one zoomed;
-// or nothing beside a filling floating pane.
 pane_view_solo :: proc(w: ^Window) -> bool {
 	if pane_view_shows(w) == .None {return false}
 	_, is_pane := layout.pane_content(window_tree(w), pane_view_unit(w))
@@ -96,7 +92,6 @@ pane_view_zoom_place_apply :: proc(app: ^App, w: ^Window, place_node: layout.Nod
 	return true
 }
 
-// A Zoom press under pane.zoom_style Double_Press: when, and on which pane.
 Zoom_Press :: struct {
 	at:      time.Tick,
 	content: layout.Content,

@@ -10,7 +10,6 @@ import "cosmos:host"
 // begins a hold from its press, so there is one rule for all of them. The hold is a window timer: it wakes
 // the loop only while a track press is down, and a tick allocates nothing.
 
-// The shared scrollbar a held track press pages.
 Scroll_Hold_Bar :: enum u8 {
 	None,
 	// The overlay bar of a terminal, Markdown or Neovim pane, named by the hold's content and window.
@@ -56,7 +55,6 @@ scroll_hold_begin :: proc(
 	w.scroll_hold.content, w.scroll_hold.window = content, window
 }
 
-// The pointer moved: the next page aims at it.
 scroll_hold_move :: proc(w: ^Window, x, y: f32) {
 	ui.scroll_hold_move(&w.scroll_hold.hold, {x, y})
 }
@@ -69,7 +67,6 @@ scroll_hold_deadline :: proc(w: ^Window) -> (time.Tick, bool) {
 	return ui.scroll_hold_deadline(w.scroll_hold.hold)
 }
 
-// Pages once the repeat is due.
 scroll_hold_tick :: proc(app: ^App, w: ^Window, now: time.Tick) {
 	if !ui.scroll_hold_due(&w.scroll_hold.hold, now) {return}
 	result, shown := scroll_hold_page(app, w, w.scroll_hold)
