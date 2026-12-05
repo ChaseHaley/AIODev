@@ -45,8 +45,9 @@ profile.order = default, cmd, windows-powershell, pwsh, hidden
 			if row.hidden || row.command == "" {continue}
 			entry, listed := app.profile_menu_entry(&w.profile_menu, expected)
 			if !testing.expect(t, listed) {return}
-			testing.expect_value(t, entry.action, app.Profile_Menu_Action.Profile)
-			testing.expect_value(t, app.profile_menu_entry_id(&entry), row.id)
+			_, is_profile := entry.(app.Profile_Menu_Profile)
+			testing.expect(t, is_profile)
+			testing.expect_value(t, app.profile_menu_entry_id(entry), row.id)
 			testing.expect_value(t, w.profile_menu.items[expected].label, row.name)
 			expected += 1
 		}
@@ -97,8 +98,8 @@ profile.order = default, cmd, hidden
 		cmd := -1
 		for i in 0 ..< len(w.profile_menu.items) {
 			entry, _ := app.profile_menu_entry(&w.profile_menu, i)
-			testing.expect(t, app.profile_menu_entry_id(&entry) != "hidden")
-			if app.profile_menu_entry_id(&entry) == "cmd" {cmd = i}
+			testing.expect(t, app.profile_menu_entry_id(entry) != "hidden")
+			if app.profile_menu_entry_id(entry) == "cmd" {cmd = i}
 		}
 		if !testing.expect(t, cmd >= 0) {return}
 		ui.menu_select(&w.profile_menu.menu, cmd)
@@ -147,7 +148,7 @@ profile.order = default, cmd
 	cmd := -1
 	for i in 0 ..< len(w.profile_menu.items) {
 		entry, _ := app.profile_menu_entry(&w.profile_menu, i)
-		if app.profile_menu_entry_id(&entry) == "cmd" {cmd = i}
+		if app.profile_menu_entry_id(entry) == "cmd" {cmd = i}
 	}
 	if !testing.expect(t, cmd >= 0) {return}
 	// Replace the displayed tree without a user focus-leave: asynchronous layout changes need not pass

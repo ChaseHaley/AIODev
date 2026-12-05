@@ -5,9 +5,11 @@ import "aio:layout"
 import "aio:localpath"
 import "aio:settings"
 
+// A kind with a shell offers its profiles, and one with a row offers that content too.
 @(private, require_results)
 pane_content_menu_available :: proc(kind: layout.Content_Kind) -> bool {
-	return CONTENT_POLICY[kind].menu
+	policy := CONTENT_POLICY[kind]
+	return policy.shell || policy.menu_label != ""
 }
 
 // A deferred choice still belongs to the same content, and only while this window shows its tree.

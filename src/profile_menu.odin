@@ -37,28 +37,25 @@ Profile_Menu_Add_Tab :: struct {
 	nest:     bool,
 }
 
-Profile_Menu_Action :: enum {
-	None,
-	Profile,
-	Markdown,
-	Web,
-	Neovim,
-}
-
-// What a row does. A profile row keeps its own copy of the profile's id: a settings reload frees the
-// profiles while the menu can still show.
-Profile_Menu_Entry :: struct {
-	action:    Profile_Menu_Action,
+// A row that runs a shell profile, keeping its own copy of the id: a settings reload frees the profiles
+// while the menu can still show.
+Profile_Menu_Profile :: struct {
 	id:        [settings.PROFILE_ID_MAX_LENGTH]u8,
 	id_length: int,
+}
+
+// What a row does: run a profile, or open the content row for a kind. Nil for a separator row.
+Profile_Menu_Action :: union {
+	Profile_Menu_Profile,
+	layout.Content_Kind,
 }
 
 // The same content list serves New tab, the pane badge and the split buttons. Whether it shows,
 // and for which, is w.overlay.
 Profile_Menu :: struct {
 	using menu: ui.Menu,
-	// Each row's payload keys its entry.
-	entries:    [MENU_ENTRY_ROWS]Profile_Menu_Entry,
+	// Each row's payload keys its action.
+	entries:    [MENU_ENTRY_ROWS]Profile_Menu_Action,
 	count:      int,
 	// The shortcut labels the rows show, as bound when the menu opened: the profiles' slots, then
 	// PROFILE_MENU_NEOVIM_SLOT.
@@ -95,32 +92,22 @@ profile_menu_shortcut :: proc(app: ^App, menu: ^Profile_Menu, slot: int, action:
 	return action_shortcut_text(app, action, menu.shortcuts[slot][:])
 }
 
-profile_menu_entry_id :: proc(entry: ^Profile_Menu_Entry) -> string {
-	return string(entry.id[:entry.id_length])
+profile_menu_entry_id :: proc(action: Profile_Menu_Action) -> string {
+	profile, is_profile := action.(Profile_Menu_Profile)
+	if !is_profile {return ""}
+	return string(profile.id[:profile.id_length])
 }
 
-// The entry row `row` stands for, or none for a row out of range.
-profile_menu_entry :: proc(menu: ^Profile_Menu, row: int) -> (Profile_Menu_Entry, bool) {
-	if row < 0 || row >= len(menu.items) {return {}, false}
+// The action row `row` stands for, or none for a row out of range.
+profile_menu_entry :: proc(menu: ^Profile_Menu, row: int) -> (Profile_Menu_Action, bool) {
+	if row < 0 || row >= len(menu.items) {return nil, false}
 	key := int(menu.items[row].payload)
-	if key >= menu.count {return {}, false}
+	if key >= menu.count {return nil, false}
 	return menu.entries[key], true
 }
 
 @(private)
-profile_menu_push :: proc(
-	menu: ^Profile_Menu,
-	item: ui.Menu_Item,
-	action: Profile_Menu_Action,
-	profile_id := "",
-) {
-	entry := Profile_Menu_Entry{action = action}
-	entry.id_length = copy(entry.id[:], profile_id)
-	// Settings validate ids to fit; a longer one would launch the wrong profile.
-	if entry.id_length < len(profile_id) {
-		log.errorf("profile menu skipped profile %q: its id is too long", profile_id)
-		return
-	}
+profile_menu_push :: proc(menu: ^Profile_Menu, item: ui.Menu_Item, action: Profile_Menu_Action) {
 	if menu.count >= len(menu.entries) {return}
 	row := item
 	row.payload = u32(menu.count)
@@ -128,8 +115,20 @@ profile_menu_push :: proc(
 		log.errorf("adding a profile menu row failed: %v", err)
 		return
 	}
-	menu.entries[menu.count] = entry
+	menu.entries[menu.count] = action
 	menu.count += 1
+}
+
+@(private)
+profile_menu_push_profile :: proc(menu: ^Profile_Menu, item: ui.Menu_Item, profile_id: string) {
+	profile := Profile_Menu_Profile{}
+	profile.id_length = copy(profile.id[:], profile_id)
+	// Settings validate ids to fit; a longer one would launch the wrong profile.
+	if profile.id_length < len(profile_id) {
+		log.errorf("profile menu skipped profile %q: its id is too long", profile_id)
+		return
+	}
+	profile_menu_push(menu, item, profile)
 }
 
 profile_menu_open :: proc(app: ^App, w: ^Window, mode: Profile_Menu_Mode, x, y: f32) {
@@ -158,7 +157,7 @@ profile_menu_open :: proc(app: ^App, w: ^Window, mode: Profile_Menu_Mode, x, y: 
 		if action, bound := profile_action(i); new_tab && bound {
 			shortcut = profile_menu_shortcut(app, menu, i, action)
 		}
-		profile_menu_push(
+		profile_menu_push_profile(
 			menu,
 			{
 				label = profile.name,
@@ -167,14 +166,13 @@ profile_menu_open :: proc(app: ^App, w: ^Window, mode: Profile_Menu_Mode, x, y: 
 				checked = checked,
 				enabled = true,
 			},
-			.Profile,
 			profile.id,
 		)
 	}
-	if count > 0 {profile_menu_push(menu, {separator = true}, .None)}
+	if count > 0 {profile_menu_push(menu, {separator = true}, nil)}
 	for kind in layout.Content_Kind {
 		policy := CONTENT_POLICY[kind]
-		if !policy.menu || policy.menu_label == "" {continue}
+		if policy.menu_label == "" {continue}
 		checked := swap && policy.menu_checked && target.pane.kind == kind
 		// Neovim is offered only when it is installed; a Neovim pane still shows its own row checked.
 		if kind == .Neovim && !checked && !neovim_installed(app) {continue}
@@ -185,7 +183,7 @@ profile_menu_open :: proc(app: ^App, w: ^Window, mode: Profile_Menu_Mode, x, y: 
 			slot := PROFILE_MENU_NEOVIM_SLOT
 			item.shortcut = profile_menu_shortcut(app, menu, slot, .Swap_Pane_Neovim)
 		}
-		profile_menu_push(menu, item, policy.menu_action)
+		profile_menu_push(menu, item, kind)
 	}
 	ui.menu_anchor(&menu.menu, x, y)
 	ui.menu_select_edge(&menu.menu, false)
@@ -205,24 +203,27 @@ profile_menu_choose :: proc(app: ^App, w: ^Window) {
 	shown, ok := w.overlay.(Overlay_Profile_Menu)
 	if !ok {return}
 	menu := &w.profile_menu
-	entry, listed := profile_menu_entry(menu, ui.menu_selected(&menu.menu))
-	if !listed || entry.action == .None || !menu.items[ui.menu_selected(&menu.menu)].enabled {return}
+	action, listed := profile_menu_entry(menu, ui.menu_selected(&menu.menu))
+	if !listed || action == nil || !menu.items[ui.menu_selected(&menu.menu)].enabled {return}
 	overlay_close(app, w)
-	switch entry.action {
-	case .None:
-	case .Profile:
+	switch choice in action {
+	case Profile_Menu_Profile:
 		if _, new_tab := shown.mode.(Profile_Menu_New_Tab); new_tab {
-			tab_new_profile_id(app, w, profile_menu_entry_id(&entry))
+			tab_new_profile_id(app, w, profile_menu_entry_id(action))
 			rail_overlay_dismiss(app, w)
 		} else {
-			pane_content_menu_choose(app, w, shown.mode, .Terminal, profile_menu_entry_id(&entry))
+			pane_content_menu_choose(app, w, shown.mode, .Terminal, profile_menu_entry_id(action))
 		}
-	case .Markdown:
-		markdown_open_picker(app, w, shown.mode)
-	case .Web:
-		pane_content_menu_choose(app, w, shown.mode, .Web, "")
-	case .Neovim:
-		pane_content_menu_choose(app, w, shown.mode, .Neovim, neovim_focused_directory(app, w))
+	case layout.Content_Kind:
+		switch choice {
+		case .Markdown:
+			markdown_open_picker(app, w, shown.mode)
+		case .Web:
+			pane_content_menu_choose(app, w, shown.mode, .Web, "")
+		case .Neovim:
+			pane_content_menu_choose(app, w, shown.mode, .Neovim, neovim_focused_directory(app, w))
+		case .Terminal, .Settings, .Changes:
+		}
 	}
 }
 

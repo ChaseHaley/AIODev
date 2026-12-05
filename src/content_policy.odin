@@ -14,27 +14,21 @@ Content_Policy :: struct {
 	reports_status:    bool,
 	// A shell runs behind it, which its own content menu and Reopen act on.
 	shell:             bool,
-	// The content menu offers it, so a pane header and Swap Pane Neovim reach it.
-	menu:              bool,
 	// The content menu's row for it, or empty when the profiles are its only row.
 	menu_label:        string,
-	// What choosing that row does.
-	menu_action:       Profile_Menu_Action,
 	// The row is checked, and disabled, while the pane shows the kind; one whose row opens a choice
 	// instead (Markdown) stays enabled.
 	menu_checked:      bool,
-	// Sizes a text grid to its pane even while it has no session.
-	grid:              bool,
 	// One page per workspace, so the content id is always 0.
 	one_per_workspace: bool,
 	// May have a linked window.
 	linkable:          bool,
+	// Why it cannot have a linked window, when it cannot.
+	link_refusal:      string,
 	// Has a Links button and its own pinned links.
 	documents:         bool,
 	// Has a Commands button: saved commands type into it and run beside it (D-092).
 	commands:          bool,
-	// Shows a file, so it has Edit and Open in Default App buttons (D-094).
-	file:              bool,
 	// The badge a tab, float capsule or pane header shows for the content; terminals show their shell's
 	// instead.
 	icon:              ui.Icon,
@@ -47,23 +41,25 @@ Content_Policy :: struct {
 @(rodata)
 CONTENT_POLICY := [layout.Content_Kind]Content_Policy {
 	.Terminal = {
-		owns_session = true, reports_status = true, shell = true, menu = true, linkable = true,
+		owns_session = true, reports_status = true, shell = true, linkable = true,
 		documents = true, commands = true, display_name = "Terminal", word = "terminal",
 	},
-	.Settings = {one_per_workspace = true, icon = .Settings, display_name = "Settings", word = "settings"},
+	.Settings = {
+		one_per_workspace = true, link_refusal = "A Settings pane cannot have a linked window.",
+		icon = .Settings, display_name = "Settings", word = "settings",
+	},
 	.Markdown = {
-		menu = true, menu_label = "Markdown file…", menu_action = .Markdown, linkable = true,
-		documents = true, file = true, icon = .Markdown, display_name = "Markdown", word = "markdown",
+		menu_label = "Markdown file…", linkable = true, documents = true, icon = .Markdown,
+		display_name = "Markdown", word = "markdown",
 	},
 	.Changes = {linkable = true, icon = .Changes, display_name = "Agent changes", word = "changes"},
 	.Web = {
-		menu = true, menu_label = "Web pane", menu_action = .Web, menu_checked = true, linkable = true,
-		documents = true, icon = .Globe, display_name = "Web", word = "web",
+		menu_label = "Web pane", menu_checked = true, linkable = true, documents = true, icon = .Globe,
+		display_name = "Web", word = "web",
 	},
 	.Neovim = {
-		reports_status = true, shell = true, menu = true, menu_label = "Neovim", menu_action = .Neovim,
-		menu_checked = true, grid = true, linkable = true, icon = .Code, display_name = "Neovim",
-		word = "neovim",
+		reports_status = true, shell = true, menu_label = "Neovim", menu_checked = true, linkable = true,
+		icon = .Code, display_name = "Neovim", word = "neovim",
 	},
 }
 

@@ -106,28 +106,45 @@ Pane_Header_Target :: views.Header_Target(Pane_Header_Button)
 
 Pane_Header_Layout :: views.Header_Layout(Pane_Header_Button)
 
+// Where a button belongs: the panes whose header shows it, whether it ends a group, and its place in
+// the order a narrow header drops buttons: the Links and Commands buttons first, then a file's controls,
+// which the palette also runs, then the tiled view controls and Add tab, so splitting, floating and
+// closing stay longest.
 @(private = "file")
-PANE_HEADER_TILED :: bit_set[Pane_Header_Button] {
-	.Links, .Commands, .Edit, .Default_App, .Split_Right, .Split_Down, .Add_Tab, .Zoom, .Fill_Window,
-	.Linked_Window, .Dock, .Close,
-}
-@(private = "file")
-PANE_HEADER_FLOATING :: bit_set[Pane_Header_Button] {
-	.Links, .Commands, .Edit, .Default_App, .Split_Right, .Split_Down, .Add_Tab, .Zoom, .Fill_Window, .Close,
-}
-// The last button of each group, which a divider sets apart from the next group.
-@(private = "file")
-PANE_HEADER_GROUP_ENDS :: bit_set[Pane_Header_Button] {
-	.Commands, .Default_App, .Add_Tab, .Fill_Window, .Linked_Window,
+Pane_Header_Placement :: struct {
+	tiled, floating, group_end: bool,
+	drop:                       int,
 }
 
-// The order buttons give way in a narrow header: the Links and Commands buttons first, then a file's
-// controls, which the palette also runs, then the tiled view controls and Add tab, so splitting, floating and
-// closing stay longest.
-@(private = "file", rodata)
-PANE_HEADER_DROP_ORDER := [?]Pane_Header_Button {
-	.Links, .Commands, .Default_App, .Edit, .Fill_Window, .Linked_Window, .Zoom, .Add_Tab, .Split_Down,
-	.Split_Right, .Dock, .Close,
+@(private = "file", require_results)
+pane_header_placement :: proc(button: Pane_Header_Button) -> Pane_Header_Placement {
+	switch button {
+	case .Links:
+		return {tiled = true, floating = true, drop = 0}
+	case .Commands:
+		return {tiled = true, floating = true, group_end = true, drop = 1}
+	case .Edit:
+		return {tiled = true, floating = true, drop = 3}
+	case .Default_App:
+		return {tiled = true, floating = true, group_end = true, drop = 2}
+	case .Split_Right:
+		return {tiled = true, floating = true, drop = 9}
+	case .Split_Down:
+		return {tiled = true, floating = true, drop = 8}
+	case .Add_Tab:
+		return {tiled = true, floating = true, group_end = true, drop = 7}
+	case .Zoom:
+		return {tiled = true, floating = true, drop = 6}
+	case .Fill_Window:
+		return {tiled = true, floating = true, group_end = true, drop = 4}
+	case .Dock:
+		return {tiled = true, drop = 10}
+	case .Linked_Window:
+		return {tiled = true, group_end = true, drop = 5}
+	case .Close:
+		return {tiled = true, floating = true, drop = 11}
+	}
+	return {}
 }
 
 // Whether the pane belongs to a float, whether drawn in its frame or alone in a fill.
@@ -139,30 +156,42 @@ pane_in_float :: proc(w: ^Window, pane: layout.Pane_Rect) -> bool {
 
 // The header row of a pane, which drawing and hit testing share. Every pane can split, zoom, fill and
 // close; Float and Linked window apply only to the tiled layout, a pane that takes no pins has no Links
-// button and a pane without a shell no Commands button. A pane shown alone by its view carries the hidden
-// panes glyph before its buttons, which slides to the header's right end with the program status while the
-// buttons hide.
+// button, a pane without a shell no Commands button and a pane that is not Markdown no Edit and Default
+// App buttons. A pane shown alone by its view carries the hidden panes glyph before its buttons, which
+// slides to the header's right end with the program status while the buttons hide.
 pane_header_layout :: proc(w: ^Window, pane: layout.Pane_Rect) -> Pane_Header_Layout {
 	r := pane.rect
 	area := render.Rect{r.x, r.y, r.width, r.height}
-	shown := pane_in_float(w, pane) ? PANE_HEADER_FLOATING : PANE_HEADER_TILED
+	shown: bit_set[Pane_Header_Button]
+	ends: bit_set[Pane_Header_Button]
+	order: [len(Pane_Header_Button)]Pane_Header_Button
+	floating := pane_in_float(w, pane)
+	for button in Pane_Header_Button {
+		placement := pane_header_placement(button)
+		if floating ? placement.floating : placement.tiled {shown += {button}}
+		if placement.group_end {ends += {button}}
+		order[placement.drop] = button
+	}
 	if !CONTENT_POLICY[pane.content.kind].documents {shown -= {.Links}}
 	if !CONTENT_POLICY[pane.content.kind].commands {shown -= {.Commands}}
-	if !CONTENT_POLICY[pane.content.kind].file {shown -= {.Edit, .Default_App}}
+	switch pane.content.kind {
+	case .Markdown:
+	case .Terminal, .Settings, .Changes, .Web, .Neovim:
+		shown -= {.Edit, .Default_App}
+	}
 	tree := window_tree(w)
 	// Hide Add tab only when this pane is already a solo tab of a place (its strip's + adds tabs);
 	// panes sharing a split inside a tab keep Add tab so they can start a nested tabbed place (D-116).
 	if tree != nil && layout.has_place(tree, pane.node) && layout.stack_tab(tree, pane.node) == pane.node {
 		shown -= {.Add_Tab}
 	}
-	ends := PANE_HEADER_GROUP_ENDS
 	// Without a Commands button, Links ends the first group; without Add tab, Split down ends the splits.
 	if .Commands not_in shown {ends += {.Links}}
 	if .Add_Tab not_in shown {ends += {.Split_Down}}
 	widget := hidden_panes_glyph_shown(w, pane) ? views.HIDDEN_PANES_GLYPH_BOX : [2]f32{}
 	aside: f32
 	if view := pane_view(w, pane.content); view != nil {aside = view.header_status.value}
-	return views.header_layout(area, w.scale, shown, ends, PANE_HEADER_DROP_ORDER[:], widget, aside)
+	return views.header_layout(area, w.scale, shown, ends, order[:], widget, aside)
 }
 
 // The view of the pane's container, which its Fill window button shows.

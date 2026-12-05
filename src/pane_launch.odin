@@ -181,7 +181,13 @@ pane_place :: proc(
 		opened = true
 		// Only a whole place has a window of its own, so the new pane leaves any enclosing place toward
 		// the named side of that place.
-		placed := pane_tab_take_out(app, w, tree, layout.find_content(tree, content), side)
+		placed := pane_tab_take_out(
+			app,
+			w,
+			tree,
+			layout.find_content(tree, content),
+			pane_leave_side(side),
+		)
 		if !pane_link_open(app, w, placed) {window_relayout(app, w)}
 	case .Stack:
 		opened = pane_tab_attach(app, w, workspace, tab_index, node, content, focus)

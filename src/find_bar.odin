@@ -1,6 +1,7 @@
 package main
 
 import "cosmos:input"
+import "aio:layout"
 import "aio:markdown"
 import "cosmos:platform"
 import "cosmos:search"
@@ -31,9 +32,27 @@ Find_Target :: union {
 
 @(require_results)
 find_target :: proc(app: ^App, w: ^Window) -> Find_Target {
-	if pane := markdown_focused(app, w); pane != nil {return pane}
-	if pane := web_focused_pane(app, w); pane != nil {return pane}
-	if entry := focused_session(app, w); entry != nil {return entry}
+	content, shown := window_focused_content(w)
+	if !shown {return nil}
+	return find_target_content(app, content, workspace_session_for_content(app, content))
+}
+
+// What find searches for `content`, whose session `entry` the caller found: its document pane, else the
+// session itself.
+@(require_results)
+find_target_content :: proc(
+	app: ^App,
+	content: layout.Content,
+	entry: ^Session_Entry,
+) -> Find_Target {
+	switch content.kind {
+	case .Markdown:
+		if pane := markdown_find(app, content.id); pane != nil {return pane}
+	case .Web:
+		if pane := web_find(app, content.id); pane != nil {return pane}
+	case .Terminal, .Settings, .Changes, .Neovim:
+		if entry != nil {return entry}
+	}
 	return nil
 }
 

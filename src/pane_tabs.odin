@@ -271,19 +271,56 @@ pane_tab_shell :: proc(
 	return true
 }
 
-// Takes a pane out of every enclosing place, beside each place toward `side` when given, else toward that
-// place's longer side, as Float and Linked window do first: only a whole place floats or has a window of its
-// own. Returns where the pane is now.
+// Which side of each enclosing place a pane leaves toward.
+Pane_Leave_Side :: enum u8 {
+	// The place's longer side.
+	Longer,
+	Left,
+	Right,
+	Up,
+	Down,
+}
+
+// The leave side that names `side`.
+@(private, require_results)
+pane_leave_side :: proc(side: layout.Direction) -> Pane_Leave_Side {
+	switch side {
+	case .Left:
+		return .Left
+	case .Right:
+		return .Right
+	case .Up:
+		return .Up
+	case .Down:
+		return .Down
+	}
+	return .Longer
+}
+
+// Takes a pane out of every enclosing place, beside each place toward `side`, as Float and Linked window do
+// first: only a whole place floats or has a window of its own. Returns where the pane is now.
 pane_tab_take_out :: proc(
 	app: ^App,
 	w: ^Window,
 	tree: ^layout.Layout,
 	node: layout.Node_Id,
-	side: Maybe(layout.Direction) = nil,
+	side: Pane_Leave_Side,
 ) -> layout.Node_Id {
 	cur := node
 	for layout.parent_place(tree, cur) != layout.INVALID_NODE {
-		direction := side.? or_else pane_auto_direction(app, w, tree, cur)
+		direction: layout.Direction
+		switch side {
+		case .Longer:
+			direction = pane_auto_direction(app, w, tree, cur)
+		case .Left:
+			direction = .Left
+		case .Right:
+			direction = .Right
+		case .Up:
+			direction = .Up
+		case .Down:
+			direction = .Down
+		}
 		moved, left := layout.stack_leave(tree, cur, direction)
 		if !left {break}
 		cur = moved

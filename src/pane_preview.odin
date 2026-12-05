@@ -13,19 +13,30 @@ Pane_Header_Refusal :: enum u8 {
 	Minimum,
 	// Floating would leave the tab without a tiled pane.
 	Last_Tiled,
-	// A Settings pane cannot have a linked window.
+	// The pane's kind cannot have a linked window; its link_refusal says why.
 	Not_Linkable,
 	// Linking would leave this window without a pane of the tab.
 	Keeps_One,
 }
 
 @(rodata)
-PANE_HEADER_REFUSAL_TEXT := [Pane_Header_Refusal]string {
-	.None         = "",
-	.Minimum      = "Too small to split: a pane would be below the minimum pane size.",
-	.Last_Tiled   = "The tab keeps one tiled pane; split it before floating this one.",
-	.Not_Linkable = "A Settings pane cannot have a linked window.",
-	.Keeps_One    = "A tab must keep one pane in this window.",
+PANE_HEADER_REFUSAL_TEXT := #partial [Pane_Header_Refusal]string {
+	.None       = "",
+	.Minimum    = "Too small to split: a pane would be below the minimum pane size.",
+	.Last_Tiled = "The tab keeps one tiled pane; split it before floating this one.",
+	.Keeps_One  = "A tab must keep one pane in this window.",
+}
+
+// The sentence that says why a window refuses a header button for `kind`'s pane.
+@(require_results)
+pane_header_refusal_text :: proc(kind: layout.Content_Kind, refusal: Pane_Header_Refusal) -> string {
+	switch refusal {
+	case .Not_Linkable:
+		return CONTENT_POLICY[kind].link_refusal
+	case .None, .Minimum, .Last_Tiled, .Keeps_One:
+		return PANE_HEADER_REFUSAL_TEXT[refusal]
+	}
+	return ""
 }
 
 // Measures, on copies of the window's tree, which of `pane`'s header buttons the window would refuse.
@@ -70,7 +81,7 @@ pane_header_card :: proc(
 	button: Pane_Header_Button,
 ) -> Tooltip_Card {
 	if refusal := pane_header_refused(w, pane, button); refusal != .None {
-		return {description = PANE_HEADER_REFUSAL_TEXT[refusal]}
+		return {description = pane_header_refusal_text(pane.content.kind, refusal)}
 	}
 	switch button {
 	case .Links, .Commands, .Close:
@@ -250,7 +261,7 @@ pane_trial_float_layout :: proc(
 	tree := window_tree(w)
 	trial, copy_error := layout.clone(tree, context.temp_allocator)
 	if copy_error != nil {return {}, node, .None, false}
-	floated := pane_tab_take_out(app, w, &trial, node)
+	floated := pane_tab_take_out(app, w, &trial, node, .Longer)
 	if !layout.set_floating(&trial, floated, true, floating_bounds_new(w, tree)) {
 		return {}, node, .Last_Tiled, false
 	}
@@ -288,7 +299,7 @@ pane_trial_link_layout :: proc(
 	if !CONTENT_POLICY[pane.content.kind].linkable {return {}, .Not_Linkable, false}
 	trial, copy_error := layout.clone(window_tree(w), context.temp_allocator)
 	if copy_error != nil {return {}, .None, false}
-	if !layout.set_linked(&trial, pane_tab_take_out(app, w, &trial, pane.node), true) {
+	if !layout.set_linked(&trial, pane_tab_take_out(app, w, &trial, pane.node, .Longer), true) {
 		return {}, .Keeps_One, false
 	}
 	return trial, .None, true

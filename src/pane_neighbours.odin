@@ -71,28 +71,36 @@ pane_focus_toward :: proc(app: ^App, w: ^Window, direction: layout.Direction) {
 	target.dirty = true
 }
 
+// The tab w shows and the window displaying it: a linked window's home tab and the window showing that
+// tab, else w's selected tab and w. host is nil when the tab's window is not showing it.
+@(require_results)
+pane_tab_shown_by :: proc(app: ^App, w: ^Window) -> (tab: ^Tab, host: ^Window) {
+	if !window_linked(w) {return selected_tab(w.workspace), w}
+	home, found := pane_link_locate(app, w)
+	if !found {return nil, nil}
+	if selected_tab(home.workspace) != home.tab {return home.tab, nil}
+	return home.tab, window_for_workspace(app, home.workspace)
+}
+
+// Whether `other` shows part of `tab`, as the window displaying it or as one of its linked windows.
+@(require_results)
+pane_window_shows_tab :: proc(app: ^App, other: ^Window, tab: ^Tab) -> bool {
+	if window_linked(other) {
+		home, found := pane_link_locate(app, other)
+		return found && home.tab == tab
+	}
+	return selected_tab(other.workspace) == tab
+}
+
 // The other windows on screen showing w's tab: the window displaying it, when w is a linked window, and
 // its linked windows that are shown.
 @(private)
 pane_tab_windows :: proc(app: ^App, w: ^Window) -> []^Window {
-	tab: ^Tab
-	if window_linked(w) {
-		home, found := pane_link_locate(app, w)
-		if !found {return nil}
-		tab = home.tab
-	} else {
-		tab = selected_tab(w.workspace)
-	}
+	tab, _ := pane_tab_shown_by(app, w)
 	if tab == nil {return nil}
 	windows := make([dynamic]^Window, context.temp_allocator)
 	for other in app.windows {
-		if other == w || !window_drawable(other) {continue}
-		if window_linked(other) {
-			home, found := pane_link_locate(app, other)
-			if !found || home.tab != tab {continue}
-		} else if selected_tab(other.workspace) != tab {
-			continue
-		}
+		if other == w || !window_drawable(other) || !pane_window_shows_tab(app, other, tab) {continue}
 		append(&windows, other)
 	}
 	return windows[:]

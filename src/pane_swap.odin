@@ -25,6 +25,34 @@ pane_swap_destroy :: proc(swap: ^Pane_Swap) {
 	swap^ = {}
 }
 
+// The content and running session a shell swap replaces at `node`; false when no shell runs there.
+@(private, require_results)
+pane_shell_swap_session :: proc(
+	app: ^App,
+	w: ^Window,
+	node: layout.Node_Id,
+) -> (
+	layout.Content,
+	^Session_Entry,
+	bool,
+) {
+	content, is_pane := layout.pane_content(window_tree(w), node)
+	if !is_pane || !pane_owns_session(content.kind) {return {}, nil, false}
+	entry := session_find(app, content.id)
+	return content, entry, entry != nil
+}
+
+// The profile `profile_id` names, saying so when settings no longer hold it.
+@(private, require_results)
+pane_shell_swap_profile :: proc(app: ^App, profile_id: string) -> (^settings.Profile, bool) {
+	profile, found := settings.profile_resolve(&app.settings, profile_id)
+	if !found {
+		notify(app, .Error, "That shell profile is not available.")
+		return nil, false
+	}
+	return profile, true
+}
+
 // Opens the confirmation for replacing a running pane's shell, or swaps immediately when the
 // pane has exited or the warning is off.
 pane_shell_swap_request :: proc(
@@ -33,16 +61,11 @@ pane_shell_swap_request :: proc(
 	node: layout.Node_Id,
 	profile_id: string,
 ) {
-	content, is_pane := layout.pane_content(window_tree(w), node)
-	if !is_pane || !pane_owns_session(content.kind) {return}
-	entry := session_find(app, content.id)
-	if entry == nil {return}
+	content, entry, running := pane_shell_swap_session(app, w, node)
+	if !running {return}
 	if entry.profile_id == profile_id {return}
-	profile, requested := settings.profile_resolve(&app.settings, profile_id)
-	if !requested {
-		notify(app, .Error, "That shell profile is not available.")
-		return
-	}
+	profile, available := pane_shell_swap_profile(app, profile_id)
+	if !available {return}
 	if entry.status != .Running || .Shell_Switch not_in app.settings.interface.confirm {
 		pane_shell_swap(app, w, node, profile_id)
 		return
@@ -129,15 +152,10 @@ pane_shell_swap :: proc(
 	node: layout.Node_Id,
 	profile_id: string,
 ) {
-	content, is_pane := layout.pane_content(window_tree(w), node)
-	if !is_pane || !pane_owns_session(content.kind) {return}
-	entry := session_find(app, content.id)
-	if entry == nil {return}
-	profile, requested := settings.profile_resolve(&app.settings, profile_id)
-	if !requested {
-		notify(app, .Error, "That shell profile is not available.")
-		return
-	}
+	_, entry, running := pane_shell_swap_session(app, w, node)
+	if !running {return}
+	profile, available := pane_shell_swap_profile(app, profile_id)
+	if !available {return}
 	owned_id, id_error := strings.clone(profile.id)
 	if id_error != nil {
 		notify(app, .Error, "Could not switch the pane's shell.")

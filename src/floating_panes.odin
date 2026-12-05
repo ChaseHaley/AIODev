@@ -461,7 +461,7 @@ floating_toggle :: proc(app: ^App, w: ^Window) {
 	node := tree.focus
 	if layout.is_floating(tree, node) {
 		if !layout.set_floating(tree, node, false) {return}
-	} else if lifted := pane_tab_take_out(app, w, tree, node);
+	} else if lifted := pane_tab_take_out(app, w, tree, node, .Longer);
 	   !layout.set_floating(tree, lifted, true, floating_bounds_new(w, tree)) {
 		notify(app, .Info, "The tab keeps one tiled pane; split it before floating this one.")
 		return

@@ -808,13 +808,7 @@ document_menu_entry :: proc(menu: ^Document_Menu, row: int) -> (Document_Menu_En
 // linked windows. A row brings its window forward.
 @(private = "file")
 document_menu_build_windows :: proc(app: ^App, menu: ^Document_Menu, w: ^Window, query: string) {
-	tab, host := selected_tab(w.workspace), w
-	if window_linked(w) {
-		home, found := pane_link_locate(app, w)
-		if !found {return}
-		tab, host = home.tab, nil
-		if selected_tab(home.workspace) == home.tab {host = window_for_workspace(app, home.workspace)}
-	}
+	tab, host := pane_tab_shown_by(app, w)
 	if tab == nil {return}
 	add :: proc(menu: ^Document_Menu, other: ^Window, glyph: ui.Icon, detail, query: string) {
 		shown := selected_tab(other.workspace)
@@ -829,7 +823,7 @@ document_menu_build_windows :: proc(app: ^App, menu: ^Document_Menu, w: ^Window,
 	if host != nil && host != w {add(menu, host, .Window_In, "Main window", query)}
 	for other in app.windows {
 		if other == w || !window_linked(other) || other.phase != .Shown {continue}
-		if home, found := pane_link_locate(app, other); found && home.tab == tab {
+		if pane_window_shows_tab(app, other, tab) {
 			add(menu, other, .Window_Out, "Linked window", query)
 		}
 	}

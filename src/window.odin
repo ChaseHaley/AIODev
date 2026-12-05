@@ -642,7 +642,11 @@ pane_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 pane_grid_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> bool {
 	entry := workspace_session_for_content(app, pane.content)
 	if entry == nil {
-		if CONTENT_POLICY[pane.content.kind].grid {neovim_pane_fit(app, w, pane)}
+		switch pane.content.kind {
+		case .Neovim:
+			neovim_pane_fit(app, w, pane)
+		case .Terminal, .Settings, .Markdown, .Changes, .Web:
+		}
 		return false
 	}
 	box := pane_box(

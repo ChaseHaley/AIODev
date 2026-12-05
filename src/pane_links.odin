@@ -282,16 +282,16 @@ pane_link_open :: proc(app: ^App, w: ^Window, node: layout.Node_Id) -> bool {
 	content, is_pane := layout.pane_content(&tab.tree, node)
 	if !is_pane {return false}
 	if !CONTENT_POLICY[content.kind].linkable {
-		notify(app, .Info, PANE_HEADER_REFUSAL_TEXT[.Not_Linkable])
+		notify(app, .Info, pane_header_refusal_text(content.kind, .Not_Linkable))
 		return false
 	}
 	focus_leave(app, w)
 	defer focus_enter(app, w)
 	// A tab of a stack leaves it first, so it alone goes to the new window.
-	leaving := pane_tab_take_out(app, w, tree, node)
+	leaving := pane_tab_take_out(app, w, tree, node, .Longer)
 	if !layout.set_linked(tree, leaving, true) {
 		if leaving != node {window_relayout(app, w)}
-		notify(app, .Info, PANE_HEADER_REFUSAL_TEXT[.Keeps_One])
+		notify(app, .Info, pane_header_refusal_text(content.kind, .Keeps_One))
 		return false
 	}
 	linked := pane_link_window_create(app, tree, leaving, w.workspace)

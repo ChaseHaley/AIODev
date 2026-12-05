@@ -587,7 +587,9 @@ on_focus :: proc(app: ^App, w: ^Window, focused: bool) {
 	}
 	if entry := focus_session(app, w); entry != nil {term.send_focus(entry.session, focused)}
 	if reporter := focus_status(app, w); reporter != nil && !focused {status_focus_lost(app, reporter)}
-	if entered, ok := w.focus_bracket.(Focus_Entered); ok {neovim_focus_changed(app, entered.content, focused)}
+	if entered, ok := w.focus_bracket.(Focus_Entered); ok {
+		content_focus_changed(app, w, entered.content, .Window, focused)
+	}
 	if focused {status_focus_enter(app, w)}
 }
 

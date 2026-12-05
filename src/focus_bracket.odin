@@ -18,6 +18,37 @@ Focus_Entered :: struct {
 	content: layout.Content,
 }
 
+// A pane's content hearing focus change: it left the pane, entered one, or its window gained or lost it.
+Content_Focus_Change :: enum u8 {
+	Leave,
+	Enter,
+	Window,
+}
+
+// Tells the entered pane's kind what the change means for it, so every focusable kind hears all three.
+@(private)
+content_focus_changed :: proc(
+	app: ^App,
+	w: ^Window,
+	content: layout.Content,
+	change: Content_Focus_Change,
+	focused: bool,
+) {
+	switch content.kind {
+	case .Web:
+		switch change {
+		case .Leave:
+			web_focus_leave(app, w, content)
+		case .Enter:
+			web_focus_enter(app, w, content)
+		case .Window:
+		}
+	case .Neovim:
+		neovim_focus_changed(app, content, focused)
+	case .Terminal, .Settings, .Markdown, .Changes:
+	}
+}
+
 // A new window holds the pane it opens on. Nothing is reported: the window has no focus yet, and
 // whatever the pane heard last came from the window or pane it was shown in before.
 focus_init :: proc(w: ^Window) {
@@ -38,20 +69,13 @@ focus_leave :: proc(app: ^App, w: ^Window) {
 	if reporter := content_status(app, entered.content, entry); reporter != nil {
 		status_focus_leave(app, w, reporter)
 	}
-	web_focus_leave(app, w, entered.content)
-	neovim_focus_changed(app, entered.content, false)
+	content_focus_changed(app, w, entered.content, .Leave, false)
 	leader_cancel(w)
 	if entry != nil {term.send_focus(entry.session, false)}
 	if ui.find_is_open(&w.find) {
-		target: Find_Target
-		if entered.content.kind == .Markdown {
-			if pane := markdown_find(app, entered.content.id); pane != nil {target = pane}
-		} else if entered.content.kind == .Web {
-			if pane := web_find(app, entered.content.id); pane != nil {target = pane}
-		} else if entry != nil {
-			target = entry
+		if target := find_target_content(app, entered.content, entry); target != nil {
+			find_close(app, w, target)
 		}
-		if target != nil {find_close(app, w, target)}
 	}
 	selection_cancel(w)
 	divider_cancel(w)
@@ -72,8 +96,7 @@ focus_enter :: proc(app: ^App, w: ^Window) {
 		if entry := workspace_session_for_content(app, content); entry != nil {
 			term.send_focus(entry.session, w.focused)
 		}
-		web_focus_enter(app, w, content)
-		neovim_focus_changed(app, content, w.focused)
+		content_focus_changed(app, w, content, .Enter, w.focused)
 	}
 	host.blink_reset(&w.cursor_blink, host.clock_now(&app.clock))
 	status_focus_enter(app, w)
