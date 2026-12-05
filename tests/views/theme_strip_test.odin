@@ -33,7 +33,9 @@ strip_page :: proc(t: ^testing.T, p: ^views.Editor, applied: string) {
 		source = {id = strip_ids[i], name = strip_names[i], detail = "Theme file", theme = theme}
 		source.custom = i == len(strip_ids) - 1
 	}
-	testing.expect_value(t, views.editor_theme_strip_load(p, "theme.name", sources[:], applied), nil)
+	found, strip_error := views.editor_theme_strip_load(p, "theme.name", sources[:], applied)
+	testing.expect_value(t, strip_error, nil)
+	testing.expect(t, found)
 	views.editor_filter(p)
 }
 

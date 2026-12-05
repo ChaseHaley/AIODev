@@ -112,14 +112,17 @@ theme_strip_destroy :: proc(strip: ^Theme_Strip) {
 }
 
 // Lists the page's themes on the row `key` names, which then draws as the strip and is found by any
-// theme's name. `applied` is the active theme's ID.
+// theme's name. `applied` is the active theme's ID; false when no row names `key`.
 @(require_results)
 editor_theme_strip_load :: proc(
 	p: ^Editor,
 	key: string,
 	sources: []Theme_Card_Source,
 	applied: string,
-) -> runtime.Allocator_Error {
+) -> (
+	found: bool,
+	alloc_error: runtime.Allocator_Error,
+) {
 	theme_strip_destroy(&p.strip)
 	strip := &p.strip
 	strip.applied, strip.hover, strip.anchor, strip.reveal = -1, -1, -1, -1
@@ -139,8 +142,9 @@ editor_theme_strip_load :: proc(
 		detail := strings.join(names, " ") or_return
 		delete(row.detail)
 		row.kind, row.detail = .Theme_Strip, detail
+		found = true
 	}
-	return nil
+	return found, nil
 }
 
 @(private)

@@ -33,7 +33,8 @@ settings_theme_strip_load :: proc(p: ^views.Editor, s: ^settings.Settings) -> bo
 		}
 		append(&sources, source)
 	}
-	return views.editor_theme_strip_load(p, THEME_KEY, sources[:], s.theme.name) == nil
+	found, strip_error := views.editor_theme_strip_load(p, THEME_KEY, sources[:], s.theme.name)
+	return found && strip_error == nil
 }
 
 when AIO_CONTROL {
