@@ -786,14 +786,16 @@ markdown_scroll :: proc(w: ^Window, pane: ^Markdown_Pane, shown: layout.Pane_Rec
 }
 
 // Rows are the scrolled text lines, positive toward the top, as the mouse wheel reports them.
-@(require_results)
-markdown_wheel :: proc(app: ^App, w: ^Window, x, y: f32, rows: int) -> bool {
-	pane, shown := markdown_under_pointer(app, w, x, y)
-	if shown.content.kind != .Markdown {return false}
-	if pane == nil {return true}
-	if markdown_outline_wheel(app, w, pane, shown, x, y, rows) {return true}
+markdown_wheel :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Markdown_Pane,
+	shown: layout.Pane_Rect,
+	x, y: f32,
+	rows: int,
+) {
+	if markdown_outline_wheel(app, w, pane, shown, x, y, rows) {return}
 	markdown_scroll(w, pane, shown, -rows * views.markdown_line(&pane.view))
-	return true
 }
 
 // Scrolls by whole pages of the focused pane, keeping one line of context.

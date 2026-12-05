@@ -542,7 +542,9 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 	if rows == 0 {
 		// A sideways wheel alone scrolls the code of an Agent changes pane, and nothing else.
 		if columns != 0 && shown && pointed.content.kind == .Changes {
-			_ = changes_wheel(app, w, f32(e.x), f32(e.y), 0, columns, e.modifiers)
+			if pane := changes_find(app, pointed.content.id); pane != nil {
+				changes_wheel(app, w, pane, pointed, f32(e.x), f32(e.y), 0, columns, e.modifiers)
+			}
 		}
 		return
 	}
@@ -555,9 +557,13 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 		views.editor_wheel(&w.editor, settings_layout_for(w, pointed), f32(e.x), f32(e.y), rows)
 		w.dirty = true
 	case .Markdown:
-		_ = markdown_wheel(app, w, f32(e.x), f32(e.y), rows)
+		if pane := markdown_find(app, pointed.content.id); pane != nil {
+			markdown_wheel(app, w, pane, pointed, f32(e.x), f32(e.y), rows)
+		}
 	case .Changes:
-		_ = changes_wheel(app, w, f32(e.x), f32(e.y), rows, columns, e.modifiers)
+		if pane := changes_find(app, pointed.content.id); pane != nil {
+			changes_wheel(app, w, pane, pointed, f32(e.x), f32(e.y), rows, columns, e.modifiers)
+		}
 	case .Terminal:
 		if entry := pane_at(app, w, pointed.content, shown); entry != nil {
 			term.scroll(entry.session, rows, e.modifiers, f32(e.x), f32(e.y))

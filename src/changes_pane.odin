@@ -1247,13 +1247,15 @@ CHANGES_WHEEL_COLUMNS :: 2
 // scrolled sideways, positive toward the right, as a sideways wheel reports them. Shift and the wheel scroll
 // the code sideways too. Over the open panel its source list, turn rows and strip scroll; the open file list
 // takes the wheel.
-@(require_results)
 changes_wheel :: proc(
-	app: ^App, w: ^Window, x, y: f32, rows, columns: int, modifiers: input.Modifiers,
-) -> bool {
-	pane, shown := changes_under_pointer(app, w, x, y)
-	if shown.content.kind != .Changes {return false}
-	if pane == nil {return true}
+	app: ^App,
+	w: ^Window,
+	pane: ^Changes_Pane,
+	shown: layout.Pane_Rect,
+	x, y: f32,
+	rows, columns: int,
+	modifiers: input.Modifiers,
+) {
 	g := changes_geometry_of(app, w, pane, shown)
 	view := &pane.model.view
 	mono := &w.diff_text
@@ -1295,7 +1297,6 @@ changes_wheel :: proc(
 		}
 		changes_diff_scroll(app, w, pane, shown, delta)
 	}
-	return true
 }
 
 changes_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

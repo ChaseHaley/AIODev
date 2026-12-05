@@ -1,6 +1,7 @@
 package app_test
 
 import "cosmos:input"
+import "aio:layout"
 import "cosmos:platform"
 import "cosmos:render"
 import "aio:turns"
@@ -98,6 +99,15 @@ selecting_pane :: proc(
 selecting_geometry :: proc(f: ^Selecting, w: ^app.Window, pane: ^app.Changes_Pane) -> views.Changes_Geometry {
 	for shown in w.panes {
 		if shown.content.kind == .Changes {return app.changes_geometry_of(&f.state, w, pane, shown)}
+	}
+	return {}
+}
+
+// The window's Agent changes pane rect, which the wheel takes beside the resolved pane.
+@(private = "file")
+selecting_rect :: proc(w: ^app.Window) -> layout.Pane_Rect {
+	for shown in w.panes {
+		if shown.content.kind == .Changes {return shown}
 	}
 	return {}
 }
@@ -383,7 +393,7 @@ the_wheel_over_the_note_editor_scrolls_its_text_not_the_diff :: proc(t: ^testing
 
 	// Past the twelve lines the box shows, the wheel moves the text and leaves the diff where it was.
 	diff := pane.state.diff_scroll
-	testing.expect(t, app.changes_wheel(&f.state, w, x, y, -2, 0, {}))
+	app.changes_wheel(&f.state, w, pane, selecting_rect(w), x, y, -2, 0, {})
 	testing.expect(t, c.area.scroll > 0, "the editor's text scrolls")
 	testing.expect_value(t, pane.state.diff_scroll, diff)
 }
@@ -412,16 +422,17 @@ a_drag_past_the_old_edge_selects_the_characters_scrolled_into_view :: proc(t: ^t
 	// Shift and the wheel scroll the code sideways, down going right, a sideways wheel too, and the diff
 	// stays where it was.
 	diff := pane.state.diff_scroll
-	testing.expect(t, app.changes_wheel(&f.state, w, x, y, -10, 0, {.Shift}))
+	shown := selecting_rect(w)
+	app.changes_wheel(&f.state, w, pane, shown, x, y, -10, 0, {.Shift})
 	testing.expect_value(t, pane.state.h_scroll, 20)
 	testing.expect_value(t, pane.state.diff_scroll, diff)
-	testing.expect(t, app.changes_wheel(&f.state, w, x, y, 0, 3, {}))
+	app.changes_wheel(&f.state, w, pane, shown, x, y, 0, 3, {})
 	testing.expect_value(t, pane.state.h_scroll, 26)
-	testing.expect(t, app.changes_wheel(&f.state, w, x, y, 1, 0, {.Shift}))
+	app.changes_wheel(&f.state, w, pane, shown, x, y, 1, 0, {.Shift})
 	testing.expect_value(t, pane.state.h_scroll, 24)
 
 	// To the end the last byte is in view, and a drag over its last characters selects exactly them.
-	testing.expect(t, app.changes_wheel(&f.state, w, x, y, -100_000, 0, {.Shift}))
+	app.changes_wheel(&f.state, w, pane, shown, x, y, -100_000, 0, {.Shift})
 	g = selecting_geometry(&f, w, pane)
 	_, to, _ = views.changes_line_visible(g, view, &pane.state, &mono, 0, 5)
 	testing.expect_value(t, to, len(line))
