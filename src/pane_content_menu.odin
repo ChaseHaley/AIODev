@@ -52,7 +52,21 @@ pane_content_menu_choose :: proc(
 			}
 			if entry := session_find(app, target.pane.id);
 			   entry != nil && entry.status == .Running && .Shell_Switch in app.settings.interface.confirm {
-				label := kind == .Web ? "a web pane" : "Markdown"
+				label := ""
+				switch kind {
+				case .Terminal:
+					label = "a terminal"
+				case .Settings:
+					label = "Settings"
+				case .Markdown:
+					label = "Markdown"
+				case .Changes:
+					label = "Agent changes"
+				case .Web:
+					label = "a web pane"
+				case .Neovim:
+					label = "Neovim"
+				}
 				pane_swap_ask(app, w, target.pane, entry, kind, "", label, value)
 				return
 			}
