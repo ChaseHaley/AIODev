@@ -80,7 +80,7 @@ workspace143_targeted_pointer_keyboard_cancel_and_saved_filter :: proc(t: ^testi
 	app.workspace_row_icon_open(&state, &w, target.id)
 	button := app.workspace_icon_color_button(&w)
 	app.workspace_picker_click(&state, &w, button.x+button.width/2, button.y+button.height/2, false)
-	testing.expect(t, app.workspace_picker_tint(&w.workspace_picker))
+	testing.expect(t, app.workspace_picker_grid(&w.workspace_picker) == .Tint)
 	testing.expect_value(t, app.workspace_picker_count(&w), len(app.WORKSPACE_ICON_COLORS)+1)
 	app.workspace_picker_key(&state, &w, {key = .Arrow_Down, pressed = true})
 	testing.expect_value(t, w.workspace_picker.selected, 5)
@@ -90,7 +90,7 @@ workspace143_targeted_pointer_keyboard_cancel_and_saved_filter :: proc(t: ^testi
 	app.workspace_picker_text(&state, &w, "ignored")
 	testing.expect_value(t, ui.field_string(&w.workspace_picker.query), "")
 	app.workspace_picker_key(&state, &w, {key = .Escape, pressed = true})
-	testing.expect(t, !app.workspace_picker_tint(&w.workspace_picker) && app.workspace_picker_icons(&w.workspace_picker))
+	testing.expect(t, app.workspace_picker_grid(&w.workspace_picker) != .Tint && app.workspace_picker_icons(&w.workspace_picker))
 	testing.expect_value(t, target.icon.tint, 0)
 	testing.expect_value(t, w.workspace_picker.selected, len(app.WORKSPACE_ICONS)+2)
 	app.workspace_picker_key(&state, &w, {key = .Enter, pressed = true})
@@ -98,7 +98,7 @@ workspace143_targeted_pointer_keyboard_cancel_and_saved_filter :: proc(t: ^testi
 	app.workspace_picker_key(&state, &w, {key = .Enter, pressed = true})
 	testing.expect_value(t, target.icon.tint, len(app.WORKSPACE_ICON_COLORS)-1)
 	testing.expect_value(t, current.icon.tint, 0)
-	testing.expect(t, !app.workspace_picker_icons(&w.workspace_picker) && !app.workspace_picker_tint(&w.workspace_picker))
+	testing.expect(t, !app.workspace_picker_icons(&w.workspace_picker) && app.workspace_picker_grid(&w.workspace_picker) != .Tint)
 	testing.expect_value(t, ui.field_string(&w.workspace_picker.query), "Target")
 	testing.expect(t, w.workspace == &current)
 	app.workspace_row_icon_open(&state, &w, target.id)
@@ -110,7 +110,7 @@ workspace143_targeted_pointer_keyboard_cancel_and_saved_filter :: proc(t: ^testi
 	app.workspace_row_icon_open(&state, &w, target.id)
 	app.workspace_icon_color_open(&state, &w)
 	app.workspace_picker_open(&state, &w)
-	testing.expect(t, !app.workspace_picker_tint(&w.workspace_picker) && !app.workspace_picker_icons(&w.workspace_picker))
+	testing.expect(t, app.workspace_picker_grid(&w.workspace_picker) != .Tint && !app.workspace_picker_icons(&w.workspace_picker))
 }
 
 @(test)
@@ -136,7 +136,7 @@ workspace143_stale_color_target_never_changes_current_workspace :: proc(t: ^test
 	testing.expect(t, app.workspace_discard_empty(&state, target))
 	app.workspace_picker_key(&state, &w, {key = .Enter, pressed = true})
 	testing.expect_value(t, current.icon.tint, 0)
-	testing.expect(t, !app.workspace_picker_tint(&w.workspace_picker) && !app.workspace_picker_icons(&w.workspace_picker))
+	testing.expect(t, app.workspace_picker_grid(&w.workspace_picker) != .Tint && !app.workspace_picker_icons(&w.workspace_picker))
 	testing.expect(t, w.workspace == current)
 }
 

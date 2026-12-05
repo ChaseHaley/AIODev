@@ -133,8 +133,12 @@ Picker_Tint :: struct {
 
 Picker_Tint_Back :: struct {}
 
-// The emoji field, its Apply button and the colour button follow the preset icons.
-WORKSPACE_ICON_CONTROLS :: 3
+// The cells after the icon grid's preset icons, in the order workspace_picker_target_at lays them out.
+Workspace_Icon_Control :: enum {
+	Emoji_Field,
+	Emoji_Apply,
+	Tint_Open,
+}
 
 workspace_picker_active :: proc(p: ^Workspace_Picker) -> bool {
 	return p.state != nil
@@ -157,17 +161,25 @@ workspace_picker_animating :: proc(w: ^Window) -> bool {
 	return workspace_order_animating(p) || ui.motion_active(p.rename_motion) || ui.control_active(p.menu_motion)
 }
 
-// The icon grid or the tint grid it opens shows.
-workspace_picker_icons :: proc(p: ^Workspace_Picker) -> bool {
-	#partial switch _ in p.state {
-	case Workspace_Picker_Icons, Workspace_Picker_Tint: return true
-	}
-	return false
+// The grid the picker lays out; each lays out its presets, then the cells after them.
+Workspace_Picker_Grid :: enum {
+	None,
+	Icons,
+	Tint,
 }
 
-workspace_picker_tint :: proc(p: ^Workspace_Picker) -> bool {
-	_, tint := p.state.(Workspace_Picker_Tint)
-	return tint
+@(require_results)
+workspace_picker_grid :: proc(p: ^Workspace_Picker) -> Workspace_Picker_Grid {
+	#partial switch _ in p.state {
+	case Workspace_Picker_Icons: return .Icons
+	case Workspace_Picker_Tint: return .Tint
+	}
+	return .None
+}
+
+// The icon grid or the tint grid it opens shows.
+workspace_picker_icons :: proc(p: ^Workspace_Picker) -> bool {
+	return workspace_picker_grid(p) != .None
 }
 
 // The workspace whose row menu shows, or 0.
@@ -220,14 +232,50 @@ workspace_picker_rename_error :: proc(p: ^Workspace_Picker) -> bool {
 	return renaming && rename.error
 }
 
+// How many preset cells a grid lays out before the cells after them.
+@(private, require_results)
+workspace_picker_grid_presets :: proc(grid: Workspace_Picker_Grid) -> int {
+	presets := 0
+	switch grid {
+	case .Icons: presets = len(WORKSPACE_ICONS)
+	case .Tint: presets = len(WORKSPACE_ICON_COLORS)
+	case .None:
+	}
+	return presets
+}
+
 // How many cells the icon or tint grid lays out, and whether one is open.
 @(private, require_results)
 workspace_picker_grid_count :: proc(p: ^Workspace_Picker) -> (cells: int, open: bool) {
-	#partial switch _ in p.state {
-	case Workspace_Picker_Icons: return len(WORKSPACE_ICONS) + WORKSPACE_ICON_CONTROLS, true
-	case Workspace_Picker_Tint: return len(WORKSPACE_ICON_COLORS) + 1, true
+	switch grid := workspace_picker_grid(p); grid {
+	case .Icons: cells, open = len(WORKSPACE_ICONS) + len(Workspace_Icon_Control), true
+	case .Tint: cells, open = len(WORKSPACE_ICON_COLORS) + 1, true
+	case .None: return 0, false
 	}
-	return 0, false
+	return
+}
+
+// The cell at `index` of a grid: its presets, then the cells after them; nil past the last cell. The one
+// order each grid's cells are laid out in.
+@(private, require_results)
+workspace_picker_grid_target :: proc(grid: Workspace_Picker_Grid, index: int) -> Workspace_Picker_Target {
+	presets := workspace_picker_grid_presets(grid)
+	switch grid {
+	case .Icons:
+		if index < presets {return Picker_Icon{index}}
+		offset := index - presets
+		if offset >= len(Workspace_Icon_Control) {return nil}
+		switch Workspace_Icon_Control(offset) {
+		case .Emoji_Field: return Picker_Emoji_Field{}
+		case .Emoji_Apply: return Picker_Emoji_Apply{}
+		case .Tint_Open: return Picker_Tint_Open{}
+		}
+	case .Tint:
+		if index < presets {return Picker_Tint{index}}
+		if index == presets {return Picker_Tint_Back{}}
+	case .None:
+	}
+	return nil
 }
 
 // The target after the workspace rows: a move's destinations or the browse actions, in their one order.
@@ -261,21 +309,7 @@ workspace_picker_count :: proc(w: ^Window) -> int {
 workspace_picker_target_at :: proc(w: ^Window, index: int) -> Workspace_Picker_Target {
 	p := &w.workspace_picker
 	if index < 0 {return nil}
-	if cells, open := workspace_picker_grid_count(p); open {
-		if index >= cells {return nil}
-		#partial switch _ in p.state {
-		case Workspace_Picker_Icons:
-			switch index - len(WORKSPACE_ICONS) {
-			case 0: return Picker_Emoji_Field{}
-			case 1: return Picker_Emoji_Apply{}
-			case 2: return Picker_Tint_Open{}
-			}
-			return Picker_Icon{index}
-		case Workspace_Picker_Tint:
-			if index == len(WORKSPACE_ICON_COLORS) {return Picker_Tint_Back{}}
-			return Picker_Tint{index}
-		}
-	}
+	if grid := workspace_picker_grid(p); grid != .None {return workspace_picker_grid_target(grid, index)}
 	if index < len(p.rows) {return Picker_Workspace{p.rows[index].id}}
 	return workspace_picker_tail_at(p, index - len(p.rows))
 }
@@ -484,7 +518,7 @@ when AIO_CONTROL {
 		state_value(r, "workspace.icon.preset", w.workspace.icon.preset)
 		state_text(r, "workspace.icon.emoji", w.workspace.icon.emoji)
 		state_value(r, "workspace.icon.tint", w.workspace.icon.tint)
-		state_value(r, "workspace.picker.colors", workspace_picker_tint(p))
+		state_value(r, "workspace.picker.colors", workspace_picker_grid(p) == .Tint)
 		state_rect(r, "workspace.picker.color_button", workspace_icon_color_button(w))
 		state_value(r, "workspace.picker.icons", workspace_picker_icons(p))
 		state_value(r, "workspace.picker.selected", p.selected)

@@ -491,7 +491,7 @@ workspace_picker_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	if workspace_row_key(app, w, e) { return }
 	count := workspace_picker_count(w)
 	w.dirty = true
-	if workspace_picker_tint(p) { workspace_icon_color_key(app, w, e); return }
+	if workspace_picker_grid(p) == .Tint { workspace_icon_color_key(app, w, e); return }
 	if workspace_picker_icons(p) && workspace_icon_picker_key(w, e) { return }
 	if step := ui.list_step(e); step != 0 {
 		p.selected = (p.selected + count + step) % count
@@ -551,7 +551,7 @@ workspace_picker_rect :: proc(w: ^Window) -> (render.Rect, int) {
 }
 
 workspace_picker_field_rect :: proc(w: ^Window) -> render.Rect {
-	if workspace_picker_tint(&w.workspace_picker) { return {} }
+	if workspace_picker_grid(&w.workspace_picker) == .Tint { return {} }
 	if workspace_picker_icons(&w.workspace_picker) { return workspace_icon_picker_layout(w).field }
 	r, _ := workspace_picker_rect(w)
 	s := w.scale

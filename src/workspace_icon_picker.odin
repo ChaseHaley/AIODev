@@ -13,7 +13,7 @@ workspace_icon_picker_layout :: proc(w: ^Window) -> Workspace_Icon_Layout {
 	s := w.scale
 	width := min(272 * s, max(0, f32(w.width) - 2 * ui.SPACE_1 * s))
 	columns := clamp(int((width - 20 * s) / (48 * s)), 1, 5)
-	count := workspace_picker_tint(&w.workspace_picker) ? len(WORKSPACE_ICON_COLORS) : len(WORKSPACE_ICONS)
+	count := workspace_picker_grid_presets(workspace_picker_grid(&w.workspace_picker))
 	rows := (count + columns - 1) / columns
 	available := max(0, f32(w.height) - (ui.TITLE_BAR_HEIGHT + ui.SPACE_1) * s)
 	height := min(available, (136 + f32(rows) * 48) * s)
@@ -67,7 +67,8 @@ workspace_icon_picker_reveal :: proc(w: ^Window, g: Workspace_Icon_Layout) {
 workspace_icon_picker_hit :: proc(w: ^Window, x, y: f32) -> int {
 	g := workspace_icon_picker_layout(w)
 	if !render.rect_contains(g.panel, x, y) { return -1 }
-	tint := workspace_picker_tint(&w.workspace_picker)
+	grid := workspace_picker_grid(&w.workspace_picker)
+	tint := grid == .Tint
 	hit: Workspace_Picker_Target
 	if !tint && render.rect_contains(workspace_icon_color_button(w), x, y) {
 		hit = Picker_Tint_Open{}
@@ -79,7 +80,7 @@ workspace_icon_picker_hit :: proc(w: ^Window, x, y: f32) -> int {
 		return index
 	}
 	if !render.rect_contains(g.grid, x, y) { return -1 }
-	for i in 0..<(tint ? len(WORKSPACE_ICON_COLORS) : len(WORKSPACE_ICONS)) {
+	for i in 0..<workspace_picker_grid_presets(grid) {
 		if render.rect_contains(workspace_icon_picker_cell(w, g, i), x, y) { return i }
 	}
 	return -1
@@ -133,7 +134,7 @@ workspace_icon_picker_key :: proc(w: ^Window, e: input.Key_Event) -> bool {
 
 workspace_icon_picker_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	p, s := &w.workspace_picker, w.scale
-	if workspace_picker_tint(p) { return workspace_icon_color_draw(app, w) }
+	if workspace_picker_grid(p) == .Tint { return workspace_icon_color_draw(app, w) }
 	g := workspace_icon_picker_layout(w)
 	target := workspace_row_target(app, workspace_picker_icon_id(p))
 	if target == nil { return .Ok }
