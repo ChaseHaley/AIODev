@@ -62,7 +62,7 @@ neovim_scrollbar_geometry :: proc(
 ) {
 	pane := neovim_find(app, shown.content.id)
 	if pane == nil || !pane.started || pane.exited {return}
-	origin := pane_box(w.metrics, shown.rect, neovim_insets(app, w)).origin
+	origin := neovim_box(app, w, shown).origin
 	cw, ch := w.metrics.cell_width, w.metrics.cell_height
 	for &grid in pane.client.screen.grids {
 		if grid.kind != .Window || grid.window != window {continue}
@@ -87,7 +87,7 @@ neovim_scrollbar_at :: proc(
 ) {
 	pane := neovim_find(app, shown.content.id)
 	if pane == nil || !pane.started || pane.exited || !app.settings.neovim.scrollbar {return}
-	origin := pane_box(w.metrics, shown.rect, neovim_insets(app, w)).origin
+	origin := neovim_box(app, w, shown).origin
 	grid, rect := neovim_grid_at(app, w, pane, origin, x, y)
 	if grid == nil || grid.kind != .Window {return}
 	bar, visible := neovim_scrollbar_place(app, w, pane, grid, neovim_window_viewport(w, grid, rect))

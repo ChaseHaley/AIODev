@@ -81,6 +81,19 @@ pane_box_geometry :: proc(box: Pane_Box, metrics: term_view.Metrics, width, heig
 	}
 }
 
+// The surface size that gives a pane a `columns` × `rows` grid with `insets`: the inverse of pane_box.
+@(private)
+pane_surface_for_grid :: proc(
+	metrics: term_view.Metrics,
+	insets: Pane_Insets,
+	columns, rows: int,
+) -> [2]f32 {
+	return {
+		f32(columns) * metrics.cell_width + 2 * insets.padding,
+		f32(rows) * metrics.cell_height + 2 * insets.padding + insets.header + insets.footer,
+	}
+}
+
 // How many sizes pane_box_for_grid tries before giving up.
 @(private = "file")
 PANE_BOX_SOLVE_STEPS :: 32
@@ -99,8 +112,8 @@ pane_box_for_grid :: proc(
 	width, height: i32,
 	solved: bool,
 ) {
-	want_width := f32(columns) * w.metrics.cell_width + 2 * insets.padding
-	want_height := f32(rows) * w.metrics.cell_height + 2 * insets.padding + insets.header + insets.footer
+	size := pane_surface_for_grid(w.metrics, insets, int(columns), int(rows))
+	want_width, want_height := size.x, size.y
 	candidate := w
 	area := window_content_area_in(app, &candidate, candidate.pane_fill)
 	for _ in 0 ..< PANE_BOX_SOLVE_STEPS {

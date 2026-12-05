@@ -44,8 +44,6 @@ Neovim_App :: struct {
 	neovim_drag:     Neovim_Drag,
 	// Mouse drag selecting text inside a rich-Markdown Neovim window (WORK-685).
 	neovim_md_drag:  Neovim_Md_Drag,
-	// Wheel lines not yet sent, as Neovim scrolls by whole wheel events.
-	neovim_wheel:    [2]f32,
 	// Whether an nvim is on PATH, looked up the first time anything asks (neovim_installed).
 	neovim_found:    Maybe(bool),
 }
@@ -103,6 +101,8 @@ Neovim_Pane :: struct {
 	status:    Session_Entry,
 	// Per-window rich Markdown rendering state (WORK-685, D-111).
 	markdown:  Neovim_Markdown,
+	// Wheel lines not yet sent, as Neovim scrolls by whole wheel events; the rich-Markdown page's too.
+	wheel_remainder: [2]f32,
 	// Opened specifically to view/edit a Markdown file (AIODEV_ROLE=markdown; :q closes the pane).
 	markdown_pane: bool,
 }
@@ -252,12 +252,18 @@ neovim_insets :: proc(app: ^App, w: ^Window) -> Pane_Insets {
 	return {padding = math.round(f32(padding) * w.scale), header = pane_header_height(w.scale)}
 }
 
+// The grid a shown Neovim pane lays out in.
+@(private)
+neovim_box :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect) -> Pane_Box {
+	return pane_box(w.metrics, shown.rect, neovim_insets(app, w))
+}
+
 // Sizes the pane's Neovim to its rectangle, starting it at that size the first time.
 @(private)
 neovim_pane_fit :: proc(app: ^App, w: ^Window, rect: layout.Pane_Rect) {
 	pane := neovim_find(app, rect.content.id)
 	if pane == nil || pane.exited {return}
-	box := pane_box(w.metrics, rect.rect, neovim_insets(app, w))
+	box := neovim_box(app, w, rect)
 	columns, rows := int(box.columns), int(box.rows)
 	if !pane.started {
 		neovim_pane_start(app, pane, columns, rows)
@@ -332,7 +338,7 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if polled.title_changed || polled.directory_changed || polled.buffer_changed {
 		layout_state_touch(app)
 		neovim_status_name(pane)
-		neovim_titles_changed(app, content)
+		pane_titles_changed(app, content)
 	}
 	if polled.status {
 		term.replay_write(pane.status.session, pane.client.status[:])
@@ -340,11 +346,7 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 		neovim_status_changed(app, pane)
 	}
 	if polled.bell {
-		for w in app.windows {
-			if !w.focused && w.phase == .Shown && platform_api.window_flash(&app.platform, w.id) != .None {
-				log.error("flashing the window failed")
-			}
-		}
+		pane_bell(app, pane.status.id)
 	}
 	if polled.quit_cancelled {pane.closing = false}
 	if polled.exited {
@@ -381,30 +383,8 @@ neovim_status_name :: proc(pane: ^Neovim_Pane) {
 @(private = "file")
 neovim_status_changed :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if !term.take_program_status_change(pane.status.session) {return}
-	status_refresh(app, &pane.status)
-	status_settle(app, &pane.status)
-	workspace_picker_status_changed(app)
-	for w in app.windows {status_taskbar_update(app, w)}
-	mark_all_dirty(app)
-}
-
-@(private = "file")
-neovim_titles_changed :: proc(app: ^App, content: layout.Content) {
-	for workspace in app.workspaces {neovim_workspace_titles_changed(app, workspace, content)}
-	for w in app.windows {
-		// Linked views own private workspaces, outside app.workspaces.
-		if window_linked(w) {neovim_workspace_titles_changed(app, w.workspace, content)}
-		w.dirty = true
-		if focused, ok := window_focused_content(w); ok && focused == content {window_update_title(app, w)}
-	}
-}
-
-@(private = "file")
-neovim_workspace_titles_changed :: proc(app: ^App, workspace: ^Workspace, content: layout.Content) {
-	for tab in workspace.tabs {
-		focused, is_pane := layout.focused_content(&tab.tree)
-		if is_pane && focused == content {tab_update_title(app, tab)}
-	}
+	status_changed(app, &pane.status)
+	status_workspaces_changed(app)
 }
 
 // The name of the file Neovim is editing, or the one the pane opens before Neovim starts; else Neovim's
@@ -499,7 +479,7 @@ neovim_pane_draw :: proc(
 			softness = popover.softness * w.scale,
 		}
 	}
-	box := pane_box(w.metrics, rect.rect, neovim_insets(app, w))
+	box := neovim_box(app, w, rect)
 	clip := render.Rect{rect.rect.x, rect.rect.y, rect.rect.width, rect.rect.height}
 	if render.push_layer(&w.list, clip, window_pane_radius(app, w)) != .None {return}
 	md_ctx := Neovim_Md_Draw_Ctx{app = app, w = w, pane = pane}
@@ -717,7 +697,7 @@ neovim_cell_of :: proc(
 	shown: layout.Pane_Rect,
 	x, y: f32,
 ) -> [2]int {
-	box := pane_box(w.metrics, shown.rect, neovim_insets(app, w))
+	box := neovim_box(app, w, shown)
 	s := &pane.client.screen
 	px, py := neovim_md_unmap_float_point(app, w, pane, box.origin, x, y)
 	column := int(math.floor((px - box.origin.x) / w.metrics.cell_width))
@@ -760,20 +740,7 @@ neovim_leave :: proc(_: ^App, w: ^Window) {
 }
 
 neovim_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_Move_Event) {
-	if app.neovim_md_drag.active && app.neovim_md_drag.window_id == w.id {
-		pane := neovim_find(app, app.neovim_md_drag.pane)
-		if pane == nil {
-			app.neovim_md_drag = {}
-			return
-		}
-		for shown in w.panes {
-			if shown.content == {.Neovim, pane.id} {
-				_ = neovim_md_hover(app, w, pane, shown, e)
-				return
-			}
-		}
-		return
-	}
+	if neovim_md_drag_hover(app, w, e) {return}
 	drag := &app.neovim_drag
 	if drag.active && drag.window == w.id {
 		pane := neovim_find(app, drag.pane)
@@ -877,10 +844,8 @@ neovim_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) -> bool 
 	   found && shown.content == {.Neovim, pane.id} && neovim_md_wheel(app, w, pane, shown, e) {
 		return true
 	}
-	app.neovim_wheel += [2]f32{e.delta_x, e.delta_y} * WHEEL_LINES
-	vertical := int(app.neovim_wheel.y)
-	horizontal := int(app.neovim_wheel.x)
-	app.neovim_wheel -= {f32(horizontal), f32(vertical)}
+	vertical := wheel_lines(&pane.wheel_remainder.y, e.delta_y)
+	horizontal := wheel_lines(&pane.wheel_remainder.x, e.delta_x)
 	for _ in 0 ..< abs(vertical) {
 		neovim_mouse(app, pane, .Wheel, vertical > 0 ? .Up : .Down, e.modifiers, cell)
 	}

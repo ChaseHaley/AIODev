@@ -16,6 +16,14 @@ import "cosmos:host"
 @(private)
 WHEEL_LINES :: 3
 
+// Whole lines a wheel delta scrolls, keeping the fraction for the next notch so small deltas add up.
+@(private)
+wheel_lines :: proc(remainder: ^f32, delta: f32) -> int {
+	remainder^ += delta * WHEEL_LINES
+	lines := int(remainder^)
+	remainder^ -= f32(lines)
+	return lines
+}
 handle_event :: proc(app: ^App, event: platform.Event) {
 	switch e in event {
 	case input.Key_Event:
@@ -518,12 +526,8 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 	}
 	if kind == .None && web_wheel(app, w, e) {return}
 	if kind == .None && neovim_wheel(app, w, e) {return}
-	w.wheel_remainder += e.delta_y * WHEEL_LINES
-	rows := int(w.wheel_remainder)
-	w.wheel_remainder -= f32(rows)
-	w.wheel_remainder_x += e.delta_x * WHEEL_LINES
-	columns := int(w.wheel_remainder_x)
-	w.wheel_remainder_x -= f32(columns)
+	rows := wheel_lines(&w.wheel_remainder, e.delta_y)
+	columns := wheel_lines(&w.wheel_remainder_x, e.delta_x)
 	if rows == 0 {
 		// A sideways wheel alone scrolls the code of an Agent changes pane, and nothing else.
 		if columns != 0 && kind == .None {_ = changes_wheel(app, w, f32(e.x), f32(e.y), 0, columns, e.modifiers)}

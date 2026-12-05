@@ -1981,14 +1981,14 @@ input_mouse_names_button_action_and_modifiers :: proc(t: ^testing.T) {
 	sent_int(&s, 10)
 	sent_int(&s, 0)
 	sent_end(&s)
-	_ = neovim.input_mouse(&f.client, .Move, .None, {}, 1, 2)
+	_ = neovim.input_mouse(&f.client, .Middle, .Release, {}, 1, 2)
 	s = sent_open(t, &f.client)
 	sent_array(&s, 3)
 	sent_int(&s, 2)
 	sent_str(&s, "nvim_input_mouse")
 	sent_array(&s, 6)
-	sent_str(&s, "move")
-	sent_str(&s, "")
+	sent_str(&s, "middle")
+	sent_str(&s, "release")
 	sent_str(&s, "")
 }
 

@@ -358,13 +358,11 @@ update_sessions :: proc(app: ^App) {
 		if term.take_title_change(s) {
 			layout_state_touch(app)
 			pane_header_refresh(app, entry)
-			session_titles_changed(app, entry.id)
+			pane_titles_changed(app, {.Terminal, entry.id})
 		}
 		if term.take_program_status_change(s) {
 			workspace_status_changed = true
-			status_refresh(app, entry)
-			status_settle(app, entry)
-			mark_all_dirty(app)
+			status_changed(app, entry)
 		}
 		program_resume_reports(app, entry)
 		if term.take_shell_mode_change(s) {
@@ -380,18 +378,11 @@ update_sessions :: proc(app: ^App) {
 			mark_all_dirty(app)
 		}
 		if term.take_bell(s) {
-			app_event_push(app, .Pane_Bell, Event_Pane{entry.id})
-			for window in app.windows {
-				if !window.focused && window.phase == .Shown &&
-				   platform.window_flash(&app.platform, window.id) != .None {
-					log.error("flashing the window failed")
-				}
-			}
+			pane_bell(app, entry.id)
 		}
 	}
 	if workspace_status_changed {
-		workspace_picker_status_changed(app)
-		for window in app.windows {status_taskbar_update(app, window)}
+		status_workspaces_changed(app)
 	}
 	for window in app.windows {
 		generation := window_generation(app, window)
@@ -439,31 +430,44 @@ close_exited_session :: #force_no_inline proc(app: ^App, id: u32) -> bool {
 	return true
 }
 
-session_titles_changed :: #force_no_inline proc(app: ^App, id: u32) {
+// The panes showing `content` take its new title: their tabs and windows, and a minimized float's capsule.
+pane_titles_changed :: #force_no_inline proc(app: ^App, content: layout.Content) {
 	for workspace in app.workspaces {
-		session_workspace_titles_changed(app, workspace, id)
+		pane_workspace_titles_changed(app, workspace, content)
 	}
 	for window in app.windows {
 		// Linked views own private workspaces, outside app.workspaces.
-		if window_linked(window) {session_workspace_titles_changed(app, window.workspace, id)}
+		if window_linked(window) {pane_workspace_titles_changed(app, window.workspace, content)}
 		window.dirty = true
 		if tree := window_tree(window); tree != nil {
-			node := layout.find_content(tree, {.Terminal, id})
+			node := layout.find_content(tree, content)
 			if floating, ok := layout.float_of(tree, node); ok && floating.minimized {
 				floating_capsules_refresh(app, window)
 			}
 		}
-		if focused := focused_session(app, window); focused != nil && focused.id == id {
+		if focused, ok := window_focused_content(window); ok && focused == content {
 			window_update_title(app, window)
 		}
 	}
 }
 
 @(private = "file")
-session_workspace_titles_changed :: proc(app: ^App, workspace: ^Workspace, id: u32) {
+pane_workspace_titles_changed :: proc(app: ^App, workspace: ^Workspace, content: layout.Content) {
 	for tab in workspace.tabs {
-		content, is_pane := layout.focused_content(&tab.tree)
-		if is_pane && content == {.Terminal, id} {tab_update_title(app, tab)}
+		focused, is_pane := layout.focused_content(&tab.tree)
+		if is_pane && focused == content {tab_update_title(app, tab)}
+	}
+}
+
+// A pane's bell: scripts hear it, and an unfocused window flashes.
+@(private)
+pane_bell :: proc(app: ^App, pane: u32) {
+	app_event_push(app, .Pane_Bell, Event_Pane{pane})
+	for window in app.windows {
+		if !window.focused && window.phase == .Shown &&
+		   platform.window_flash(&app.platform, window.id) != .None {
+			log.error("flashing the window failed")
+		}
 	}
 }
 

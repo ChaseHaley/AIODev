@@ -168,12 +168,7 @@ hidden_pane_grid_size :: proc(
 		return
 	}
 	if columns <= 0 || rows <= 0 {return}
-	padding := 2 * insets.padding
-	return {
-			f32(columns) * w.metrics.cell_width + padding,
-			f32(rows) * w.metrics.cell_height + padding + insets.header + insets.footer,
-		},
-		true
+	return pane_surface_for_grid(w.metrics, insets, columns, rows), true
 }
 
 // Draws the glyph into its place in the shown pane's header.

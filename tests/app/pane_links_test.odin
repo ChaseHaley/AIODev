@@ -121,7 +121,7 @@ linked_window_follows_its_tab :: proc(t: ^testing.T) {
 	if !testing.expect_value(t, name_error, nil) {return}
 	delete(session.name)
 	session.name = name
-	app.session_titles_changed(f.state, session.id)
+	app.pane_titles_changed(f.state, layout.Content{.Terminal, session.id})
 	testing.expect_value(t, app.selected_tab(w.workspace).title, "Build shell")
 	testing.expect_value(t, app.rename_target_commit(f.state, app.Rename_Pane_Target{session.id},
 		"Renamed shell", .Automatic_Title), app.Rename_Outcome.Saved)

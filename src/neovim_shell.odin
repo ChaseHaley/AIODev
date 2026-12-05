@@ -64,7 +64,7 @@ neovim_open_over :: proc(
 	for w in app.windows {
 		for shown in w.panes {
 			if shown.content != shell_content {continue}
-			box := pane_box(w.metrics, shown.rect, neovim_insets(app, w))
+			box := neovim_box(app, w, shown)
 			neovim_pane_start(app, pane, int(box.columns), int(box.rows))
 			if pane.exited {
 				notify(app, .Error, pane.message)

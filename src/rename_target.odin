@@ -90,7 +90,7 @@ rename_target_commit :: proc(
 			owner.dirty = true
 		}
 	case Rename_Pane_Target:
-		session_titles_changed(app, t.session)
+		pane_titles_changed(app, {.Terminal, t.session})
 	case Rename_Workspace_Target:
 		if changed {app_event_push(app, .Workspace_Renamed, Event_Workspace_Name{t.workspace, clean})}
 		for window in app.windows {window_relayout(app, window)}

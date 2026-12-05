@@ -46,8 +46,7 @@ status_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 	if err != nil {return}
 	previous := entry.statuses
 	entry.statuses = next
-	// Scripts know panes by session; a Neovim pane's status entry is not one.
-	if events.wants(&app.events, .Pane_Status_Changed) && session_find(app, entry.id) == entry {
+	if events.wants(&app.events, .Pane_Status_Changed) && status_find(app, entry.id) == entry {
 		words := EVENT_STATUS_WORDS
 		for record in next {
 			changed := true
@@ -64,6 +63,21 @@ status_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 	status_notify_changes(app, entry, previous)
 	turn_recorder_status(app, entry, previous, next)
 	term.destroy_program_status(previous)
+}
+
+// The fanout of a program status change in one pane, a session's or a Neovim pane's status store.
+@(private)
+status_changed :: proc(app: ^App, entry: ^Session_Entry) {
+	status_refresh(app, entry)
+	status_settle(app, entry)
+	mark_all_dirty(app)
+}
+
+// The overviews that follow a program status change in any pane.
+@(private)
+status_workspaces_changed :: proc(app: ^App) {
+	workspace_picker_status_changed(app)
+	for w in app.windows {status_taskbar_update(app, w)}
 }
 
 status_release :: proc(entry: ^Session_Entry) {

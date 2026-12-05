@@ -21,15 +21,12 @@ import "cosmos:host"
 // file beside the one before it. At most pane.drop_limit files open from one drop, so a dropped folder's
 // worth of files does not start a process each.
 
-@(private = "file")
-FILE_DROP_PROGRAM :: "nvim"
-
 // The program a non-Markdown file opens in when no Link Programs entry is offered for files, built like one
 // so its command line, quoting and batch handling are theirs.
 @(private = "file")
 FILE_DROP_EDITOR :: settings.Opener {
 	name    = "Neovim",
-	command = FILE_DROP_PROGRAM + " %1",
+	command = NEOVIM_PROGRAM + " %1",
 }
 
 // Files over a window: the outline's state, which is a header drag's (`carry`, whose grab names no pane

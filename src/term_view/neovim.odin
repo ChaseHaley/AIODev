@@ -3,6 +3,7 @@ package term_view
 import "cosmos:caret"
 import "cosmos:colour"
 import "cosmos:font"
+import "aio:ghostty"
 import "cosmos:glyphs"
 import "aio:neovim"
 import "cosmos:render"
@@ -1074,31 +1075,20 @@ neovim_row_backgrounds :: proc(
 
 @(private)
 neovim_decorate :: proc(b: ^Builder, p: Neovim_Paint, left, top: f32) -> render.Build_Status {
-	m := b.metrics
-	baseline := top + m.baseline
-	if .Strikethrough in p.attributes {
-		rect(b, {left, baseline - m.strikethrough_offset, m.cell_width, m.strikethrough_thickness}, p.foreground)
-	}
-	t := m.underline_thickness
-	line := baseline + m.underline_offset
+	underline := ghostty.Sgr_Underline.None
 	switch {
 	case .Underline in p.attributes:
-		rect(b, {left, line, m.cell_width, t}, p.special)
+		underline = .Single
 	case .Underdouble in p.attributes:
-		rect(b, {left, line - t, m.cell_width, t}, p.special)
-		rect(b, {left, line + t, m.cell_width, t}, p.special)
-	case p.attributes & {.Undercurl, .Underdotted, .Underdashed} != {}:
-		sprite: glyphs.Sprite = .Dashed_Underline
-		if .Undercurl in p.attributes {
-			sprite = .Curly_Underline
-		} else if .Underdotted in p.attributes {
-			sprite = .Dotted_Underline
-		}
-		entry, result := glyphs.sprite(b.cache, sprite, m.cell_width, t)
-		if result != .Ok {return result}
-		place(b, entry, {left, line + t / 2}, p.special)
+		underline = .Double
+	case .Undercurl in p.attributes:
+		underline = .Curly
+	case .Underdotted in p.attributes:
+		underline = .Dotted
+	case .Underdashed in p.attributes:
+		underline = .Dashed
 	}
-	return .Ok
+	return cell_decorations(b, left, top, p.foreground, p.special, underline, .Strikethrough in p.attributes)
 }
 
 @(private)

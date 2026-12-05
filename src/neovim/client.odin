@@ -150,11 +150,9 @@ Mouse_Button :: enum u8 {
 	Right,
 	Middle,
 	Wheel,
-	Move,
 }
 
 Mouse_Action :: enum u8 {
-	None,
 	Press,
 	Drag,
 	Release,
@@ -727,10 +725,10 @@ input_mouse :: proc(
 	prepare(c)
 	context.allocator = c.allocator
 	buttons := [Mouse_Button]string{
-		.Left = "left", .Right = "right", .Middle = "middle", .Wheel = "wheel", .Move = "move",
+		.Left = "left", .Right = "right", .Middle = "middle", .Wheel = "wheel",
 	}
 	actions := [Mouse_Action]string{
-		.None = "", .Press = "press", .Drag = "drag", .Release = "release",
+		.Press = "press", .Drag = "drag", .Release = "release",
 		.Up = "up", .Down = "down", .Left = "left", .Right = "right",
 	}
 	letters: [4]u8

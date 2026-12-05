@@ -729,28 +729,43 @@ draw_codepoints :: proc(v: ^View, b: ^Builder, face: font.Style, top: f32) -> re
 
 @(private)
 decorate :: proc(b: ^Builder, p: Cell_Paint, left, top: f32) -> render.Build_Status {
+	underline := ghostty.Sgr_Underline(p.style.flags.underline)
+	color := p.foreground
+	if underline != .None {
+		color = style_color(p.style.underline_color, &b.colors.palette, p.foreground)
+	}
+	return cell_decorations(b, left, top, p.foreground, color, underline, p.style.flags.strikethrough)
+}
+
+// Draws a cell's strikethrough, then its underline in `color`; a terminal and a Neovim cell share it.
+@(private)
+cell_decorations :: proc(
+	b: ^Builder,
+	left, top: f32,
+	foreground, color: render.Color,
+	underline: ghostty.Sgr_Underline,
+	strikethrough: bool,
+) -> render.Build_Status {
 	m := b.metrics
 	baseline := top + m.baseline
-	if p.style.flags.strikethrough {
+	if strikethrough {
 		rect(
 			b,
 			{left, baseline - m.strikethrough_offset, m.cell_width, m.strikethrough_thickness},
-			p.foreground,
+			foreground,
 		)
 	}
-	underline := ghostty.Sgr_Underline(p.style.flags.underline)
 	if underline == .None {
 		return .Ok
 	}
-	c := style_color(p.style.underline_color, &b.colors.palette, p.foreground)
 	t := m.underline_thickness
 	line := baseline + m.underline_offset
 	#partial switch underline {
 	case .Single:
-		rect(b, {left, line, m.cell_width, t}, c)
+		rect(b, {left, line, m.cell_width, t}, color)
 	case .Double:
-		rect(b, {left, line - t, m.cell_width, t}, c)
-		rect(b, {left, line + t, m.cell_width, t}, c)
+		rect(b, {left, line - t, m.cell_width, t}, color)
+		rect(b, {left, line + t, m.cell_width, t}, color)
 	case .Curly, .Dotted, .Dashed:
 		sprite: glyphs.Sprite = .Dashed_Underline
 		if underline == .Curly {
@@ -762,7 +777,7 @@ decorate :: proc(b: ^Builder, p: Cell_Paint, left, top: f32) -> render.Build_Sta
 		if result != .Ok {
 			return result
 		}
-		place(b, entry, {left, line + t / 2}, c)
+		place(b, entry, {left, line + t / 2}, color)
 	}
 	return .Ok
 }
