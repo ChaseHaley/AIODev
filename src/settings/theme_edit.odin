@@ -38,34 +38,7 @@ theme_color_edit :: proc(
 			return "", "", issue, .Invalid
 		}
 	}
-	revision, clone_error := strings.clone(source, allocator)
-	if clone_error != nil {return "", "", "", .Allocation}
-	defer delete(revision, allocator)
-	id := s.theme.name
-	if !theme_custom(s) {
-		if value == "" {
-			updated, clone_error = strings.clone(source, allocator)
-			if clone_error != nil {return "", "", "", .Allocation}
-			return
-		}
-		base := theme_active_id(s)
-		id = theme_id_free(s, fmt.tprintf("%s-custom", base))
-		if issue, error = theme_custom_lines(s, &revision, id, base, allocator); error != .None {return}
-		key := custom_theme_field_key(id, token_key)
-		if issue, error = theme_edit_line(&revision, key, value, allocator); error != .None {return}
-		if issue, error = theme_edit_line(&revision, "theme.name", id, allocator); error != .None {return}
-		created, clone_error = strings.clone(id, allocator)
-		if clone_error != nil {return "", "", "", .Allocation}
-	} else {
-		key := custom_theme_field_key(id, token_key)
-		if value == "" {
-			if error = theme_remove_lines(&revision, key, false, allocator); error != .None {return}
-		} else if issue, error = theme_edit_line(&revision, key, value, allocator); error != .None {
-			return
-		}
-	}
-	updated, revision = revision, ""
-	return
+	return theme_field_edit(s, source, token_key, value, allocator)
 }
 
 // Sets one glass field of the active theme. Theme files are never changed: the first edit saves a
@@ -83,6 +56,21 @@ theme_glass_edit :: proc(
 	updated, created, issue: string,
 	error: Theme_Edit_Error,
 ) {
+	return theme_field_edit(s, source, glass_field_suffix(field), value, allocator)
+}
+
+// Rewrites the theme file key `field_key` of the active theme: creating and selecting a custom
+// theme based on the active one when it is a theme file, and removing the key when `value` is
+// empty and the theme is custom.
+@(private, require_results)
+theme_field_edit :: proc(
+	s: ^Settings,
+	source, field_key, value: string,
+	allocator: runtime.Allocator,
+) -> (
+	updated, created, issue: string,
+	error: Theme_Edit_Error,
+) {
 	revision, clone_error := strings.clone(source, allocator)
 	if clone_error != nil {return "", "", "", .Allocation}
 	defer delete(revision, allocator)
@@ -96,13 +84,13 @@ theme_glass_edit :: proc(
 		base := theme_active_id(s)
 		id = theme_id_free(s, fmt.tprintf("%s-custom", base))
 		if issue, error = theme_custom_lines(s, &revision, id, base, allocator); error != .None {return}
-		key := custom_theme_field_key(id, glass_field_suffix(field))
+		key := custom_theme_field_key(id, field_key)
 		if issue, error = theme_edit_line(&revision, key, value, allocator); error != .None {return}
 		if issue, error = theme_edit_line(&revision, "theme.name", id, allocator); error != .None {return}
 		created, clone_error = strings.clone(id, allocator)
 		if clone_error != nil {return "", "", "", .Allocation}
 	} else {
-		key := custom_theme_field_key(id, glass_field_suffix(field))
+		key := custom_theme_field_key(id, field_key)
 		if value == "" {
 			if error = theme_remove_lines(&revision, key, false, allocator); error != .None {return}
 		} else if issue, error = theme_edit_line(&revision, key, value, allocator); error != .None {
@@ -350,19 +338,8 @@ theme_remove_lines :: proc(
 	prefix: bool,
 	allocator: runtime.Allocator,
 ) -> Theme_Edit_Error {
-	builder, build_error := strings.builder_make(allocator)
-	if build_error != nil {return .Allocation}
-	defer strings.builder_destroy(&builder)
-	scanner := line_scanner_init(text^)
-	if scanner.bom && write_parts(&builder, UTF8_BOM) != nil {return .Allocation}
-	for {
-		line, ok := line_next(&scanner)
-		if !ok {break}
-		if line.split && (prefix ? strings.has_prefix(line.key, key) : line.key == key) {continue}
-		if write_parts(&builder, line.raw) != nil {return .Allocation}
-	}
-	updated, clone_error := strings.clone(strings.to_string(builder), allocator)
-	if clone_error != nil {return .Allocation}
+	updated, remove_error := remove_lines_text(text^, key, prefix, allocator)
+	if remove_error != nil {return .Allocation}
 	delete(text^, allocator)
 	text^ = updated
 	return .None
@@ -427,13 +404,11 @@ migrate_theme_text :: proc(
 	}
 	if !found {return "", false, nil}
 
-	builder := strings.builder_make(allocator) or_return
-	defer strings.builder_destroy(&builder)
-	rescanner := line_scanner_init(text)
-	if rescanner.bom {write_parts(&builder, UTF8_BOM) or_return}
-	held: string
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {return "", false, init_error}
+	defer line_rewrite_destroy(&rewrite)
 	for {
-		line, ok := line_next(&rescanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		legacy := false
 		if line.split && strings.has_prefix(line.key, LEGACY_COLOR_PREFIX) {
@@ -441,22 +416,17 @@ migrate_theme_text :: proc(
 			legacy = known && theme.token_terminal(token)
 		}
 		if legacy {
-			if held != "" && !legacy_color_comment(strings.trim_space(held)) {
-				write_parts(&builder, held) or_return
-			}
-			held = ""
+			keep_comment := !legacy_color_comment(strings.trim_space(rewrite.held))
+			line_rewrite_drop(&rewrite, keep_comment) or_return
 			continue
 		}
-		if held != "" {write_parts(&builder, held) or_return}
-		held = ""
 		if strings.has_prefix(line.text, "#") {
-			held = line.raw
-			continue
+			line_rewrite_hold(&rewrite, line) or_return
+		} else {
+			line_rewrite_keep(&rewrite, line) or_return
 		}
-		write_parts(&builder, line.raw) or_return
 	}
-	if held != "" {write_parts(&builder, held) or_return}
-	revision := strings.clone(strings.to_string(builder), allocator) or_return
+	revision := line_rewrite_finish(&rewrite, allocator) or_return
 	defer delete(revision, allocator)
 	if count > 0 {
 		s, diagnostics, parse_error := parse(revision, allocator)
@@ -526,33 +496,34 @@ migrate_theme_variant_text :: proc(
 	}
 	if !has_mode {return "", false, nil}
 
-	builder := strings.builder_make(allocator) or_return
-	defer strings.builder_destroy(&builder)
-	rescanner := line_scanner_init(text)
-	if rescanner.bom {write_parts(&builder, UTF8_BOM) or_return}
-	held: string
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {return "", false, init_error}
+	defer line_rewrite_destroy(&rewrite)
 	for {
-		line, ok := line_next(&rescanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		if line.split && line.key == "theme.mode" {
-			if held != "" && strings.trim_space(held) != LEGACY_THEME_MODE_COMMENT {
-				write_parts(&builder, held) or_return
-			}
-			held = ""
+			keep_comment := strings.trim_space(rewrite.held) != LEGACY_THEME_MODE_COMMENT
+			line_rewrite_drop(&rewrite, keep_comment) or_return
 			continue
 		}
-		if held != "" {write_parts(&builder, held) or_return}
-		held = ""
 		if line.text == LEGACY_THEME_NAME_COMMENT {
-			write_parts(&builder, "# ", schema_find("theme.name").description, line.eol) or_return
-		} else if strings.has_prefix(line.text, "#") {
-			held = line.raw
+			line_rewrite_flush(&rewrite) or_return
+			line_rewrite_write(
+				&rewrite,
+				"# ",
+				schema_find("theme.name").description,
+				line.eol,
+			) or_return
+			continue
+		}
+		if strings.has_prefix(line.text, "#") {
+			line_rewrite_hold(&rewrite, line) or_return
 		} else {
-			write_parts(&builder, line.raw) or_return
+			line_rewrite_keep(&rewrite, line) or_return
 		}
 	}
-	if held != "" {write_parts(&builder, held) or_return}
-	revision := strings.clone(strings.to_string(builder), allocator) or_return
+	revision := line_rewrite_finish(&rewrite, allocator) or_return
 	if id, legacy := theme.legacy_id(name, mode); legacy {
 		if _, error := theme_edit_line(&revision, "theme.name", id, allocator); error != .None {
 			delete(revision, allocator)
