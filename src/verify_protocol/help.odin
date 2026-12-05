@@ -1,6 +1,7 @@
 package verify_protocol
 
 import "aio:commands"
+import "aio:draws"
 import "aio:layout"
 import "core:fmt"
 import "core:strings"
@@ -320,7 +321,7 @@ Proves visual locality: only the intended cells changed.
 	case .Draws:
 		put(
 			&w,
-			`draws [--region <x,y,w,h>] [--kind rect|glyph]
+			fmt.tprintf(`draws [--region <x,y,w,h>] [--kind %s]
 Lists the selected window's last built frame in draw order.
 Without --region it prints summaries only:
 draws layers=<n> rects=<n> glyphs=<n> [images=<n>]
@@ -329,8 +330,10 @@ With --region it lists intersecting instances:
 rect <i> <x,y> <w>x<h> <#rrggbbaa> radius=<r>
 glyph <i> <x,y> <w>x<h> <#rrggbbaa> flags=<n>
 image <i> <x,y> <w>x<h>, only without --kind
---kind limits instance lines to rect or glyph. Coordinates are client pixels.
+--kind limits instance lines to %s. Coordinates are client pixels.
 `,
+			             draws.kind_names("|", context.temp_allocator),
+			             draws.kind_names(" or ", context.temp_allocator)),
 		)
 	case .Perf:
 		put(

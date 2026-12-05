@@ -15,6 +15,39 @@ Kind :: enum u8 {
 	Glyph,
 }
 
+// The words `--kind` names, in the order help lists them; All is the default filter and has no word.
+@(rodata)
+KIND_WORDS := [Kind]string {
+	.All   = "",
+	.Rect  = "rect",
+	.Glyph = "glyph",
+}
+
+// The named kinds joined for help and error text, such as "rect or glyph" or "rect|glyph".
+@(require_results)
+kind_names :: proc(separator: string, allocator := context.allocator) -> string {
+	b, err := strings.builder_make(allocator)
+	if err != nil {return ""}
+	first := true
+	for kind in Kind {
+		if KIND_WORDS[kind] == "" {continue}
+		if !first {strings.write_string(&b, separator)}
+		strings.write_string(&b, KIND_WORDS[kind])
+		first = false
+	}
+	return strings.to_string(b)
+}
+
+// The kind a `--kind` word names; All is not a word.
+@(require_results)
+kind_named :: proc(word: string) -> (Kind, bool) {
+	if word == "" {return .All, false}
+	for kind in Kind {
+		if KIND_WORDS[kind] == word {return kind, true}
+	}
+	return .All, false
+}
+
 // Filter selects the instances a report lists. An unbounded filter prints summaries only; a bounded
 // one adds the instances intersecting region.
 Filter :: struct {

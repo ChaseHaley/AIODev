@@ -987,8 +987,8 @@ Command_Help :: struct {
 	notes:   []commands.Argument_Note,
 }
 
-@(private)
-COMMAND_HELP :: #partial [Action]Command_Help {
+@(private, rodata)
+COMMAND_HELP := #partial [Action]Command_Help {
 	.App_Select = {
 		"Opens a filtered list and returns a prompt id immediately. The prompt.closed event reports the " +
 		"original 1-based index, or cancelled when dismissed. Details must have one string per item.",
@@ -1308,15 +1308,21 @@ layout_apply_notes :: proc() -> []commands.Argument_Note {
 	return notes
 }
 
+// The help a command's registration shows: its table entry, with Layout_Apply's own notes for the
+// limits its parser enforces.
+@(private, require_results)
+action_help :: proc(action: Action) -> Command_Help {
+	help := COMMAND_HELP[action]
+	if action == .Layout_Apply {help.notes = layout_apply_notes()}
+	return help
+}
+
 @(require_results)
 register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
 	@(static, rodata)
 	descriptors := ACTIONS
-	@(static, rodata)
-	help := COMMAND_HELP
 	for descriptor, action in descriptors {
-		notes := help[action].notes
-		if action == .Layout_Apply {notes = layout_apply_notes()}
+		help := action_help(action)
 		command := commands.Command {
 			id        = commands.Command_Id(action),
 			name      = descriptor.name,
@@ -1326,8 +1332,8 @@ register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
 			required  = descriptor.spec.required,
 			hidden    = descriptor.spec.hidden,
 			keywords  = descriptor.spec.keywords,
-			summary   = help[action].summary,
-			notes     = notes,
+			summary   = help.summary,
+			notes     = help.notes,
 		}
 		if err := commands.register(registry, command); err != .None {return err}
 	}

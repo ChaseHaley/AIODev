@@ -6,6 +6,7 @@ import "aio:draws"
 import "cosmos:colour"
 import "cosmos:input"
 import "aio:layout"
+import "core:fmt"
 import "core:strconv"
 import "core:strings"
 import "core:unicode/utf8"
@@ -522,7 +523,8 @@ parse_pixels :: proc(args: []string) -> (Request, Parse_Error) {
 
 @(require_results)
 parse_draws :: proc(args: []string) -> (Request, Parse_Error) {
-	bad := Parse_Error{args[0], "use draws [--region x,y,w,h] [--kind rect|glyph]"}
+	bad := Parse_Error{args[0], fmt.tprintf("use draws [--region x,y,w,h] [--kind %s]",
+	                                       draws.kind_names("|", context.temp_allocator))}
 	d := Draws {
 		region = {kind = .Window},
 	}
@@ -537,14 +539,11 @@ parse_draws :: proc(args: []string) -> (Request, Parse_Error) {
 			d.region = r
 		case "--kind":
 			if seen_kind {return {}, {args[i], "use --kind once"}}
-			switch value {
-			case "rect":
-				d.kind = .Rect
-			case "glyph":
-				d.kind = .Glyph
-			case:
-				return {}, {value, "choose rect or glyph"}
+			kind, kind_found := draws.kind_named(value)
+			if !kind_found {
+				return {}, {value, fmt.tprintf("choose %s", draws.kind_names(" or ", context.temp_allocator))}
 			}
+			d.kind = kind
 			seen_kind = true
 		case:
 			return {}, {args[i], bad.advice}

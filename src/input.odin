@@ -155,24 +155,12 @@ Overlay_Wheel :: struct {
 	rows:  int,
 }
 
-// The surfaces that take keys, text and the wheel ahead of everything else. A confirmation and the
-// palette take them later: keys after the Activity inbox and a drag's Escape (the palette after the
-// rail's Escape and the tab menu's keys too), the wheel in whole rows after the inbox, the Activity
-// panel and the rail.
+// The surfaces that take keys, text and the wheel ahead of everything else: every overlay but None, a
+// confirmation and the palette. Those three take them later: keys after the Activity inbox and a drag's
+// Escape (the palette after the rail's Escape and the tab menu's keys too), the wheel in whole rows
+// after the inbox, the Activity panel and the rail.
 @(private = "file")
-OVERLAY_FIRST :: bit_set[Overlay_Kind] {
-	.Workspace_Picker,
-	.Rename,
-	.Chip_Name,
-	.Tab_Menu,
-	.Divider_Menu,
-	.Activity_Menu,
-	.Activity_Row_Menu,
-	.Edit_Menu,
-	.Profile_Menu,
-	.Document_Menu,
-	.Command_Menu,
-}
+OVERLAY_FIRST :: ~bit_set[Overlay_Kind]{.None, .Confirmation, .Palette}
 
 // Each surface's keys, text and wheel side by side. Keys a surface takes have their release
 // suppressed, except a confirmation's, which suppresses its own.

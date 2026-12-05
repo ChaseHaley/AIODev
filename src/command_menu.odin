@@ -121,19 +121,23 @@ COMMAND_SUBMENU_WIDTH :: f32(232)
 COMMAND_CHOICES := [Command_Choice]struct {
 	label: string,
 	glyph: ui.Icon,
+	// Whether a separator follows this row.
+	separator: bool,
+	// The level a move row sets, and its order; unset for every row that does not move the command.
+	level:     Maybe(settings.Saved_Command_Level),
 } {
-	.Split_Right     = {"Run in right split", .Split_Right},
-	.Split_Down      = {"Run in down split", .Split_Down},
-	.Float           = {"Run in float", .Float_Pane},
-	.Tab             = {"Run in new tab", .Layout_Top},
-	.Tab_Here        = {"Run as a tab here", .Add},
-	.Linked_Window   = {"Run in linked window", .Window_Out},
-	.Type            = {"Type into this pane", .Command},
-	.Edit            = {"Edit…", .Document},
-	.Move_Folder     = {"Move to this folder", .Folder},
-	.Move_Profile    = {"", .Terminal},
-	.Move_Everywhere = {"Move to everywhere", .Globe},
-	.Remove          = {"Remove", .Close},
+	.Split_Right     = {"Run in right split", .Split_Right, false, nil},
+	.Split_Down      = {"Run in down split", .Split_Down, false, nil},
+	.Float           = {"Run in float", .Float_Pane, false, nil},
+	.Tab             = {"Run in new tab", .Layout_Top, false, nil},
+	.Tab_Here        = {"Run as a tab here", .Add, false, nil},
+	.Linked_Window   = {"Run in linked window", .Window_Out, true, nil},
+	.Type            = {"Type into this pane", .Command, false, nil},
+	.Edit            = {"Edit…", .Document, true, nil},
+	.Move_Folder     = {"Move to this folder", .Folder, false, .Folder},
+	.Move_Profile    = {"", .Terminal, false, .Profile},
+	.Move_Everywhere = {"Move to everywhere", .Globe, false, .Everywhere},
+	.Remove          = {"Remove", .Close, false, nil},
 }
 
 @(private = "file", rodata)
@@ -597,13 +601,13 @@ command_menu_change :: proc(app: ^App, w: ^Window, row: int, choice: Command_Cho
 	pane, found := command_pane(app, state.content)
 	if command == nil || !found {return}
 	change := settings.Saved_Command_Mutation{kind = .Remove, id = entry.id}
-	if choice != .Remove {
+	if level, moves := COMMAND_CHOICES[choice].level.?; moves {
 		change = {
 			kind    = .Edit,
 			id      = entry.id,
 			name    = command.name,
 			command = command.command,
-			level   = settings.Saved_Command_Level(int(choice) - int(Command_Choice.Move_Folder)),
+			level   = level,
 			folder  = pane.directory,
 			profile = pane.profile,
 		}
@@ -743,30 +747,25 @@ command_submenu_open :: proc(app: ^App, w: ^Window, row: int, select_first: bool
 	if command == nil || !found {return}
 	ui.menu_clear(&sub.menu)
 	add :: proc(sub: ^ui.Submenu, item: ui.Menu_Item) {_ = ui.menu_add(&sub.menu, item)}
-	// Moving and removing follow a divider of their own.
-	divided := false
 	auto := command_auto_choice(app, w, state.content)
 	for choice in Command_Choice {
 		face := COMMAND_CHOICES[choice]
 		item := ui.Menu_Item{label = face.label, glyph = face.glyph, enabled = true, payload = u32(choice)}
 		if choice == auto {item.shortcut = "Default"}
-		#partial switch choice {
+		switch choice {
 		case .Type:
-			add(sub, {separator = true})
 			item.shortcut = "Alt+Enter"
 		case .Move_Folder, .Move_Profile, .Move_Everywhere:
-			level := settings.Saved_Command_Level(int(choice) - int(Command_Choice.Move_Folder))
-			if command_level_is(app, command, level, pane) {continue}
+			level, moves := face.level.?
+			if !moves || command_level_is(app, command, level, pane) {continue}
 			if choice == .Move_Profile {
 				label := fmt.tprintf("Move to %s", command_profile_name(app, pane.profile))
 				item.label = command_menu_own(menu, label)
 			}
-		}
-		if choice >= .Move_Folder && !divided {
-			add(sub, {separator = true})
-			divided = true
+		case .Split_Right, .Split_Down, .Float, .Tab, .Tab_Here, .Linked_Window, .Edit, .Remove:
 		}
 		add(sub, item)
+		if face.separator {add(sub, {separator = true})}
 	}
 	submenu_place(w, sub, &menu.menu, row, COMMAND_SUBMENU_WIDTH, select_first)
 }

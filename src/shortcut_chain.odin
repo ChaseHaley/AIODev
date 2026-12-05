@@ -2,6 +2,7 @@ package main
 
 import "cosmos:input"
 import "cosmos:render"
+import "aio:commands"
 import "aio:views"
 import "core:fmt"
 import "core:strings"
@@ -23,6 +24,10 @@ shortcut_undo_destroy :: proc(undo: ^Shortcut_Undo) {
 	delete(undo.revision)
 	undo^ = {}
 }
+
+// The chord the "Saved" notice offers and shortcut_undo_key takes: Control with Z.
+@(private)
+SHORTCUT_UNDO_CHORD :: input.Shortcut{.Z, {.Control}}
 
 // Saves every change of a resolved conflict chain as one revision computed against `base`; the
 // file never holds a duplicate, because the whole revision passes the shortcut check first. A save
@@ -47,8 +52,10 @@ shortcut_chain_save :: proc(app: ^App, changes: []views.Shortcut_Change, base: S
 		delete(revision)
 	}
 	action := app.shortcut_undo.revision != "" ? "Undo" : ""
+	chord_buffer: [commands.SHORTCUT_TEXT_CAP]u8
+	chord := action != "" ? commands.shortcut_text(SHORTCUT_UNDO_CHORD, chord_buffer[:]) : ""
 	ui.notices_put(&app.notices, u32(Notice_Key.Shortcut_Undo), .Success, "Saved", NOTICE_DURATION,
-	               app.animations, host.clock_now(&app.clock), action, action != "" ? "Ctrl+Z" : "")
+	               app.animations, host.clock_now(&app.clock), action, chord)
 	mark_all_dirty(app)
 	return true
 }
@@ -78,7 +85,10 @@ shortcut_undo :: proc(app: ^App) {
 // the key.
 shortcut_undo_key :: proc(app: ^App, e: input.Key_Event) -> bool {
 	if !e.pressed || app.shortcut_undo.revision == "" {return false}
-	if e.key != .Z || e.modifiers & {.Control, .Shift, .Alt, .Super} != {.Control} {return false}
+	if e.key != SHORTCUT_UNDO_CHORD.key ||
+	   e.modifiers & {.Control, .Shift, .Alt, .Super} != SHORTCUT_UNDO_CHORD.modifiers {
+		return false
+	}
 	if !ui.notices_showing(&app.notices, u32(Notice_Key.Shortcut_Undo)) {
 		shortcut_undo_destroy(&app.shortcut_undo)
 		return false

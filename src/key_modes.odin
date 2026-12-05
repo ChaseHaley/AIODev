@@ -107,18 +107,18 @@ key_mode_command :: proc(app: ^App, w: ^Window, action: Action, invocation: comm
 // Uses the caller's fixed drawing buffer, so a pending chord never allocates on a frame.
 @(private)
 key_mode_text :: proc(w: ^Window, out: []u8) -> string {
-	length := 0
-	if len(w.bindings.modes) > 0 {
-		length += copy(out[length:], w.bindings.modes[len(w.bindings.modes) - 1].name)
-		if w.bindings.count > 0 {length += copy(out[length:], "/")}
+	pending := w.bindings.pending[:w.bindings.count]
+	mode := ""
+	if len(w.bindings.modes) > 0 {mode = w.bindings.modes[len(w.bindings.modes) - 1].name}
+	if len(pending) == 0 {
+		length := copy(out, mode)
+		return string(out[:length])
 	}
-	buffer: [commands.SHORTCUT_TEXT_CAP]u8
-	for chord, i in w.bindings.pending[:w.bindings.count] {
-		if i > 0 {length += copy(out[length:], ">")}
-		logical := commands.logical_key(chord.physical, chord.unshifted)
-		label := commands.shortcut_text({logical, chord.modifiers}, buffer[:])
-		length += copy(out[length:], label)
+	sequence := commands.Key_Sequence{mode = mode, count = len(pending)}
+	for chord, i in pending {
+		sequence.chords[i] = {commands.logical_key(chord.physical, chord.unshifted), chord.modifiers}
 	}
-	if w.bindings.count > 0 {length += copy(out[length:], " …")}
-	return string(out[:length])
+	text := commands.sequence_text(sequence, out)
+	length := copy(out[len(text):], " …")
+	return string(out[:len(text) + length])
 }
