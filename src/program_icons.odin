@@ -279,9 +279,7 @@ program_icon_source :: proc(
 	return {}, false
 }
 
-// The user's PNG for a program's name, then its bundled artwork.
-// Size zero is the state report's observer query: the first named source ready at any size/paint,
-// rather than the first source not known missing at a particular draw size.
+// The user's PNG for a program's name, then its bundled artwork, at a draw size.
 @(private)
 program_named_source :: proc(
 	app: ^App,
@@ -295,16 +293,16 @@ program_named_source :: proc(
 ) {
 	if file, ok := program_named_file(app, name, art, has_art); ok {
 		want = {source = .File, path = file}
-		if size == 0 {
-			if program_icon_find(&app.program_icons, want, 0, {.Ready}) != nil {return want, true}
-		} else if !program_icon_missing(app, want, size) {return want, true}
+		if !program_icon_missing(app, want, size) {return want, true}
 	}
 	if has_art {
-		paint := program_art_paint(app)
-		want = {source = .Artwork, path = program_art.canonical(art), art = art, paint = paint}
-		if size == 0 {
-			if program_icon_find(&app.program_icons, want, 0, {.Ready}) != nil {return want, true}
-		} else if !program_icon_missing(app, want, size) {return want, true}
+		want = {
+			source = .Artwork,
+			path   = program_art.canonical(art),
+			art    = art,
+			paint  = program_art_paint(app),
+		}
+		if !program_icon_missing(app, want, size) {return want, true}
 	}
 	return {}, false
 }
@@ -355,11 +353,7 @@ when AIO_CONTROL {
 		found, ready := false, false
 		if program := program_adopted(entry); program != nil && program.name != "" {
 			want, found = program_icon_source(app, program, PROGRAM_ICON_REPORT_SIZE)
-			_, ready = program_named_source(app, program.name, program.art, program.has_art, 0)
-			if !ready && program.path != "" {
-				executable := Program_Icon_Want{source = .Executable, path = program.path}
-				ready = program_icon_find(&app.program_icons, executable, 0, {.Ready}) != nil
-			}
+			ready = program_icon_any_ready(app, program)
 		}
 		if found {
 			state_word(r, "session.program.source", want.source)
@@ -367,6 +361,28 @@ when AIO_CONTROL {
 			state_text(r, "session.program.source", "")
 		}
 		state_value(r, "session.program.icon", ready)
+	}
+
+	// Any source the program draws from with an icon ready at any size and paint, which is what
+	// session.program.icon has always reported.
+	program_icon_any_ready :: proc(app: ^App, program: ^Program_Adopted) -> bool {
+		cache := &app.program_icons
+		if file, ok := program_named_file(app, program.name, program.art, program.has_art); ok {
+			if program_icon_find(cache, {source = .File, path = file}, 0, {.Ready}) != nil {
+				return true
+			}
+		}
+		if program.has_art {
+			artwork := Program_Icon_Want {
+				source = .Artwork,
+				path   = program_art.canonical(program.art),
+				art    = program.art,
+				paint  = program_art_paint(app),
+			}
+			if program_icon_find(cache, artwork, 0, {.Ready}) != nil {return true}
+		}
+		executable := Program_Icon_Want{source = .Executable, path = program.path}
+		return program.path != "" && program_icon_find(cache, executable, 0, {.Ready}) != nil
 	}
 }
 

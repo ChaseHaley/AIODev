@@ -137,15 +137,29 @@ when AIO_CONTROL {
 		return image, .None
 	}
 
+	// The frame `region` reads from the window's last built draw list; `verb` names the request in
+	// the message for a missing window.
+	@(require_results)
+	capture_frame :: proc(
+		app: ^App,
+		out: ^strings.Builder,
+		region: verify_protocol.Region,
+		verb: string,
+	) -> (image: pixels.Image, err: verify_protocol.Error) {
+		w := verify_window(app)
+		if w == nil {
+			return {}, verify_protocol.explain(out, fmt.tprintf("no window to %s; run tray open", verb))
+		}
+		return evidence_frame(app, w, region, out)
+	}
+
 	@(require_results)
 	capture_read :: proc(
 		app: ^App,
 		out: ^strings.Builder,
 		request: verify_protocol.Capture,
 	) -> verify_protocol.Error {
-		w := verify_window(app)
-		if w == nil {return verify_protocol.explain(out, "no window to capture; run tray open")}
-		image, err := evidence_frame(app, w, request.region, out)
+		image, err := capture_frame(app, out, request.region, "capture")
 		if err != .None {return err}
 		defer pixels.image_destroy(&image)
 		path := request.output
@@ -193,9 +207,7 @@ when AIO_CONTROL {
 		out: ^strings.Builder,
 		request: verify_protocol.Pixels,
 	) -> verify_protocol.Error {
-		w := verify_window(app)
-		if w == nil {return verify_protocol.explain(out, "no window to read; run tray open")}
-		image, err := evidence_frame(app, w, request.region, out)
+		image, err := capture_frame(app, out, request.region, "read")
 		if err != .None {return err}
 		defer pixels.image_destroy(&image)
 		if request.sampled {
@@ -244,8 +256,9 @@ when AIO_CONTROL {
 		out: ^strings.Builder,
 		request: verify_protocol.Diff,
 	) -> verify_protocol.Error {
-		w := verify_window(app)
-		if w == nil {return verify_protocol.explain(out, "no window to compare; run tray open")}
+		current, err := capture_frame(app, out, {kind = .Window}, "compare")
+		if err != .None {return err}
+		defer pixels.image_destroy(&current)
 		baseline, read_error := pixels.png_read(request.baseline)
 		if read_error != .None {
 			if read_error == .Out_Of_Memory {return .Out_Of_Memory}
@@ -267,9 +280,6 @@ when AIO_CONTROL {
 			)
 		}
 		defer pixels.image_destroy(&baseline)
-		current, err := evidence_frame(app, w, {kind = .Window}, out)
-		if err != .None {return err}
-		defer pixels.image_destroy(&current)
 		result, diff_error := pixels.diff(baseline, current)
 		if diff_error != .None {
 			if diff_error == .Out_Of_Memory {return .Out_Of_Memory}
