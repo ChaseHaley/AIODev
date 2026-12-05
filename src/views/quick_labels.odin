@@ -16,7 +16,6 @@ QUICK_LABEL_RESET_KEY :: "label.reset"
 // The labels Alt+1 to Alt+9 apply: the first nine, in order.
 QUICK_LABEL_HOTKEYS :: 9
 
-// The field of a label a row edits.
 Label_Field :: enum u8 {
 	None,
 	Name,
@@ -94,7 +93,6 @@ label_row_add :: proc(
 	)
 }
 
-// Adds a table line and its three field rows per label, then the Add label and Reset labels rows.
 @(require_results)
 editor_quick_labels_load :: proc(p: ^Editor, value: string) -> runtime.Allocator_Error {
 	cursor := settings.quick_labels_scan(value)
@@ -250,7 +248,6 @@ editor_quick_labels_value :: proc(
 	return text, select_key, ""
 }
 
-// Whether `kept` is the text of one of the label page's fields.
 @(require_results)
 editor_kept_is_label :: proc(p: ^Editor, kept: Editor_Kept) -> bool {
 	if kept.key == "" {return false}
@@ -276,7 +273,6 @@ editor_quick_labels_undo :: proc(p: ^Editor, edit: Label_Edit, expanded: int) {
 	}
 }
 
-// Where the label that was at `old` is after the label at `from` moved to `slot`.
 @(private)
 label_index_after_move :: proc(old, from, slot: int) -> int {
 	switch {
@@ -304,7 +300,6 @@ label_positions_follow :: proc(p: ^Editor, from, slot: int) {
 	}
 }
 
-// Opens or closes one label's fields, closing any other, and selects its table line.
 editor_label_toggle :: proc(p: ^Editor, id: int) {
 	p.label_expanded = p.label_expanded == id ? 0 : id
 	editor_rebuild(p)
@@ -315,8 +310,6 @@ editor_label_toggle :: proc(p: ^Editor, id: int) {
 	}
 }
 
-// Keys on a label's table line: Enter or Right and Left open and close its fields, Delete from the
-// line's controls removes it, and Ctrl+Up or Down moves it one place.
 editor_label_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (Editor_Outcome, bool) {
 	if row == nil || row.kind != .Quick_Label {return .None, false}
 	if .Control in e.modifiers && (e.key == .Arrow_Up || e.key == .Arrow_Down) {
@@ -349,8 +342,6 @@ editor_label_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (E
 	return .None, false
 }
 
-// A press on a label's table line: the grip starts a reorder drag, the trash removes it, and the
-// rest opens or closes its fields.
 @(private)
 editor_label_press :: proc(
 	p: ^Editor,
@@ -375,8 +366,6 @@ editor_label_press :: proc(
 	return .Changed
 }
 
-// A label's table line: the grip, its colour dot, its name, its Alt+N keycap while it has one, the
-// chevron of its fields and remove.
 @(private)
 editor_label_draw :: proc(
 	p: ^Editor,
@@ -426,7 +415,6 @@ row_swatch_color :: proc(theme: Theme, row: ^Editor_Row, value: string) -> (rend
 	return swatch_color(value)
 }
 
-// The colour a label's text names, as the hex text the picker's swatch reads.
 @(private)
 quick_label_hex :: proc(theme: Theme, value: string) -> string {
 	c := quick_label_color(theme, strings.trim_space(value))
@@ -455,7 +443,6 @@ editor_color_parts :: proc(row: ^Editor_Row, popup: render.Rect, scale: f32) -> 
 	return c
 }
 
-// A preset chip is a circle as tall as the strip, spread evenly across its width.
 @(private)
 label_preset_rect :: proc(strip: render.Rect, index: int) -> render.Rect {
 	count := len(settings.QUICK_LABEL_PRESETS)
@@ -463,7 +450,6 @@ label_preset_rect :: proc(strip: render.Rect, index: int) -> render.Rect {
 	return {strip.x + step * f32(index), strip.y, strip.height, strip.height}
 }
 
-// The preset name under a point of a label's colour popup, or "".
 @(private)
 label_preset_at :: proc(c: Color_Parts, row: ^Editor_Row, x, y: f32) -> string {
 	if row.label_field != .Color || c.presets.width == 0 {return ""}

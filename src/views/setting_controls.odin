@@ -65,7 +65,6 @@ schema_row :: proc(entry: settings.Schema_Entry) -> Editor_Row {
 	return row
 }
 
-// The rounding step of a numeric row; rows built outside the schema fall back by kind.
 @(private)
 row_step :: proc(row: ^Editor_Row) -> f64 {
 	if row.step > 0 {return row.step}
@@ -87,8 +86,6 @@ step_round :: proc(step, value: f64) -> f64 {
 	return math.round(rounded * scale) / scale
 }
 
-// A number rounded to `step` as a setting value: whole numbers for whole steps, two decimals for
-// steps finer than a tenth.
 @(private)
 number_text :: proc(step, value: f64) -> string {
 	rounded := step_round(step, value)
@@ -115,7 +112,6 @@ slider_value :: proc(minimum, maximum: f64, fraction: f32) -> f64 {
 	return minimum + f * span
 }
 
-// A slider groove filled to `fraction` with its thumb, centred vertically in `track`.
 @(private)
 slider_draw :: proc(list: ^render.Draw_List, track: render.Rect, fraction: f32, theme: Theme, scale: f32) {
 	cy := track.y + track.height / 2

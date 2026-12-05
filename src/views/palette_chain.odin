@@ -61,8 +61,6 @@ palette_chain_sync :: proc(p: ^Palette, registry: ^commands.Registry, edit: ^Cha
 	if chain.appended >= p.scroll + rows {p.scroll = chain.appended - rows + 1}
 }
 
-// Ends the conflict chain, dropping what it did not save, and lists the query's results again with
-// the selection and scroll from before the chain.
 palette_chain_close :: proc(p: ^Palette, registry: ^commands.Registry) {
 	edit, open := p.edit.(Chain_Edit)
 	if !open {return}
@@ -77,13 +75,11 @@ palette_chain_changes :: proc(p: ^Palette) -> []Shortcut_Change {
 	return open ? shortcut_chain_changes(&edit.chain) : nil
 }
 
-// The open conflict chain, or nil.
 palette_chain :: proc(p: ^Palette) -> ^Shortcut_Chain {
 	edit, open := &p.edit.(Chain_Edit)
 	return open ? &edit.chain : nil
 }
 
-// The row of chain member `member` and where its chips end, while it is in the list.
 palette_chain_row :: proc(
 	p: ^Palette,
 	l: Palette_Layout,
@@ -97,7 +93,6 @@ palette_chain_row :: proc(
 	return row, palette_chain_right(row, l.scale), shown
 }
 
-// The "Used by" line under the row recording a chord another command holds, or empty.
 palette_used_by :: proc(p: ^Palette) -> string {
 	_, line := palette_note(p)
 	return line
@@ -182,8 +177,6 @@ palette_chain_hover :: proc(
 	return shortcut_chain_hover(&edit.chain, palette_chain_hit(p, edit, l, text, x, y)) ? .Changed : .None
 }
 
-// The chain's line above its rows, then each member's row with its chips and the "Used by" line
-// under a recording chip.
 @(private)
 palette_chain_draw :: proc(
 	p: ^Palette,

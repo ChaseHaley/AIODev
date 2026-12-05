@@ -72,7 +72,6 @@ rail_row_rect :: proc(layout: Rail_Layout, index: int) -> render.Rect {
 	}
 }
 
-// Keeps `index` fully inside the list, moving the scroll only when it is not already visible.
 rail_reveal_row :: proc(layout: Rail_Layout, index: int) -> f32 {
 	if index < 0 || index >= layout.count {return rail_scroll_clamped(layout, layout.scroll)}
 	padding := RAIL_PADDING * layout.scale

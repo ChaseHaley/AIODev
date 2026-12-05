@@ -14,9 +14,7 @@ Theme :: struct {
 	glass:                   Glass,
 	// Markdown code, inline code and frontmatter fills.
 	code_background:         render.Color,
-	// The colours of Markdown's elements.
 	markdown:                Markdown_Colors,
-	// The fills behind added and removed lines of a diff.
 	diff_added, diff_removed: render.Color,
 	// The terminal's 16 colours, which syntax colouring and per-agent tints take their hues from, so
 	// every theme's code reads like its terminal.
@@ -27,7 +25,6 @@ Theme :: struct {
 	plate_steps:             [3]render.Color,
 }
 
-// The interface theme from a resolved family theme and the interface settings that tune the hover.
 theme_from :: proc(t: theme.Theme, interface: settings.Interface_Settings) -> Theme {
 	c :: proc(t: theme.Theme, token: theme.Token) -> render.Color {
 		value := t.colors[token]

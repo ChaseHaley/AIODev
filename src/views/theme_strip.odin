@@ -143,13 +143,11 @@ editor_theme_strip_load :: proc(
 	return nil
 }
 
-// The page lines a row owns: the strip's three, one for anything else.
 @(private)
 row_lines :: proc(row: Editor_Row) -> int {
 	return row.kind == .Theme_Strip ? STRIP_LINES : 1
 }
 
-// How many page lines the row at line `index` owns from there.
 @(private)
 editor_item_span :: proc(p: ^Editor, index: int) -> int {
 	if index < 0 || index >= len(p.items) || p.items[index].row < 0 {return 1}
@@ -207,14 +205,12 @@ theme_strip_restore :: proc(strip: ^Theme_Strip, view: ^Theme_Strip_View) {
 	if !was_applied && strip.anchor < 0 && strip.applied >= 0 {strip.reveal = strip.applied}
 }
 
-// The row's whole block: its first line's rect, three lines tall.
 editor_strip_rect :: proc(p: ^Editor, l: Editor_Layout, index: int) -> render.Rect {
 	r := editor_row_parts(p, l, index).row
 	r.height = STRIP_LINES * l.row_height
 	return r
 }
 
-// The band the cards scroll in, below the row's title.
 @(private)
 strip_view :: proc(block: render.Rect, s: f32) -> render.Rect {
 	left := block.x + (ITEM_INSET - STRIP_PAD) * s
@@ -222,14 +218,12 @@ strip_view :: proc(block: render.Rect, s: f32) -> render.Rect {
 	return {left, block.y + STRIP_HEADER * s, width, STRIP_CARD_HEIGHT * s}
 }
 
-// How much of the strip the band shows, in DIPs; zero before the page has a layout.
 @(private)
 strip_view_width :: proc(l: Editor_Layout) -> f32 {
 	if l.scale <= 0 {return 0}
 	return max(0, strip_view({0, 0, l.list.width, 0}, l.scale).width / l.scale - 2 * STRIP_PAD)
 }
 
-// A card's width now, or once its motion lands.
 @(private)
 strip_card_width :: proc(card: Theme_Card, final: bool) -> f32 {
 	open := final ? card.open.target : card.open.value
@@ -242,7 +236,6 @@ strip_divider_before :: proc(strip: ^Theme_Strip, index: int) -> bool {
 	return index > 0 && strip.cards[index].custom && !strip.cards[index - 1].custom
 }
 
-// Where card `index` starts along the strip, in DIPs.
 @(private)
 strip_left :: proc(strip: ^Theme_Strip, index: int, final: bool) -> f32 {
 	x: f32
@@ -307,7 +300,6 @@ strip_customize_at :: proc(strip: ^Theme_Strip, view: render.Rect, s, x, y: f32)
 		render.rect_contains(strip_customize_rect(card, s), x, y)
 }
 
-// The strip's band when the page line under `y` belongs to the strip row.
 @(private)
 strip_view_at :: proc(p: ^Editor, l: Editor_Layout, y: f32) -> (view: render.Rect, ok: bool) {
 	if len(p.strip.cards) == 0 {return}
@@ -317,7 +309,6 @@ strip_view_at :: proc(p: ^Editor, l: Editor_Layout, y: f32) -> (view: render.Rec
 	return strip_view(editor_strip_rect(p, l, index - p.items[index].part), l.scale), true
 }
 
-// The strip row's first line, or -1 when the page has no strip.
 @(private)
 strip_head :: proc(p: ^Editor) -> int {
 	if len(p.strip.cards) == 0 {return -1}
@@ -363,7 +354,6 @@ strip_apply :: proc(p: ^Editor, index: int) -> Editor_Outcome {
 	return .Save
 }
 
-// Moves the keyboard's card and brings it into view.
 @(private)
 strip_focus_set :: proc(strip: ^Theme_Strip, index: int) {
 	strip.focus = clamp(index, 0, len(strip.cards) - 1)
@@ -381,7 +371,6 @@ editor_strip_enter :: proc(p: ^Editor, back: bool) {
 	strip.customize_focus = back && strip.applied >= 0
 }
 
-// Tab between the cards and Customize; true when it stayed inside the strip.
 @(private)
 editor_strip_tab :: proc(p: ^Editor, row: ^Editor_Row, focus: Editor_Focus, back: bool) -> bool {
 	strip := &p.strip
@@ -394,7 +383,6 @@ editor_strip_tab :: proc(p: ^Editor, row: ^Editor_Row, focus: Editor_Focus, back
 	return false
 }
 
-// Arrows, Home and End move between cards; Enter or Space applies the card or presses Customize.
 @(private)
 editor_strip_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (Editor_Outcome, bool) {
 	strip := &p.strip
@@ -420,7 +408,6 @@ editor_strip_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (E
 	return .Changed, true
 }
 
-// A press on the scrollbar pages toward the pointer, easing as the wheel does, or takes the thumb.
 @(private)
 editor_strip_press :: proc(p: ^Editor, l: Editor_Layout, index: int, x, y: f32) -> Editor_Outcome {
 	strip := &p.strip
@@ -442,7 +429,6 @@ editor_strip_press :: proc(p: ^Editor, l: Editor_Layout, index: int, x, y: f32) 
 	return .Changed
 }
 
-// A held thumb follows the pointer anywhere and scrolls at once; true when anything changed.
 @(private)
 editor_strip_bar_drag :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 	strip := &p.strip
@@ -563,7 +549,6 @@ editor_strip_animate :: proc(p: ^Editor, enabled: bool, frame: ui.Frame_Time) ->
 	return ui.motion_update(&strip.scroll, frame) || changed
 }
 
-// Whether a card is opening or closing, the strip scrolling, or a request waits for editor_animate.
 editor_strip_animating :: proc(p: ^Editor) -> bool {
 	strip := &p.strip
 	if strip.anchor >= 0 || strip.reveal >= 0 || strip.wheel != 0 {return strip.placed}
@@ -571,7 +556,6 @@ editor_strip_animating :: proc(p: ^Editor) -> bool {
 	return ui.motion_active(strip.scroll)
 }
 
-// Card `card` as drawn in the strip row whose first line is `index`, for the verification state.
 editor_strip_card_rect :: proc(p: ^Editor, l: Editor_Layout, index, card: int) -> render.Rect {
 	view := strip_view(editor_strip_rect(p, l, index), l.scale)
 	return strip_card_rect(&p.strip, view, l.scale, card)
@@ -582,7 +566,6 @@ editor_strip_customize_rect :: proc(p: ^Editor, l: Editor_Layout, index: int) ->
 	return strip_customize_rect(editor_strip_card_rect(p, l, index, p.strip.applied), l.scale)
 }
 
-// A card's ID, or "" for none.
 editor_strip_card_id :: proc(p: ^Editor, card: int) -> string {
 	return card >= 0 && card < len(p.strip.cards) ? p.strip.cards[card].id : ""
 }
@@ -618,7 +601,6 @@ strip_smooth :: proc(from, to, x: f32) -> f32 {
 	return t * t * (3 - 2 * t)
 }
 
-// A rect of the preview at DIP offsets inside `area`.
 @(private)
 strip_bar :: proc(
 	list: ^render.Draw_List,
@@ -746,7 +728,6 @@ strip_spine_draw :: proc(
 	return .Ok
 }
 
-// A name on one line when it fits, else broken at the last space that lets the first line fit.
 @(private)
 strip_name_split :: proc(t: ^ui.Text, name: string, width: f32) -> (first, rest: string) {
 	if ui.text_width(t, name) <= width {return name, ""}

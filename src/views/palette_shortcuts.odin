@@ -17,7 +17,6 @@ palette_binding_parts :: proc(row: render.Rect, scale: f32) -> Row_Parts {
 	return parts
 }
 
-// The open row's alternatives list, below its field, or nothing while it is closed.
 @(private)
 palette_binding_popup :: proc(p: ^Palette, binding: ^Shortcut_Edit, l: Palette_Layout) -> render.Rect {
 	row, _ := row_rect(p, l, binding.result)
@@ -226,7 +225,6 @@ palette_binding_assign :: proc(p: ^Palette, registry: ^commands.Registry, index:
 	return .Changed
 }
 
-// The open row's alternatives list, over everything else in the palette.
 @(private)
 palette_binding_popup_draw :: proc(
 	p: ^Palette, binding: ^Shortcut_Edit, l: Palette_Layout,

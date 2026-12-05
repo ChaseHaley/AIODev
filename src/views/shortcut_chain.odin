@@ -113,7 +113,6 @@ shortcut_chain_recording :: proc(chain: ^Shortcut_Chain) -> bool {
 	return shortcut_chain_active(chain) && chain.recording >= 0
 }
 
-// The settings key of member `member`.
 shortcut_chain_member_key :: proc(chain: ^Shortcut_Chain, member: int) -> string {
 	return chain.entries[chain.members[member].entry].key
 }
@@ -127,7 +126,6 @@ shortcut_chain_context :: proc(chain: ^Shortcut_Chain) -> string {
 	return strings.to_string(chain.summary)
 }
 
-// "Used by" and the other commands holding the chord being recorded, or empty.
 shortcut_chain_used_by :: proc(chain: ^Shortcut_Chain) -> string {
 	if chain.recording < 0 {return ""}
 	return shortcut_capture_used_by(&chain.capture)
@@ -181,7 +179,6 @@ shortcut_chain_open :: proc(
 	return chain_apply(chain, 0, draft, capture.chord)
 }
 
-// The changes a resolved chain saves: every member whose draft differs from its saved shortcuts.
 shortcut_chain_changes :: proc(chain: ^Shortcut_Chain) -> []Shortcut_Change {
 	changes := make([dynamic]Shortcut_Change, 0, len(chain.members), context.temp_allocator)
 	for member in chain.members {
@@ -214,7 +211,6 @@ chain_member_of :: proc(chain: ^Shortcut_Chain, entry: int) -> int {
 	return -1
 }
 
-// How many commands hold `chord`, counting each member by its draft.
 @(private)
 chain_holders :: proc(chain: ^Shortcut_Chain, chord: input.Shortcut) -> int {
 	count := 0
@@ -258,7 +254,6 @@ chain_apply :: proc(
 	return nil
 }
 
-// Records alternative `index` of member `member` again; an index past its shortcuts adds one.
 shortcut_chain_record :: proc(chain: ^Shortcut_Chain, member, index: int) {
 	chain_stop(chain)
 	if ui.field_set(&chain.draft, chain.members[member].draft) != nil {return}
@@ -276,7 +271,6 @@ chain_stop :: proc(chain: ^Shortcut_Chain) {
 	chain_refresh(chain)
 }
 
-// Applies what the capture recorded to its member.
 @(private)
 chain_commit :: proc(chain: ^Shortcut_Chain) -> Chain_Outcome {
 	member := chain.recording
@@ -291,7 +285,6 @@ chain_commit :: proc(chain: ^Shortcut_Chain) -> Chain_Outcome {
 	return len(chain.contested) == 0 ? .Resolved : .Changed
 }
 
-// Removes alternative `index` from member `member`'s draft.
 @(private)
 chain_remove :: proc(chain: ^Shortcut_Chain, member, index: int) -> Chain_Outcome {
 	chain_stop(chain)
@@ -308,7 +301,6 @@ chain_remove :: proc(chain: ^Shortcut_Chain, member, index: int) -> Chain_Outcom
 	return len(chain.contested) == 0 ? .Resolved : .Changed
 }
 
-// The first contested alternative of member `member`, or -1.
 @(private)
 chain_contested_chip :: proc(chain: ^Shortcut_Chain, member: int) -> int {
 	m := chain.members[member]
@@ -316,7 +308,6 @@ chain_contested_chip :: proc(chain: ^Shortcut_Chain, member: int) -> int {
 	return -1
 }
 
-// Recounts the clashes and rebuilds the line above the rows, the chips and the "Used by" line.
 @(private)
 chain_refresh :: proc(chain: ^Shortcut_Chain) {
 	clear(&chain.contested)
@@ -445,8 +436,6 @@ shortcut_chain_key :: proc(chain: ^Shortcut_Chain, raw: input.Key_Event) -> Chai
 	return .None
 }
 
-// A press on a part of a member's row: a chip records again, its remove mark removes it and the add
-// chip records a new alternative. Anywhere else selects the row and ends a recording on another one.
 shortcut_chain_press :: proc(chain: ^Shortcut_Chain, hit: Chain_Hit) -> Chain_Outcome {
 	switch hit.part {
 	case .None:
@@ -466,7 +455,6 @@ shortcut_chain_press :: proc(chain: ^Shortcut_Chain, hit: Chain_Hit) -> Chain_Ou
 	return .Changed
 }
 
-// Notes the part under the pointer; reports whether it changed, so the owner redraws only then.
 shortcut_chain_hover :: proc(chain: ^Shortcut_Chain, hit: Chain_Hit) -> bool {
 	if chain.hover == hit {return false}
 	chain.hover = hit
@@ -483,7 +471,6 @@ chain_chip_width :: proc(chip: Chain_Chip, controls: bool, small: ^ui.Text, scal
 	return (ui.CONTROL_INSET + trailing) * scale + ui.text_width(small, chip.label)
 }
 
-// Where member `member`'s chips start when they end at `right`.
 @(private)
 chain_chips_left :: proc(
 	chain: ^Shortcut_Chain,
@@ -538,7 +525,6 @@ shortcut_chain_chip_rects :: proc(
 	return out
 }
 
-// The part of member `member`'s row under x, y, with its chips ending at `right`.
 shortcut_chain_hit :: proc(
 	chain: ^Shortcut_Chain,
 	member: int,
@@ -625,10 +611,8 @@ shortcut_chain_chips_draw :: proc(
 	return left, .Ok
 }
 
-// The muted red of the "Used by" line under a recording field or chip.
 used_by_color :: proc(theme: Theme) -> render.Color {return theme.error * 0.7 + theme.muted * 0.3}
 
-// Draws the "Used by" line right-aligned to `right`, its top at `top`.
 used_by_draw :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,
@@ -642,7 +626,6 @@ used_by_draw :: proc(
 	return ui.draw_text(&small, list, line, x, top + small.ascent, used_by_color(theme))
 }
 
-// The Cancel · Esc button, right-aligned to `right` and centred on `cy`.
 chain_cancel_rect :: proc(text: ^ui.Text, right, cy, scale: f32) -> render.Rect {
 	small := ui.text_styled(text, .Detail)
 	width := ui.text_width(&small, CHAIN_CANCEL_LABEL) + 2 * ui.CONTROL_INSET * scale
@@ -666,7 +649,6 @@ chain_cancel_draw :: proc(
 	                 hovered ? theme.text : theme.muted)
 }
 
-// A one-pixel outline of short dashes along `r`'s straight edges, with solid rounded corners.
 @(private)
 dashed_outline_draw :: proc(
 	list: ^render.Draw_List,

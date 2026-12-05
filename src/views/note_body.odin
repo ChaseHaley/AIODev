@@ -12,7 +12,6 @@ import "cosmos:ui"
 // against the new ones. One layout at a width gives the height and the painted rows, so a card is painted
 // at the height it was measured. Code lines wrap where they run out of room, as the paragraphs do.
 
-// How a run of a paragraph's text is set.
 Note_Style :: enum u8 {
 	Plain,
 	Bold,
@@ -48,7 +47,6 @@ is_word_byte :: proc(c: u8) -> bool {
 	return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
-// How many backticks the run starting at `i` holds.
 @(private = "file")
 backtick_run :: proc(s: string, i: int) -> int {
 	run := 0
@@ -56,8 +54,7 @@ backtick_run :: proc(s: string, i: int) -> int {
 	return run
 }
 
-// How many backticks fence `text` so nothing inside it can close the fence: one more than its longest
-// run, and at least three.
+// How many backticks fence `text` so nothing inside it can close the fence.
 @(require_results)
 note_fence_count :: proc(text: string) -> int {
 	longest, run := 0, 0
@@ -72,7 +69,6 @@ note_fence_write :: proc(b: ^strings.Builder, count: int) {
 	for _ in 0 ..< count {strings.write_byte(b, '`')}
 }
 
-// Where a run of at least `count` backticks starts in `s`, -1 when there is none.
 @(private = "file")
 note_fence_close :: proc(s: string, count: int) -> int {
 	i := 0
@@ -88,7 +84,6 @@ note_fence_close :: proc(s: string, count: int) -> int {
 	return -1
 }
 
-// The first complete fenced block of `s`: where its opening fence starts, the block and where it ends.
 @(private = "file")
 note_fence_find :: proc(s: string) -> (open: int, block: Note_Block, end: int, found: bool) {
 	open = strings.index(s, "```")
@@ -260,7 +255,6 @@ inline_next :: proc(s: ^Inline_Scan) -> (word: Inline_Word, ok: bool) {
 			if s.bold == "" {s.in_bold = false}
 			return {inner, .Code, spaces}, true
 		}
-		// A bold word ends at a space or where a code span may start.
 		end := 1
 		for end < len(s.bold) && s.bold[end] != ' ' && s.bold[end] != '`' {end += 1}
 		word = {s.bold[:end], .Bold, spaces}
@@ -291,7 +285,6 @@ inline_next :: proc(s: ^Inline_Scan) -> (word: Inline_Word, ok: bool) {
 	return word, true
 }
 
-// The fonts and sizes a body is laid out and drawn with.
 @(private = "file")
 Note_Metrics :: struct {
 	body, strong, mono:              ui.Text,
@@ -387,9 +380,6 @@ note_code_room :: proc(width, digit, scale: f32) -> f32 {
 	return max(0, width - 2 * ui.SPACE_2 * scale - digit - ui.SPACE_1 * scale)
 }
 
-// Lays line `index` of a block, which finds its syntax colours, as code rows from `y`: one row, or several
-// where it runs past the room, each starting where the one before it ran out. Returns where the next row
-// starts.
 @(private = "file")
 code_rows_append :: proc(
 	l: ^Note_Layout, m: ^Note_Metrics, kind: Note_Row_Kind, y: f32, line: string, index, frame: int,

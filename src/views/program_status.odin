@@ -98,7 +98,6 @@ status_glyph_draw :: proc(
 	return .Ok
 }
 
-// A thin bar along the bottom of `area` showing reported progress; nothing without progress.
 status_progress_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,

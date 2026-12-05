@@ -55,7 +55,6 @@ editor_profile_menu_choose :: proc(p: ^Editor) -> Editor_Outcome {
 	return profile_activate(p, row)
 }
 
-// What the profile table control under the pointer does, for its tooltip; empty when none is.
 // The words match the overflow menu's, and a two-way control names the way it would go.
 editor_profile_tooltip :: proc(p: ^Editor) -> string {
 	if p.hover_profile_item < 0 || p.hover_profile_item >= len(p.items) {return ""}

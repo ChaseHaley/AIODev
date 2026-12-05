@@ -25,7 +25,6 @@ import "cosmos:ui"
 // Between a pane row's tab and workspace. The middle dot detail lines use is too small to read at the
 // row's detail size.
 @(private) PALETTE_CONTEXT_SEPARATOR :: " • "
-// A leading icon and the gap after it.
 @(private) PALETTE_GLYPH_WIDTH :: ui.ICON_BUTTON + ui.SPACE_2
 @(private) PALETTE_NO_RANK :: 99
 // The band a "Used by" line opens under the row whose chord another command holds.
@@ -41,7 +40,6 @@ import "cosmos:ui"
 @(private) PALETTE_RANK_FIELDS :: 8
 @(private) PALETTE_FIELD_CLASSES :: len(fuzzy.Class) - 1
 
-// What activating a result does.
 Outcome :: enum {
 	None,
 	Changed,
@@ -336,14 +334,12 @@ Palette_Layout :: struct {
 	bar_visible:                              bool,
 }
 
-// Lines above the rows: a conflict chain's line.
 @(private)
 palette_lead_rows :: proc(p: ^Palette) -> int {
 	_, chained := p.edit.(Chain_Edit)
 	return chained ? 1 : 0
 }
 
-// The result whose recording chord another command holds, and its "Used by" line; -1 when none.
 @(private)
 palette_note :: proc(p: ^Palette) -> (index: int, line: string) {
 	#partial switch &edit in p.edit {
@@ -498,7 +494,6 @@ choose_setting :: proc(p: ^Palette, key, value: string, copy_key := false) -> Ou
 	return .Set_Setting
 }
 
-// Hands the owner what the outcome it is handling names, once.
 @(require_results)
 palette_chosen_take :: proc(p: ^Palette) -> Palette_Chosen {
 	chosen := p.chosen
@@ -512,7 +507,6 @@ palette_mode_word :: proc(mode: Palette_Mode) -> string {return PALETTE_MODES[mo
 
 palette_mode_prefix :: proc(mode: Palette_Mode) -> string {return PALETTE_MODES[mode].prefix}
 
-// The prefix a typed query starts with, or no length when it is literal text.
 palette_parse_prefix :: proc(text: string) -> (mode: Palette_Mode, length: int) {
 	for info, candidate in PALETTE_MODES {
 		if info.prefix != "" && strings.has_prefix(text, info.prefix) {return candidate, len(info.prefix)}
@@ -547,7 +541,6 @@ palette_cycle_mode :: proc(p: ^Palette, registry: ^commands.Registry, reverse: b
 	palette_set_mode(p, registry, palette_next_mode(p.mode, reverse))
 }
 
-// Whether the query takes raw keys: record mode waits for a chord.
 palette_recording :: proc(p: ^Palette) -> bool {return p.keys.state == .Recording}
 
 // Turns the query's record mode on or off; on, it searches commands, so other scopes show Commands.
@@ -674,7 +667,6 @@ palette_result_context :: proc(p: ^Palette, r: Palette_Result, buffer: []u8) -> 
 	return ""
 }
 
-// Another result has the same title, so the row names its kind after the title.
 palette_title_collides :: proc(p: ^Palette, index: int) -> bool {
 	if index < 0 || index >= len(p.results) {return false}
 	title := palette_result_title(p, p.results[index])
@@ -1173,7 +1165,6 @@ refresh_keys :: proc(p: ^Palette, registry: ^commands.Registry) {
 	keep_selection_visible(p)
 }
 
-// Whether no command, listed or not, runs the recorded chord.
 @(private)
 keys_unbound :: proc(p: ^Palette, registry: ^commands.Registry) -> bool {
 	for &command in registry.items {
@@ -1324,7 +1315,6 @@ palette_key :: proc(
 			return run(p, registry, p.selected)
 		}
 	}
-	// The adjust chord steps the selected setting; the operate chord operates its control.
 	if s := result_setting(p, p.selected); s != nil && s.control != .None {
 		setting := p.results[p.selected].setting
 		alt := PALETTE_ADJUST in e.modifiers && PALETTE_OPERATE not_in e.modifiers
@@ -1370,7 +1360,6 @@ palette_text :: proc(p: ^Palette, registry: ^commands.Registry, text: string) ->
 	return edited(p, registry, ui.field_text(&p.query, text))
 }
 
-// Pastes the first line of `text` over the query selection.
 palette_paste :: proc(p: ^Palette, registry: ^commands.Registry, text: string) -> Outcome {
 	line := text
 	if end := strings.index_any(text, "\r\n"); end >= 0 {line = text[:end]}
@@ -1453,7 +1442,6 @@ palette_fit :: proc(p: ^Palette, viewport_width, viewport_height, viewport_scale
 	palette_binding_fit(p)
 }
 
-// Measures the palette for a viewport without changing it.
 palette_layout :: proc(p: ^Palette, viewport_width, viewport_height, viewport_scale: f32) -> Palette_Layout {
 	f := palette_frame(viewport_width, viewport_height, viewport_scale)
 	width, height, scale, border := f.width, f.height, f.scale, f.border
@@ -1634,7 +1622,6 @@ palette_mouse_press :: proc(
 	return .None, 0
 }
 
-// A press on the results' scrollbar: the track pages toward the pointer, the thumb starts a drag.
 @(private)
 palette_bar_press :: proc(p: ^Palette, l: Palette_Layout, y: f32) -> Outcome {
 	drag: ui.Scroll_Drag
@@ -1645,12 +1632,9 @@ palette_bar_press :: proc(p: ^Palette, l: Palette_Layout, y: f32) -> Outcome {
 	return .Changed
 }
 
-// The palette's scrollbars a held track press can page.
 Palette_Track :: enum u8 {
 	None,
-	// The results list.
 	Results,
-	// The open choice list of a setting.
 	Choices,
 }
 
@@ -1661,7 +1645,6 @@ palette_take_track :: proc(p: ^Palette) -> (track: Palette_Track, side: ui.Scrol
 	return
 }
 
-// One page of a held track press toward (x, y) on the bar `track`; see scrollbar_page.
 palette_page :: proc(
 	p: ^Palette,
 	l: Palette_Layout,
@@ -1703,7 +1686,6 @@ palette_query_box :: proc(p: ^Palette, l: Palette_Layout, text: ^ui.Text, scale:
 	return box
 }
 
-// The query row, apart from its keyboard button.
 palette_input_contains :: proc(l: Palette_Layout, x, y: f32) -> bool {
 	return render.rect_contains(l.input, x, y) && !render.rect_contains(l.keys, x, y)
 }
@@ -1721,7 +1703,6 @@ palette_pointer :: proc(p: ^Palette, l: Palette_Layout, x, y: f32) -> platform.C
 	return .Arrow
 }
 
-// Places the caret, or with `extend` grows the selection, and starts a drag selection.
 palette_input_press :: proc(
 	p: ^Palette,
 	l: Palette_Layout,
@@ -1762,7 +1743,6 @@ palette_scroll :: proc(p: ^Palette, rows: int) -> Outcome {
 	return palette_scroll_to(p, p.scroll - rows)
 }
 
-// Scrolls the results to `offset`, keeping the selection on a visible row.
 @(private)
 palette_scroll_to :: proc(p: ^Palette, offset: int) -> Outcome {
 	if p.visible_rows == 0 || len(p.results) == 0 {return .None}
@@ -1845,7 +1825,6 @@ draw_footer :: proc(
 	return .Ok
 }
 
-// The keys that apply to the current selection or open control, ending with the closing key.
 palette_key_hints :: proc(p: ^Palette, out: ^[PALETTE_HINT_CAP]ui.Key_Hint) -> int {
 	count := 0
 	add :: proc(out: ^[PALETTE_HINT_CAP]ui.Key_Hint, count: ^int, first, second, label: string) {
@@ -2127,7 +2106,6 @@ palette_draw :: proc(
 			if hint := choice_hint_draw(text, list, theme, item.value, item.positions, after, row_baseline,
 				title_x + room - after); hint != .Ok {return hint}
 		}
-		// The line under a recording field whose chord another command holds.
 		if note, line := palette_note(p); note >= 0 {
 			if row, shown := row_rect(p, l, note); shown {
 				field := palette_binding_parts(row, scale).field

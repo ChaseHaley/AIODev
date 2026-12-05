@@ -21,7 +21,6 @@ import "cosmos:ui"
 @(private) PALETTE_STEP_FRACTION :: 0.05
 @(private) PALETTE_UNIT_STEPS :: 60
 
-// The control a setting row offers in place. None keeps the row jump-only.
 Palette_Control :: enum {
 	None,
 	Toggle,
@@ -283,7 +282,6 @@ step_number :: proc(p: ^Palette, s: ^Palette_Setting, direction: int) -> Outcome
 	return choose_number(p, s, next)
 }
 
-// The values a choice offers: static enum names, or the owner's live list.
 @(private)
 static_or_live_choices :: proc(p: ^Palette, s: ^Palette_Setting) -> (choices, labels: []string) {
 	if len(s.choices) > 0 {return s.choices, s.choice_labels}
@@ -357,8 +355,6 @@ choice_dropdown :: proc(p: ^Palette, setting: int) -> ui.Dropdown_Choices {
 	return c
 }
 
-// Where the open dropdown opens: under its setting's control, right-aligned with it, inside the
-// window. ok is false when no dropdown is open.
 @(private)
 palette_dropdown :: proc(
 	p: ^Palette,
@@ -450,7 +446,6 @@ choice_reload :: proc(p: ^Palette, setting: int) {
 	ui.dropdown_restore(d, choice_dropdown(p, setting), query, toggle_focus)
 }
 
-// Toggles flip, choices open their list, and sliders and text open a typed entry.
 @(private)
 control_activate :: proc(p: ^Palette, setting: int) -> Outcome {
 	s := &p.settings[setting]
@@ -521,8 +516,6 @@ edit_key :: proc(p: ^Palette, e: input.Key_Event) -> Outcome {
 	return .None
 }
 
-// The field typed text and pastes go to while an edit is open: the text entry, or a searchable
-// dropdown's search.
 @(private)
 edit_field :: proc(p: ^Palette) -> ^ui.Text_Field {
 	#partial switch edit in p.edit {
@@ -544,7 +537,6 @@ edit_text :: proc(p: ^Palette, text: string) -> Outcome {
 	return ui.field_text(field, text) == .None ? .None : .Changed
 }
 
-// Where a setting row draws its control, at the row's right edge.
 @(private)
 control_rect :: proc(s: ^Palette_Setting, row: render.Rect, scale: f32) -> render.Rect {
 	right := row.x + row.width - PALETTE_TEXT_INSET * scale
@@ -569,7 +561,6 @@ control_rect :: proc(s: ^Palette_Setting, row: render.Rect, scale: f32) -> rende
 	return {}
 }
 
-// The reset-to-default button of a setting row, or nothing for a setting without one.
 @(private)
 reset_rect :: proc(s: ^Palette_Setting, row: render.Rect, scale: f32) -> render.Rect {
 	if !s.resettable {return {}}
@@ -584,7 +575,6 @@ setting_modified :: proc(p: ^Palette, s: ^Palette_Setting) -> bool {
 	return value != s.default_value
 }
 
-// The setting row whose reset button is under the pointer, or -1.
 @(private)
 reset_at :: proc(p: ^Palette, l: Palette_Layout, x, y: f32) -> int {
 	index := row_at(p, l, x, y)
@@ -594,7 +584,7 @@ reset_at :: proc(p: ^Palette, l: Palette_Layout, x, y: f32) -> int {
 	return render.rect_contains(reset_rect(s, row, l.scale), x, y) ? index : -1
 }
 
-// A press on a reset button saves the default. An unmodified setting has nothing to reset.
+// An unmodified setting has nothing to reset.
 @(private)
 reset_press :: proc(p: ^Palette, l: Palette_Layout, index: int, x, y: f32) -> (Outcome, bool) {
 	if reset_at(p, l, x, y) != index {return .None, false}
@@ -660,7 +650,6 @@ edit_control :: proc(p: ^Palette, l: Palette_Layout, setting: int) -> render.Rec
 	return control_rect(&p.settings[setting], row, l.scale)
 }
 
-// The open dropdown or shortcut alternatives, or nothing.
 palette_popup_rect :: proc(p: ^Palette, l: Palette_Layout) -> render.Rect {
 	#partial switch &edit in p.edit {
 	case Shortcut_Edit:
@@ -719,7 +708,6 @@ palette_slider_drag :: proc(p: ^Palette, l: Palette_Layout, x: f32) -> Outcome {
 	return .Changed
 }
 
-// Moves what the pointer holds while the left button is down; otherwise the move is a hover.
 palette_pointer_move :: proc(
 	p: ^Palette,
 	l: Palette_Layout,
@@ -795,7 +783,6 @@ edit_press :: proc(p: ^Palette, l: Palette_Layout, text: ^ui.Text, x, y: f32) ->
 	return .None, false
 }
 
-// The pointer shape over a setting control or an open edit; ok is false elsewhere.
 @(private)
 control_pointer :: proc(p: ^Palette, l: Palette_Layout, x, y: f32) -> (platform.Cursor_Shape, bool) {
 	if _, sliding := p.drag.(Slider_Drag); sliding {return .Hand, true}

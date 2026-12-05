@@ -15,7 +15,6 @@ SAVED_FILTER_ADD_KEY :: "filter.add"
 @(private)
 SAVED_FILTER_NEW_PATTERN :: "."
 
-// The field of a saved filter a row edits.
 Filter_Field :: enum u8 {
 	None,
 	Name,
@@ -39,7 +38,6 @@ Filter_Edit_Kind :: enum u8 {
 	Remove,
 	// Moves filter `id` into the gap before `slot`, counted among the filters before the move.
 	Move,
-	// Turns filter `id` on by default, or off again.
 	Default,
 }
 
@@ -88,7 +86,6 @@ filter_row_add :: proc(
 	)
 }
 
-// Adds a table line and its two field rows per filter, then the Add filter row.
 @(require_results)
 editor_saved_filters_load :: proc(p: ^Editor, value: string) -> runtime.Allocator_Error {
 	cursor := settings.saved_filters_scan(value)
@@ -144,7 +141,6 @@ editor_has_filter_row :: proc(p: ^Editor, id: int) -> bool {
 	return false
 }
 
-// The first "New filter", "New filter 2", ... that no draft holds, compared without case.
 @(private)
 filter_new_name :: proc(drafts: []settings.Saved_Filter_Draft) -> string {
 	name := "New filter"
@@ -243,7 +239,6 @@ editor_saved_filters_value :: proc(
 	return text, select_key, ""
 }
 
-// Whether `kept` is the text of one of the filter page's fields.
 @(require_results)
 editor_kept_is_filter :: proc(p: ^Editor, kept: Editor_Kept) -> bool {
 	if kept.key == "" {return false}
@@ -269,7 +264,6 @@ editor_saved_filters_undo :: proc(p: ^Editor, edit: Filter_Edit, expanded: int) 
 	}
 }
 
-// Where the filter that was at `old` is after the filter at `from` moved to `slot`.
 @(private)
 filter_index_after_move :: proc(old, from, slot: int) -> int {
 	switch {
@@ -297,7 +291,6 @@ filter_positions_follow :: proc(p: ^Editor, from, slot: int) {
 	}
 }
 
-// Opens or closes one filter's fields, closing any other, and selects its table line.
 editor_filter_toggle :: proc(p: ^Editor, id: int) {
 	p.filter_expanded = p.filter_expanded == id ? 0 : id
 	editor_rebuild(p)
@@ -308,8 +301,6 @@ editor_filter_toggle :: proc(p: ^Editor, id: int) {
 	}
 }
 
-// Keys on a filter's table line: Enter or Right and Left open and close its fields, Space turns it on by
-// default or off again, Delete from the line's controls removes it, and Ctrl+Up or Down moves it one place.
 editor_filter_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (Editor_Outcome, bool) {
 	if row == nil || row.kind != .Saved_Filter {return .None, false}
 	if .Control in e.modifiers && (e.key == .Arrow_Up || e.key == .Arrow_Down) {
@@ -345,8 +336,6 @@ editor_filter_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (
 	return .None, false
 }
 
-// A press on a filter's table line: the grip starts a reorder drag, the trash removes it, the check turns it
-// on by default or off again, and the rest opens or closes its fields.
 @(private)
 editor_filter_press :: proc(
 	p: ^Editor,
@@ -376,8 +365,6 @@ editor_filter_press :: proc(
 	return .Changed
 }
 
-// A filter's table line: the grip, its label (the name, or the pattern while it has no name), its pattern in
-// detail text beside a name, the chevron of its fields and remove.
 @(private)
 editor_filter_draw :: proc(
 	p: ^Editor,
@@ -435,8 +422,7 @@ filter_default_rect :: proc(row: render.Rect, scale: f32) -> render.Rect {
 	return {cells.remove.x - 2 * size, row.y + (row.height - size) / 2, size, size}
 }
 
-// What the on by default control under the pointer does, for its tooltip; empty when none is. The words
-// follow the profile table's ("Default profile", "Use as default").
+// The words follow the profile table's ("Default profile", "Use as default").
 editor_filter_tooltip :: proc(p: ^Editor) -> string {
 	if !p.filter_default_hover || p.hover_item < 0 || p.hover_item >= len(p.items) {return ""}
 	item := p.items[p.hover_item]

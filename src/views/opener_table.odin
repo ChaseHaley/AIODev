@@ -50,8 +50,6 @@ opener_remove_request :: proc(p: ^Editor, id: string) -> Editor_Outcome {
 	return .Opener_Action
 }
 
-// Keys on a link program's table line: Enter or Right and Left open and close its fields, Delete
-// from the line's controls asks to remove it, and Ctrl+Up or Down moves it one place.
 editor_opener_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (Editor_Outcome, bool) {
 	if row == nil || row.kind != .Opener {return .None, false}
 	if .Control in e.modifiers && (e.key == .Arrow_Up || e.key == .Arrow_Down) {
@@ -84,8 +82,6 @@ editor_opener_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (
 	return .None, false
 }
 
-// A press on a link program's table line: the grip starts a reorder drag, the trash asks to
-// remove it, and the rest opens or closes its fields.
 @(private)
 editor_opener_press :: proc(
 	p: ^Editor,
@@ -109,8 +105,7 @@ editor_opener_press :: proc(
 	return .Changed
 }
 
-// A link program's table line: the grip, its icon, its name over its command line, where it opens, the
-// chevron of its fields and remove. Without a ready icon the slot shows the terminal glyph link menus use.
+// Without a ready icon the slot shows the terminal glyph link menus use.
 @(private)
 editor_opener_draw :: proc(
 	p: ^Editor,

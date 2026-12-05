@@ -69,7 +69,6 @@ palette_frecency :: proc(p: ^Palette, r: Palette_Result) -> f64 {
 	return score
 }
 
-// The identity a result's uses count under; false for the Unassigned row.
 @(private)
 palette_result_use :: proc(p: ^Palette, r: Palette_Result) -> (Palette_Use, bool) {
 	switch r.kind {
@@ -129,7 +128,6 @@ palette_used_take :: proc(p: ^Palette) -> bool {
 	return used
 }
 
-// Counts one run of the result.
 @(private)
 palette_record :: proc(p: ^Palette, r: Palette_Result) {
 	if use, usable := palette_result_use(p, r); usable {palette_use(p, use)}

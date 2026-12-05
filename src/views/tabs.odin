@@ -53,19 +53,15 @@ tab_bar_layout :: proc(
 	return bar
 }
 
-// Where a tab dropped at `x` goes among `bar`'s tabs resting in their slots: before the first whose middle
-// lies past it.
 tab_bar_index_at :: proc(bar: Tab_Bar, x: f32) -> int {
 	if bar.tab_width <= 0 {return 0}
 	return clamp(int(math.floor((x - bar.x) / bar.tab_width + 0.5)), 0, bar.count)
 }
 
-// Where a tab dropped after `bar`'s tabs goes, in the strip's usable `width` from its left edge.
 tab_drop_region :: proc(bar: Tab_Bar, width: f32) -> render.Rect {
 	return {bar.end, 0, max(0, bar.x + width - bar.end), bar.height}
 }
 
-// The new-tab button, just after the last tab.
 tab_new_rect :: proc(bar: Tab_Bar) -> render.Rect {
 	return {bar.end, bar.y, bar.button_width, bar.height}
 }
@@ -290,7 +286,6 @@ tab_badge_draw :: proc(
 	return .Ok
 }
 
-// Draws one spinning mark in `clip`: at the size it comes to rest at, then scaled to its place and faded.
 @(private = "file")
 tab_spin_mark_draw :: proc(
 	list: ^render.Draw_List,
@@ -419,7 +414,6 @@ tab_mark_draw :: proc(
 	return ui.badge_draw(list, text, theme, area, badge.shell, scale, badge.atlas)
 }
 
-// The part of `r` inside `bounds`, empty when they do not overlap.
 @(private = "file")
 rect_within :: proc(r, bounds: render.Rect) -> render.Rect {
 	x := clamp(r.x, bounds.x, bounds.x + bounds.width)
@@ -429,7 +423,6 @@ rect_within :: proc(r, bounds: render.Rect) -> render.Rect {
 	return {x, y, right - x, bottom - y}
 }
 
-// Draws the status progress along the bottom of `band`, inset from the tile's rounded ends.
 tab_progress_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -441,16 +434,12 @@ tab_progress_draw :: proc(
 	status_progress_draw(list, theme, bar, status, scale)
 }
 
-// The selected tab's underline under the tab drawn at `x`, raised by the tab's hover `lift`: 4 DIPs above
-// its tile's bottom edge.
 tab_underline_rect :: proc(bar: Tab_Bar, x, lift, scale: f32) -> render.Rect {
 	tile := tab_tile_rect(bar, x, bar.tab_width, lift, scale)
 	y := tile.y + tile.height - 4 * scale
 	return {x + 10 * scale, y, max(0, bar.tab_width - 20 * scale), 2 * scale}
 }
 
-// The toolbar-height tile every strip control (tabs, new tab, profiles) draws on, raised by its hover:
-// centred on the bar, or standing on its bottom edge.
 tab_tile_rect :: proc(bar: Tab_Bar, x, width, lift, scale: f32) -> render.Rect {
 	tile_height := ui.HEIGHT_TOOLBAR * scale
 	y := (bar.height - tile_height) / 2
@@ -458,7 +447,6 @@ tab_tile_rect :: proc(bar: Tab_Bar, x, width, lift, scale: f32) -> render.Rect {
 	return {x + 2 * scale, y - lift, max(0, width - 4 * scale), tile_height}
 }
 
-// The colour each tab's room clears to: the title bar's, or the colour around a place.
 @(private = "file")
 tab_room_color :: proc(theme: Theme, bar: Tab_Bar) -> render.Color {
 	return bar.style.standing ? bar.style.room : theme.tab_bar
@@ -471,7 +459,6 @@ tab_room_paints :: proc(theme: Theme, bar: Tab_Bar) -> bool {
 	return !theme.glass.on || bar.style.room_on_backdrop
 }
 
-// Draws a tab at `x`, its place in the strip as it moves.
 tab_draw :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,
@@ -572,7 +559,6 @@ tab_draw :: proc(
 	return .Ok
 }
 
-// Draws the new-tab button after the last tab.
 tab_new_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -583,7 +569,6 @@ tab_new_draw :: proc(
 	return tab_button_draw(list, theme, bar, tab_new_rect(bar), .Add, hover, pressed, scale, pointer)
 }
 
-// Draws a strip's icon button across `r`, as the new-tab button draws: a tile standing in the strip's room.
 tab_button_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -616,7 +601,6 @@ tab_button_draw :: proc(
 	return .Ok
 }
 
-// The close button of the tab drawn at `x`, centred on its tile; none on a tab too narrow to show it.
 tab_close_rect :: proc(bar: Tab_Bar, x, scale: f32) -> render.Rect {
 	if bar.count == 0 || bar.tab_width < 56 * scale {return {}}
 	button := ui.HEIGHT_COMPACT * scale

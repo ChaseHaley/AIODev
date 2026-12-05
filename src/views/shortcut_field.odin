@@ -16,7 +16,6 @@ Shortcut_Summary :: struct {
 	highlights: []int,
 }
 
-// The alternative a search matched in a shortcut field, and which parts of it.
 Shortcut_Highlight :: struct {
 	alternative: int,
 	hit:         commands.Shortcut_Hit,
@@ -26,7 +25,6 @@ shortcut_summary :: proc(value: string) -> Shortcut_Summary {
 	return shortcut_summary_match(value, {}, nil)
 }
 
-// The summary showing the matched alternative, its matched parts written to `positions`.
 shortcut_summary_match :: proc(
 	value: string, match: Shortcut_Highlight, positions: []int,
 ) -> Shortcut_Summary {

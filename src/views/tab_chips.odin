@@ -55,7 +55,6 @@ tray_edge :: proc(state: Tray_State) -> f32 {
 	return 0.2
 }
 
-// The tray's band across the strip, around the tab tiles.
 tab_tray_band :: proc(bar_height, scale: f32) -> (y, height: f32) {
 	tile := ui.HEIGHT_TOOLBAR * scale
 	return (bar_height - tile) / 2 - TAB_TRAY_INSET * scale, tile + 2 * TAB_TRAY_INSET * scale
@@ -112,8 +111,6 @@ tab_tray_fold_rect :: proc(closed, tray: render.Rect, open: f32) -> render.Rect 
 	return {left, top, right - left, bottom - top}
 }
 
-// Draws a folding group's tray at `rect`, from tab_tray_fold_rect, its corners and tint `open` of the way
-// from the folded chip's to the open tray's, so the tray hands over to the chip without a seam.
 tab_tray_fold_draw :: proc(
 	list: ^render.Draw_List,
 	rect: render.Rect,
@@ -138,7 +135,6 @@ tab_chip_tail :: proc(text: ^ui.Text, chip: Tab_Chip, scale: f32) -> f32 {
 	return tail
 }
 
-// The room a folded chip takes after its name: the gap before its count and the count's tail.
 @(private = "file")
 tab_chip_tail_room :: proc(text: ^ui.Text, chip: Tab_Chip, scale: f32) -> f32 {
 	return chip.folded ? ui.SPACE_1 * scale + tab_chip_tail(text, chip, scale) : 0

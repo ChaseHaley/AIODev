@@ -75,7 +75,6 @@ pane_preview_draw :: proc(
 		if err := pane_preview_card(list, theme, chosen, true, scale); err != .None {return err}
 	}
 	if p.away.x <= 0 || p.away.y <= 0 {return .None}
-	// A window of its own: a smaller window over the corner, holding only the pane.
 	title := p.title * k
 	share := PANE_PREVIEW_AWAY_SHARE * min(frame.width / p.away.x, frame.height / p.away.y)
 	size := [2]f32{p.away.x * share, p.away.y * share + title}

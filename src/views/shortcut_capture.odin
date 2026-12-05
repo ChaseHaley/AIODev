@@ -68,14 +68,12 @@ Shortcut_Capture_Outcome :: enum u8 {
 	Positions,
 }
 
-// Lists the saved alternatives with Add shortcut after them.
 shortcut_capture_open :: proc(c: ^Shortcut_Capture) {
 	c.state, c.alternatives = .Alternatives, {}
 	c.hint, c.error = ALTERNATIVES_HINT, false
 	capture_forget(c)
 }
 
-// Records the next chord into alternative `index`; the alternative count adds one.
 shortcut_capture_start :: proc(c: ^Shortcut_Capture, index: int = 0) {
 	c.state, c.replace = .Capturing, index
 	c.hint, c.error = c.leader == nil ? CAPTURE_NO_LEADER_HINT : CAPTURE_HINT, false
@@ -102,7 +100,6 @@ shortcut_capture_check :: proc(c: ^Shortcut_Capture, book: []Shortcut_Command, e
 	}
 }
 
-// "Used by" and the titles of the other commands holding the recorded chord, or empty.
 shortcut_capture_used_by :: proc(c: ^Shortcut_Capture) -> string {
 	return string(c.used_by[:c.used_by_len])
 }
@@ -132,7 +129,6 @@ shortcut_capture_carry :: proc(to, from: ^Shortcut_Capture) {
 	to.leader = leader
 }
 
-// The palette footer's line for the capture: its error, or the keys that apply.
 shortcut_capture_footer :: proc(c: ^Shortcut_Capture) -> (text: string, error: bool) {
 	if c.error {return c.hint, true}
 	return shortcut_capture_recording(c) ? CAPTURE_FOOTER : ALTERNATIVES_FOOTER, false
@@ -266,14 +262,12 @@ capture_key :: proc(
 	return capture_note(c, CAPTURE_HINT, false)
 }
 
-// How many alternative rows the list shows on `page`: the saved ones and Add shortcut.
 @(private)
 shortcut_capture_popup_rows :: proc(saved: string, page: render.Rect, scale: f32) -> int {
 	return ui.choice_list_rows(len(commands.shortcut_alternatives(saved, context.temp_allocator)) + 1,
 	                        page.height, scale)
 }
 
-// The open alternatives list, under the field at its right edge, or nothing while it is closed.
 shortcut_capture_popup_rect :: proc(
 	c: ^Shortcut_Capture,
 	parts: Row_Parts,
@@ -292,7 +286,6 @@ shortcut_capture_popup_rect :: proc(
 	return ui.dropdown_place(r, parts.row, page, s)
 }
 
-// Highlights the alternative under the pointer; reports whether the highlight moved.
 shortcut_capture_hover :: proc(
 	c: ^Shortcut_Capture,
 	popup, page: render.Rect,
@@ -310,7 +303,6 @@ shortcut_capture_hover :: proc(
 	return true
 }
 
-// Scrolls the open list by `rows`, keeping the highlight on a shown row.
 shortcut_capture_wheel :: proc(
 	c: ^Shortcut_Capture,
 	saved: string,
@@ -323,8 +315,6 @@ shortcut_capture_wheel :: proc(
 	_ = ui.choice_list_scroll_to(&c.alternatives, c.alternatives.scroll - rows, count, visible)
 }
 
-// A press inside the open list: the remove mark deletes an alternative, the rest of a row records
-// it again.
 shortcut_capture_press :: proc(
 	c: ^Shortcut_Capture,
 	draft: ^ui.Text_Field,
