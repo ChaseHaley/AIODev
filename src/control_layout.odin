@@ -208,8 +208,7 @@ layout_pane_open :: proc(
 	case .None:
 	case .Minimum:
 		return 0,
-			`the window is too small for this layout; change "Minimum pane width" and "Minimum pane height" ` +
-			"in Settings"
+			"the window is too small for this layout; change " + PANE_MINIMUM_SETTINGS
 	case .Check, .Layout:
 		return 0, "could not split the pane"
 	case .Session:

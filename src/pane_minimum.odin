@@ -1,11 +1,16 @@
 package main
 
 import "aio:layout"
+import "aio:settings"
 import "core:fmt"
 
+// Where the user changes the minimum pane size, named as the settings name it.
+@(private)
+PANE_MINIMUM_SETTINGS :: "\"" + settings.PANE_MINIMUM_COLUMNS_TITLE + "\" and \"" +
+	settings.PANE_MINIMUM_ROWS_TITLE + "\" in Settings"
 // How every refusal for the minimum pane size ends: where the user changes it.
 @(private)
-PANE_MINIMUM_HINT :: "Change \"Minimum pane width\" and \"Minimum pane height\" in Settings."
+PANE_MINIMUM_HINT :: "Change " + PANE_MINIMUM_SETTINGS + "."
 
 // Whether every pane in `rects` keeps the minimum pane size, measured with the header each pane is drawn
 // with, as pane fitting measures it. A pane no smaller than it was in `before` keeps what it had.

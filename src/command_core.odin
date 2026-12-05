@@ -632,7 +632,7 @@ control_split :: proc(
 	case .Minimum:
 		return outcome_failure(
 			.Failed,
-			`the pane is too small to split; change "Minimum pane width" and "Minimum pane height" in Settings`,
+			"the pane is too small to split; change " + PANE_MINIMUM_SETTINGS,
 		)
 	case .Check, .Layout:
 		return outcome_failure(.Failed, "could not split the pane")

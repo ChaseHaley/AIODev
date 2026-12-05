@@ -200,6 +200,9 @@ ZOOM_STYLE_LABEL :: [Zoom_Style]string {
 #assert(len(Zoom_Style) == 2)
 ZOOM_STYLE_NAMES :: []string{ZOOM_STYLE_NAME[Zoom_Style(0)], ZOOM_STYLE_NAME[Zoom_Style(1)]}
 ZOOM_STYLE_LABELS :: []string{ZOOM_STYLE_LABEL[Zoom_Style(0)], ZOOM_STYLE_LABEL[Zoom_Style(1)]}
+// The minimum pane size rows' titles, which a refused pane or split names.
+PANE_MINIMUM_COLUMNS_TITLE :: "Minimum pane width"
+PANE_MINIMUM_ROWS_TITLE :: "Minimum pane height"
 Pane_Settings :: struct {
 	gap, corner_radius:            int,
 	markdown_floating:             bool,
@@ -1207,7 +1210,7 @@ SCHEMA :: [?]Schema_Entry {
 	},
 	{
 		key = "pane.minimum_columns",
-		title = "Minimum pane width",
+		title = PANE_MINIMUM_COLUMNS_TITLE,
 		kind = .Int,
 		offset = offset_of(Settings, pane) + offset_of(Pane_Settings, minimum_columns),
 		default_value = "20",
@@ -1217,7 +1220,7 @@ SCHEMA :: [?]Schema_Entry {
 	},
 	{
 		key = "pane.minimum_rows",
-		title = "Minimum pane height",
+		title = PANE_MINIMUM_ROWS_TITLE,
 		kind = .Int,
 		offset = offset_of(Settings, pane) + offset_of(Pane_Settings, minimum_rows),
 		default_value = "5",
