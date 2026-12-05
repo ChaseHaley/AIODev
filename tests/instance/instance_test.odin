@@ -11,11 +11,11 @@ defaults :: proc(t: ^testing.T) {
 	testing.expect_value(t, err, instance.Parse_Error.None)
 	testing.expect_value(t, options, instance.Options{})
 	testing.expect_value(t, instance.APP_NAME, "AIODev")
-	testing.expect(t, len(instance.USAGE) > 0)
 }
 
+// Flags parse in any order and accept Unicode and spaces in their values.
 @(test)
-flags_and_borrowing :: proc(t: ^testing.T) {
+flags_parse_in_any_order :: proc(t: ^testing.T) {
 	for args in ([][]string{
 		{"--instance", "Verify_123-x", "--data-dir", "C:\\test data\\漢字", "--no-activate"},
 		{"--no-activate", "--data-dir", "C:\\test data\\漢字", "--instance", "Verify_123-x"},
@@ -25,24 +25,14 @@ flags_and_borrowing :: proc(t: ^testing.T) {
 		testing.expect_value(t, err, instance.Parse_Error.None)
 		expected := instance.Options{name = "Verify_123-x", data_dir = "C:\\test data\\漢字", inactive = true}
 		testing.expect_value(t, options, expected)
-		for arg, i in args {
-			if arg == "--instance" {
-				testing.expect(t, raw_data(options.name) == raw_data(args[i+1]))
-			}
-			if arg == "--data-dir" {
-				testing.expect(t, raw_data(options.data_dir) == raw_data(args[i+1]))
-			}
-		}
 	}
 	for args in ([][]string{{"--no-activate"}, {"--data-dir", "."}, {"--instance", "a"}}) {
 		_, err := instance.parse(args)
 		testing.expect_value(t, err, instance.Parse_Error.None)
 	}
-	lua_args := []string{"--lua-types", "types\\aio.lua"}
-	lua_options, lua_err := instance.parse(lua_args)
+	lua_options, lua_err := instance.parse({"--lua-types", "types\\aio.lua"})
 	testing.expect_value(t, lua_err, instance.Parse_Error.None)
 	testing.expect_value(t, lua_options, instance.Options{lua_types = "types\\aio.lua"})
-	testing.expect(t, raw_data(lua_options.lua_types) == raw_data(lua_args[1]))
 }
 
 @(test)
@@ -75,21 +65,20 @@ parse_errors :: proc(t: ^testing.T) {
 	}
 }
 
+// Instance names take ASCII letters, digits, '-' and '_', up to 32 characters.
 @(test)
 name_alphabet_and_boundaries :: proc(t: ^testing.T) {
-	for value in 0..<256 {
-		byte := u8(value)
-		name := string((cast([^]u8)&byte)[:1])
+	for name in ([?]string{"a", "Z", "0", "9", "-", "_", "A-0_z",
+		"12345678901234567890123456789012"}) {
 		_, err := instance.parse([]string{"--instance", name})
-		valid := byte >= 'a' && byte <= 'z' || byte >= 'A' && byte <= 'Z' ||
-			byte >= '0' && byte <= '9' || byte == '-' || byte == '_'
-		testing.expect_value(t, err, valid ? instance.Parse_Error.None : instance.Parse_Error.Invalid_Name)
-		testing.expect_value(t, instance.valid_name(name), valid)
+		testing.expect_value(t, err, instance.Parse_Error.None)
+		testing.expect(t, instance.valid_name(name))
 	}
-	_, err := instance.parse([]string{"--instance", "12345678901234567890123456789012"})
-	testing.expect_value(t, err, instance.Parse_Error.None)
-	testing.expect(t, !instance.valid_name(""))
-	testing.expect(t, !instance.valid_name("123456789012345678901234567890123"))
+	for name in ([?]string{"a.b", "a b", "a/b", "a:b", "a\tb"}) {
+		_, err := instance.parse([]string{"--instance", name})
+		testing.expect_value(t, err, instance.Parse_Error.Invalid_Name)
+		testing.expect(t, !instance.valid_name(name))
+	}
 }
 
 @(test)

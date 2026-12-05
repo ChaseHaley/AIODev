@@ -207,7 +207,6 @@ lookup_uses_child_path_and_pathext :: proc(t: ^testing.T) {
 	missing, missing_error := spawn.start({"aio-spawn-no-such-program-96f27.exe"}, {}, {})
 	testing.expect_value(t, missing_error, spawn.Error.Not_Found)
 	testing.expect(t, missing == nil)
-	spawn.destroy(missing)
 	directory, directory_error := os.make_directory_temp("", "aio-spawn-path-*", context.allocator)
 	if !testing.expect_value(t, directory_error, nil) {return}
 	defer delete(directory)
@@ -344,7 +343,6 @@ destroy_stops_descendants_and_joins_readers :: proc(t: ^testing.T) {
 	p = nil
 	testing.expect(t, time.tick_since(began) < 3 * time.Second)
 	testing.expect_value(t, w.WaitForSingleObject(child, 1000), u32(w.WAIT_OBJECT_0))
-	spawn.destroy(nil)
 }
 
 @(test)

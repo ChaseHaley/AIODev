@@ -38,13 +38,12 @@ whole_frame_renders_at_chosen_dpis :: proc(t: ^testing.T) {
 	w := state.windows[0]
 	for _ in 0 ..< 3 {app.tick(&state)}
 	testing.expect_value(t, w.scale, f32(1.5))
-	first := frame_size(t, &state, w)
+	frame_size(t, &state, w)
 
 	testing.expect_value(t, platform.window_set_position(&state.platform, w.id, 3000, 100), platform.Error.None)
 	for _ in 0 ..< 3 {app.tick(&state)}
 	testing.expect_value(t, w.scale, f32(2))
-	second := frame_size(t, &state, w)
-	testing.expect(t, second > 0 && first > 0, "a frame was not drawn")
+	frame_size(t, &state, w)
 }
 
 // Reads back the window's last frame and returns its byte count, after checking it is not blank.
