@@ -46,7 +46,6 @@ lower_hex :: proc(c: u8) -> bool {
 }
 
 // Text that may be written to or read from a segment file: valid UTF-8 without NUL.
-@(private)
 text_valid :: proc(s: string) -> bool {
 	if !utf8.valid_string(s) {return false}
 	for i in 0 ..< len(s) {

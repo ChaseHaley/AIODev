@@ -33,9 +33,8 @@ GIT_STDERR_LIMIT :: 4096
 
 Git_Run :: struct {
 	cwd:       string,
-	// Put in front of the arguments as --git-dir and --work-tree when set.
+	// Put in front of the arguments as --git-dir when set.
 	git_dir:   string,
-	work_tree: string,
 	// NAME=value edits applied after the ones every run gets; NAME= removes the variable.
 	env:       []string,
 	stdin:     string,
@@ -72,7 +71,6 @@ git_run :: proc(args: []string, run: Git_Run, allocator := context.allocator) ->
 	defer delete(argv)
 	append(&argv, "git")
 	if run.git_dir != "" {append(&argv, "--git-dir", run.git_dir)}
-	if run.work_tree != "" {append(&argv, "--work-tree", run.work_tree)}
 	append(&argv, ..args)
 	// A hook or script that started the app may leave these set, and git would then work on someone
 	// else's repository or index. Optional locks stay off so reading never writes the user's index.
@@ -195,7 +193,7 @@ git_make :: proc($T: typeid, count: int, allocator: runtime.Allocator) -> ([]T, 
 	return items, .None
 }
 
-@(private, require_results)
+@(require_results)
 git_clone :: proc(text: string, allocator: runtime.Allocator) -> (string, Error) {
 	cloned, clone_error := strings.clone(text, allocator)
 	if clone_error != nil {return "", .Out_Of_Memory}
@@ -212,7 +210,6 @@ git_text_add :: proc(buffer: ^[dynamic]u8, parts: ..string) -> bool {
 }
 
 // Paths go to git and into files with '/' separators, which Windows and git both accept.
-@(private)
 git_slashes :: proc(path: string) {
 	bytes := transmute([]u8)path
 	for &b in bytes {

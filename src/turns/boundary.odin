@@ -82,21 +82,28 @@ Status_State :: enum u8 {
 }
 
 // The record a pane's turn follows: the one with an empty id, else the most recently updated top-level
-// record (no '/' in its id), so a subagent's status never ends the main agent's turn.
+// record (no '/' in its id), so a subagent's status never ends the main agent's turn. -1 when none is.
+@(require_results)
+main_index :: proc(records: []Record_Status) -> int {
+	for r, i in records {
+		if r.id == "" {return i}
+	}
+	best := -1
+	latest: i64
+	for r, i in records {
+		if contains_slash(r.id) {continue}
+		if best >= 0 && r.updated <= latest {continue}
+		best, latest = i, r.updated
+	}
+	return best
+}
+
+// The state of the record main_index picks.
 @(require_results)
 main_status :: proc(records: []Record_Status) -> (state: Status_State, ok: bool) {
-	for r in records {
-		if r.id == "" {return r.state, true}
-	}
-	latest: i64
-	for r in records {
-		if contains_slash(r.id) {continue}
-		if ok && r.updated <= latest {continue}
-		state = r.state
-		latest = r.updated
-		ok = true
-	}
-	return
+	index := main_index(records)
+	if index < 0 {return {}, false}
+	return records[index].state, true
 }
 
 @(private)

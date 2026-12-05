@@ -110,6 +110,25 @@ Store :: struct {
 	git_dir:   string,
 }
 
+// The directory of one repository's store: <turns>/<key>. `turns_directory` is absolute.
+@(require_results)
+store_directory :: proc(turns_directory, key: string, allocator := context.allocator) -> (string, Error) {
+	return git_join_path(allocator, turns_directory, key)
+}
+
+// The bare repository inside a store directory.
+@(require_results)
+store_git_dir :: proc(directory: string, allocator := context.allocator) -> (string, Error) {
+	return git_join_path(allocator, directory, STORE_NAME)
+}
+
+// The path of a segment file in the store, or of the segments directory when `name` is empty.
+@(require_results)
+store_segment_path :: proc(directory, name: string, allocator := context.allocator) -> (string, Error) {
+	if name == "" {return git_join_path(allocator, directory, SEGMENTS_NAME)}
+	return git_join_path(allocator, directory, SEGMENTS_NAME, name)
+}
+
 // Creates the store when it is missing and repairs what is missing of it otherwise, so it can be
 // called again for the same repository. `turns_directory` is absolute.
 @(require_results)
@@ -123,8 +142,8 @@ store_open :: proc(
 	err: Error,
 ) {
 	defer if err != .None {store_destroy(&s, allocator)}
-	s.directory = git_join_path(allocator, turns_directory, repo.key) or_return
-	s.git_dir = git_join_path(allocator, s.directory, STORE_NAME) or_return
+	s.directory = store_directory(turns_directory, repo.key, allocator) or_return
+	s.git_dir = store_git_dir(s.directory, allocator) or_return
 	if !store_make_directory(s.directory) {return s, .Failed}
 	head := git_join_path(context.temp_allocator, s.git_dir, "HEAD") or_return
 	if !os.exists(head) {
@@ -151,7 +170,7 @@ store_open :: proc(
 	store_write_text(alternates, borrowed, allocator) or_return
 	note := git_join_path(context.temp_allocator, s.directory, "repository.txt") or_return
 	store_write_text(note, repo.common_dir, allocator) or_return
-	segments := git_join_path(context.temp_allocator, s.directory, SEGMENTS_NAME) or_return
+	segments := store_segment_path(s.directory, "", context.temp_allocator) or_return
 	if !store_make_directory(segments) {return s, .Failed}
 	return s, .None
 }
