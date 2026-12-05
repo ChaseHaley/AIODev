@@ -105,9 +105,7 @@ program_update :: proc(
 ) -> bool {
 	previous := program_polled(entry)
 	apps := program_reporters(entry)
-	index := procinfo.process_program(
-		processes, root, apps, program_polled(entry), program_at_root(app, processes, root),
-	)
+	index := pane_program_index(app, entry, processes, previous)
 	if index < 0 {
 		if previous != 0 {app_events_process(app, entry, processes, root, -1)}
 		// A program seen once never showed, so its end changes nothing drawn or saved.
