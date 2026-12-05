@@ -1424,7 +1424,7 @@ changes_foreground :: proc(
 	}
 	processes := session_processes(app)
 	root := term.process_id(entry.session)
-	index := pane_program_index(app, entry, processes, program_polled(entry))
+	index := pane_program_index(app, entry, processes, root, program_polled(entry))
 	if index < 0 {return}
 	program := processes[index]
 	name = procinfo.executable_stem(program.executable)

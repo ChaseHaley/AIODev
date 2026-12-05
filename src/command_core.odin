@@ -343,7 +343,7 @@ pane_placer_rect :: proc(
 @(private)
 pane_process :: proc(app: ^App, entry: ^Session_Entry, processes: []procinfo.Process_Info) -> int {
 	root := term.process_id(entry.session)
-	program := pane_program_index(app, entry, processes, program_polled(entry))
+	program := pane_program_index(app, entry, processes, root, program_polled(entry))
 	if program >= 0 {return program}
 	for p, index in processes {if p.id == root {return index}}
 	return -1

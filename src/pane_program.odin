@@ -105,7 +105,7 @@ program_update :: proc(
 ) -> bool {
 	previous := program_polled(entry)
 	apps := program_reporters(entry)
-	index := pane_program_index(app, entry, processes, previous)
+	index := pane_program_index(app, entry, processes, root, previous)
 	if index < 0 {
 		if previous != 0 {app_events_process(app, entry, processes, root, -1)}
 		// A program seen once never showed, so its end changes nothing drawn or saved.
@@ -303,16 +303,15 @@ pane_processes :: proc(app: ^App) -> []procinfo.Process_Info {
 	return session_processes(app)
 }
 
-// The index in `processes` of the program the pane runs: one a reporting app names at any depth, else
-// the shell's direct child. `current` keeps a sibling choice stable; -1 when none runs.
+// The index in `processes` of the program the pane under `root` runs: one a reporting app names at any
+// depth, else the shell's direct child. `current` keeps a sibling choice stable; -1 when none runs.
 @(private)
 pane_program_index :: proc(
 	app: ^App,
 	entry: ^Session_Entry,
 	processes: []procinfo.Process_Info,
-	current: u32,
+	root, current: u32,
 ) -> int {
-	root := term.process_id(entry.session)
 	return procinfo.process_program(
 		processes, root, program_reporters(entry), current, program_at_root(app, processes, root),
 	)
@@ -333,7 +332,7 @@ pane_running :: proc(
 		return program_polled(entry), command
 	}
 	root := term.process_id(entry.session)
-	index := pane_program_index(app, entry, processes, 0)
+	index := pane_program_index(app, entry, processes, root, 0)
 	if index < 0 {return}
 	program = processes[index].id
 	arguments, _ := procinfo.process_arguments(program, root, context.temp_allocator)

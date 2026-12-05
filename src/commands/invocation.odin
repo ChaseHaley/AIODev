@@ -496,10 +496,29 @@ parse_invocation :: proc(
 	Invocation,
 	Parse_Error,
 ) {
+	return parse_invocation_with_program(registry, args, nil, allocator)
+}
+
+// As parse_invocation, with `program` a line the caller already validated and joined; args hold no
+// `--`. The program is set before the checks that pair it with --command-file and require it.
+@(private, require_results)
+parse_invocation_with_program :: proc(
+	registry: ^Registry,
+	args: []string,
+	program: Maybe(string),
+	allocator := context.allocator,
+) -> (
+	Invocation,
+	Parse_Error,
+) {
 	if len(args) == 0 || args[0] == "" {return {}, {"<command>", "name a command; use aio commands"}}
 	command := find(registry, args[0])
 	if command == nil {return {}, {args[0], "unknown command; use aio commands"}}
 	result := invocation(command.id, focus = false)
+	if line, given := program.?; given {
+		result.program = line
+		result.given += {.Program}
+	}
 	seen_pane := false
 	for i := 1; i < len(args); i += 1 {
 		option := args[i]
@@ -650,25 +669,6 @@ parse_invocation :: proc(
 	for argument in Argument {
 		if argument in missing {return {}, {argument_name(argument), "supply this required argument"}}
 	}
-	return result, {}
-}
-
-// Parses a command's arguments where `program`, a line the caller already validated and joined, is
-// given rather than read from a `--` tail; args hold no `--`.
-@(private, require_results)
-parse_invocation_program :: proc(
-	registry: ^Registry,
-	args: []string,
-	program: string,
-	allocator := context.allocator,
-) -> (
-	Invocation,
-	Parse_Error,
-) {
-	result, failure := parse_invocation(registry, args, allocator)
-	if failure.advice != "" {return {}, failure}
-	result.program = program
-	result.given += {.Program}
 	return result, {}
 }
 

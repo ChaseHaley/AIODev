@@ -377,7 +377,8 @@ turn_transcript :: proc(session: turns.Session, directory: string) -> string {
 turn_directory :: proc(app: ^App, entry: ^Session_Entry, processes: []procinfo.Process_Info) -> string {
 	program: u32
 	if processes != nil {
-		index := pane_program_index(app, entry, processes, program_polled(entry))
+		root := term.process_id(entry.session)
+		index := pane_program_index(app, entry, processes, root, program_polled(entry))
 		if index >= 0 {program = processes[index].id}
 	}
 	directory, _ := pane_directory_of(entry, program)

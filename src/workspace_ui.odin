@@ -375,7 +375,7 @@ workspace_pickers_refresh :: proc(app: ^App, preserve_scroll := false) {
 		// row goes to the first target after the rows.
 		if index, shown := workspace_picker_target_index(w, selected); shown {
 			p.selected = index
-		} else if _, row := selected.(Picker_Workspace); !row {p.selected = len(p.rows)}
+		} else if _, row := selected.(Picker_Workspace); row {p.selected = 0} else {p.selected = len(p.rows)}
 		if preserve_scroll {p.scroll = scroll} else {p.scroll = 0}
 		workspace_picker_layout_changed(w)
 	}

@@ -244,16 +244,16 @@ fields_invocation :: proc(
 		if option != "" {append(&args, option)}
 		append(&args, text)
 	}
+	line: Maybe(string)
 	if have_program {
 		if .Program not_in command.arguments {return {}, {"--", "this command runs no program"}}
 		text, problem := fields_program_line(program_value, allocator)
 		if problem.advice != "" {return {}, problem}
-		result, failure = parse_invocation_program(registry, args[:], text, allocator)
-		if failure.advice != "" {
-			delete(text, allocator)
-			return {}, failure
-		}
-	} else if result, failure = parse_invocation(registry, args[:], allocator); failure.advice != "" {
+		line = text
+	}
+	result, failure = parse_invocation_with_program(registry, args[:], line, allocator)
+	if failure.advice != "" {
+		if text, given := line.?; given {delete(text, allocator)}
 		return {}, failure
 	}
 	// Keep only the strings the invocation actually uses, in one caller-owned allocation.

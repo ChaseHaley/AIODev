@@ -361,8 +361,9 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 		clear(&pane.client.status)
 		neovim_status_changed(app, pane)
 	}
+	// Events name a Neovim pane by its status id, as its status events do and session_pane_find resolves.
 	if polled.bell {
-		pane_bell(app, pane.id)
+		pane_bell(app, pane.status.id)
 	}
 	if polled.quit_cancelled {pane.closing = false}
 	if polled.exited {
@@ -386,7 +387,7 @@ neovim_status_options :: proc(app: ^App) -> term.Options {
 neovim_status_name :: proc(app: ^App, pane: ^Neovim_Pane) {
 	header := &pane.status.header
 	title, directory := neovim_title(pane), neovim_directory(pane)
-	pane_header_report(app, header, pane.id, header_clone(title), header_clone(directory))
+	pane_header_report(app, header, pane.status.id, header_clone(title), header_clone(directory))
 	if header.title != title {
 		delete(header.title)
 		header.title = header_clone(title)

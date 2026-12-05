@@ -50,7 +50,7 @@ window_preview_discard :: proc(app: ^App, id: input.Window_Id) {
 	if preview == nil || preview.phase != .Preparing {return}
 	workspace_id := preview.workspace.id
 	window_close(app, preview)
-	if workspace := workspace_find(app, workspace_id); !workspace_listed(workspace) {
+	if workspace := workspace_find(app, workspace_id); workspace != nil && !workspace_listed(workspace) {
 		preview_workspace_discard(app, workspace)
 	}
 }
