@@ -109,6 +109,21 @@ INSTANCE_VARIABLE :: "AIODEV_INSTANCE"
 @(private)
 CLI_VARIABLE :: "AIODEV_CLI"
 
+// The variables every pane's child gets: the pane's id, so `aio` acts on "here", this AIODev's
+// instance name, the aio beside it and the theme record. Temporary memory.
+@(private)
+pane_environment :: proc(app: ^App, pane: u32, environment: ^[dynamic]pty.Env_Var) {
+	append(environment, pty.Env_Var{PANE_VARIABLE, fmt.tprintf("%d", pane)})
+	if app.options.name != "" {append(environment, pty.Env_Var{INSTANCE_VARIABLE, app.options.name})}
+	if app.cli_directory != "" {
+		cli := fmt.tprintf(`%s\%s`, app.cli_directory, CLI_EXECUTABLE)
+		append(environment, pty.Env_Var{CLI_VARIABLE, cli})
+	}
+	if record := theme_record_path(app); record != "" {
+		append(environment, pty.Env_Var{settings.NEOVIM_RECORD_VARIABLE, record})
+	}
+}
+
 // `pane` is the session id the launch serves and `key` the pane's lasting key. The shell learns the id
 // from AIODEV_PANE, so the aio command line acts on "here" by default. This AIODev's folder comes first
 // on the shell's PATH, so `aio` there is the aio beside this AIODev, the only one that trusts it, even
@@ -136,11 +151,8 @@ session_config :: proc(
 		directory = directory_text
 	}
 	environment := make([dynamic]pty.Env_Var, 0, 9, context.temp_allocator)
-	append(&environment, pty.Env_Var{PANE_VARIABLE, fmt.tprintf("%d", pane)})
-	if app.options.name != "" {append(&environment, pty.Env_Var{INSTANCE_VARIABLE, app.options.name})}
+	pane_environment(app, pane, &environment)
 	if app.cli_directory != "" {
-		cli := fmt.tprintf(`%s\%s`, app.cli_directory, CLI_EXECUTABLE)
-		append(&environment, pty.Env_Var{CLI_VARIABLE, cli})
 		modules := fmt.tprintf(`%s\modules`, app.cli_directory)
 		if os.exists(modules) {
 			if existing, ok := os.lookup_env("PSModulePath", context.temp_allocator); ok && existing != "" {
@@ -151,9 +163,6 @@ session_config :: proc(
 		}
 	}
 	agent_environment(app, key, &environment)
-	if record := theme_record_path(app); record != "" {
-		append(&environment, pty.Env_Var{settings.NEOVIM_RECORD_VARIABLE, record})
-	}
 	if resume_file != "" {append(&environment, pty.Env_Var{resume.RESUME_VARIABLE, resume_file})}
 	return {
 		command_line = settings.shell_command_line(command, app.settings.shell.integration),

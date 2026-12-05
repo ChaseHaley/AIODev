@@ -21,10 +21,6 @@ PASTE_CONFIRM_FORMAT ::
 // cancelling clears it, and the arm holds while the notice shows. The pointer over the notices pauses
 // their countdowns, so it holds the wait too, and the notice never offers a confirmation that has
 // lapsed. The procs below are the only writers.
-Paste_Confirm :: union {
-	Paste_Armed,
-}
-
 Paste_Armed :: struct {
 	session: u32,
 }
@@ -80,6 +76,6 @@ paste_confirm_cancel :: proc(app: ^App, w: ^Window) {
 
 // Whether a second paste into `session` confirms: its arm is set and the Paste notice still shows.
 paste_confirm_pending :: proc(app: ^App, w: ^Window, session: u32) -> bool {
-	armed, ok := w.paste_confirm.(Paste_Armed)
+	armed, ok := w.paste_confirm.?
 	return ok && armed.session == session && ui.notices_showing(&app.notices, u32(Notice_Key.Paste))
 }

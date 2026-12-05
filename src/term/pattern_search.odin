@@ -290,21 +290,16 @@ pattern_read :: proc(s: ^Session) -> (done: bool, err: runtime.Allocator_Error) 
 	defer sync.mutex_unlock(&s.mutex)
 	for p.next_row < last {
 		y := p.next_row
-		ref, ok := screen_row_ref(s.terminal, y)
-		if !ok {
+		if _, ok := screen_row_ref(s.terminal, y); !ok {
 			// The screen shrank during the pass; the next pass reads it again.
 			p.end_row = y
 			break
 		}
-		continues := false
-		row: ghostty.Row
-		if ghostty.grid_ref_row(&ref, &row) == .Success {
-			_ = ghostty.row_get(row, .Wrap_Continuation, &continues)
-		}
 		for x in 0 ..< p.columns {
-			ref.x = u16(x)
-			read_cell(p, &ref, y, x) or_return
+			value, _, _ := cell_value(s.terminal, .Screen, u16(x), u32(y))
+			read_cell(p, value, y, x) or_return
 		}
+		continues := row_continues(s.terminal, .Screen, u32(y))
 		append(&p.chunk_rows, Chunk_Row{len(p.chunk_text), continues}) or_return
 		p.next_row += 1
 	}
@@ -312,31 +307,25 @@ pattern_read :: proc(s: ^Session) -> (done: bool, err: runtime.Allocator_Error) 
 }
 
 @(private, require_results)
-read_cell :: proc(p: ^Pattern_Search, ref: ^ghostty.Grid_Ref, y, x: int) -> runtime.Allocator_Error {
-	codepoint: u32
-	wide: ghostty.Cell_Wide
-	has_text: bool
-	cell: ghostty.Cell
-	ok := ghostty.grid_ref_cell(ref, &cell) == .Success
-	if ok {
-		keys := [?]ghostty.Cell_Data{.Codepoint, .Wide, .Has_Text}
-		values := [?]rawptr{&codepoint, &wide, &has_text}
-		ok = ghostty.cell_get_multi(cell, len(keys), &keys[0], &values[0], nil) == .Success
-	}
-	if ok && (wide == .Spacer_Tail || wide == .Spacer_Head) {
+read_cell :: proc(
+	p: ^Pattern_Search,
+	value: Cell_Value,
+	y, x: int,
+) -> runtime.Allocator_Error {
+	if value.ok && (value.wide == .Spacer_Tail || value.wide == .Spacer_Head) {
 		return nil
 	}
 	at := Line_Cell{i32(y), u16(x), u16(x), false}
-	if !ok || !has_text || codepoint == 0 {
+	if !value.ok || !value.has_text || value.codepoint == 0 {
 		at.blank = true
 		append(&p.chunk_text, ' ') or_return
 		append(&p.chunk_cells, at) or_return
 		return nil
 	}
-	if wide == .Wide {
+	if value.wide == .Wide {
 		at.last += 1
 	}
-	bytes, count := utf8.encode_rune(rune(codepoint))
+	bytes, count := utf8.encode_rune(rune(value.codepoint))
 	for i in 0 ..< count {
 		append(&p.chunk_text, bytes[i]) or_return
 		append(&p.chunk_cells, at) or_return

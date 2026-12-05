@@ -533,7 +533,21 @@ build_row_draw :: proc(v: ^View, b: ^Builder, y: int, top: f32) -> render.Build_
 	m := b.metrics
 	if !b.backgrounds_drawn {row_backgrounds(v, b, top)}
 	for p, x in v.paints {
-		if result := decorate(b, p, b.origin.x + f32(x) * m.cell_width, top); result != .Ok {
+		underline := ghostty.Sgr_Underline(p.style.flags.underline)
+		color := p.foreground
+		if underline != .None {
+			color = style_color(p.style.underline_color, &b.colors.palette, p.foreground)
+		}
+		left := b.origin.x + f32(x) * m.cell_width
+		if result := cell_decorations(
+			b,
+			left,
+			top,
+			p.foreground,
+			color,
+			underline,
+			p.style.flags.strikethrough,
+		); result != .Ok {
 			return result
 		}
 	}
@@ -725,16 +739,6 @@ draw_codepoints :: proc(v: ^View, b: ^Builder, face: font.Style, top: f32) -> re
 		)
 	}
 	return .Ok
-}
-
-@(private)
-decorate :: proc(b: ^Builder, p: Cell_Paint, left, top: f32) -> render.Build_Status {
-	underline := ghostty.Sgr_Underline(p.style.flags.underline)
-	color := p.foreground
-	if underline != .None {
-		color = style_color(p.style.underline_color, &b.colors.palette, p.foreground)
-	}
-	return cell_decorations(b, left, top, p.foreground, color, underline, p.style.flags.strikethrough)
 }
 
 // Draws a cell's strikethrough, then its underline in `color`; a terminal and a Neovim cell share it.

@@ -93,14 +93,14 @@ link_resolve :: proc(app: ^App, w: ^Window, x, y: f32, buffer: []u8) -> Target {
 		return nil
 	}
 	cwd := term.working_directory(hit.entry.session, context.temp_allocator)
-	selection, selected := term.link_selection_at(&hit.pane.links, hit.column, hit.row)
+	target, selected, found := term.link_target_at(&hit.pane.links, hit.column, hit.row)
 	if selected {
 		// Every URI reading wins over every file reading, not just the matching mask.
-		if uri, found := link_selection_uri(selection, buffer); found {return link_uri_target(uri)}
-		if path, exists := link_selection_file(selection, cwd, buffer); exists {return File_Target{path}}
+		if uri, named := link_selection_uri(target, buffer); named {return link_uri_target(uri)}
+		if path, exists := link_selection_file(target, cwd, buffer); exists {return File_Target{path}}
+		target, found = term.link_detected_at(&hit.pane.links, hit.column, hit.row)
 	}
-	target, detected := term.link_detected_at(&hit.pane.links, hit.column, hit.row)
-	if !detected {
+	if !found {
 		if selected {return Missing_Target{}}
 		return nil
 	}

@@ -31,10 +31,6 @@ copy_selection :: proc(app: ^App, entry: ^Session_Entry, explicit: bool) {
 // A Left drag selecting terminal text; nil is Idle. Selecting holds the session pressed; past the top or
 // bottom edge history scrolls a row each time `scroll` is due. The direction stays with the session's
 // selection gesture. The procs in this file are the only writers.
-Selection_Drag :: union {
-	Selection_Selecting,
-}
-
 Selection_Selecting :: struct {
 	session: u32,
 	scroll:  ui.Edge_Scroll,
@@ -46,12 +42,12 @@ selection_active :: proc(w: ^Window) -> bool {
 
 // The session the drag selects in, or nil while Idle or once it is gone.
 selection_entry :: proc(app: ^App, w: ^Window) -> ^Session_Entry {
-	selecting, ok := w.selection.(Selection_Selecting)
+	selecting, ok := w.selection.?
 	return ok ? session_find(app, selecting.session) : nil
 }
 
 selection_autoscroll_deadline :: proc(w: ^Window) -> (time.Tick, bool) {
-	selecting, ok := w.selection.(Selection_Selecting)
+	selecting, ok := w.selection.?
 	if !ok {return {}, false}
 	return ui.edge_scroll_deadline(selecting.scroll)
 }
@@ -74,7 +70,7 @@ selection_move :: proc(w: ^Window, entry: ^Session_Entry, x, y: f32, now: time.T
 
 @(private = "file")
 selection_follow :: proc(w: ^Window, entry: ^Session_Entry, now: time.Tick) {
-	selecting, ok := &w.selection.(Selection_Selecting)
+	selecting, ok := &w.selection.?
 	if !ok {return}
 	selecting.session = entry.id
 	_ = ui.edge_scroll_follow(&selecting.scroll, term.selection_autoscroll(entry.session) != .None, now)
@@ -82,7 +78,7 @@ selection_follow :: proc(w: ^Window, entry: ^Session_Entry, now: time.Tick) {
 
 // Scrolls one row once the autoscroll is due.
 selection_autoscroll_tick :: proc(app: ^App, w: ^Window, now: time.Tick) {
-	selecting, ok := &w.selection.(Selection_Selecting)
+	selecting, ok := &w.selection.?
 	if !ok || selecting.scroll.due == nil {return}
 	entry := session_find(app, selecting.session)
 	// A gone session only stops the scrolling. The button is still held, so the drag stays Selecting

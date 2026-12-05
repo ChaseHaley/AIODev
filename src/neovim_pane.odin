@@ -194,18 +194,20 @@ neovim_pane_remove :: proc(app: ^App, id: u32) {
 }
 
 // What Neovim inherits beyond AIODev's own environment, as a shell in a pane does: the `aio` beside this
-// AIODev first on PATH and named by AIODEV_CLI, the instance name, and the theme record D-105 reads.
+// AIODev first on PATH and named by AIODEV_CLI, the pane's id, the instance name, and the theme record
+// D-105 reads.
 @(private = "file")
 neovim_environment :: proc(app: ^App, pane: ^Neovim_Pane) -> []string {
-	environment := make([dynamic]string, 0, 5, context.temp_allocator)
-	if app.options.name != "" {append(&environment, fmt.tprintf("%s=%s", INSTANCE_VARIABLE, app.options.name))}
+	variables := make([dynamic]pty.Env_Var, 0, 6, context.temp_allocator)
+	pane_environment(app, pane.status.id, &variables)
+	count := len(variables) + (app.cli_directory != "" ? 1 : 0) + (pane.markdown_pane ? 1 : 0)
+	environment := make([dynamic]string, 0, count, context.temp_allocator)
+	for variable in variables {
+		append(&environment, fmt.tprintf("%s=%s", variable.name, variable.value))
+	}
 	if app.cli_directory != "" {
-		append(&environment, fmt.tprintf(`%s=%s\%s`, CLI_VARIABLE, app.cli_directory, CLI_EXECUTABLE))
 		path, _ := os.lookup_env("PATH", context.temp_allocator)
 		append(&environment, fmt.tprintf("PATH=%s;%s", app.cli_directory, path))
-	}
-	if record := theme_record_path(app); record != "" {
-		append(&environment, fmt.tprintf("%s=%s", settings.NEOVIM_RECORD_VARIABLE, record))
 	}
 	if pane.markdown_pane {
 		append(&environment, "AIODEV_ROLE=markdown")

@@ -147,11 +147,26 @@ link_at :: proc(
 	uri: string,
 	found: bool,
 ) {
-	target, hit := link_selection_at(m, column, row)
-	if !hit {
-		target, hit = link_detected_at(m, column, row)
-	}
+	target, _, hit := link_target_at(m, column, row)
 	return target.range, target.uri, hit
+}
+
+// link_target_at returns what a viewport cell opens: selected text that can name a target, else the
+// first span covering it. Selected says the target came from the selection, which a click reads
+// differently.
+@(require_results)
+link_target_at :: proc(
+	m: ^Link_Map,
+	column, row: int,
+) -> (
+	target: Link_Target,
+	selected, found: bool,
+) {
+	if selection, ok := link_selection_at(m, column, row); ok {
+		return selection, true, true
+	}
+	target, found = link_detected_at(m, column, row)
+	return target, false, found
 }
 
 // link_selection_at returns the selected text when the cell is inside a selection that can name a

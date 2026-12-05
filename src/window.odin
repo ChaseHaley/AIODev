@@ -107,7 +107,7 @@ Window :: struct {
 	link: Maybe(Window_Link),
 	generation: u64,
 	// A terminal text selection drag; see terminal_selection.odin.
-	selection: Selection_Drag,
+	selection: Maybe(Selection_Selecting),
 	// Middle-click scrolling and its anchor; see autoscroll.odin.
 	autoscroll: Autoscroll,
 	// A track press held on a scrollbar, repeating its page; see scroll_hold.odin.
@@ -150,7 +150,7 @@ Window :: struct {
 	zoom_press: Zoom_Press,
 	// The zoomed-out flight between workspaces; see workspace_overview.odin.
 	overview: Workspace_Overview,
-	paste_confirm: Paste_Confirm,
+	paste_confirm: Maybe(Paste_Armed),
 	wheel_remainder: f32,
 	// The sideways wheel's, kept apart so a partial notch in one direction is not spent in the other.
 	wheel_remainder_x: f32,

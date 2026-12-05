@@ -51,6 +51,19 @@ process_image :: proc(s: ^Session, allocator := context.allocator) -> string {
 	return pty.process_image(&s.pty, allocator)
 }
 
+// How much output the console has delivered to the session's readers, for the diagnostics counter.
+@(require_results)
+output_bytes :: proc(s: ^Session) -> u64 {
+	if !process_started(s) {return 0}
+	return pty.output_bytes(&s.pty)
+}
+
+// Clears that delivered total for a diagnostics reset.
+reset_output_bytes :: proc(s: ^Session) {
+	if !process_started(s) {return}
+	pty.reset_output_bytes(&s.pty)
+}
+
 // Whether Session.pty is settled: a starter thread writes it while the process is Starting.
 @(private)
 process_started :: proc(s: ^Session) -> bool {
@@ -64,8 +77,8 @@ Config :: struct {
 	command_line, working_directory: string,
 	title:                           string,
 	refresh_environment:             bool,
-	// Up to MAX_HOST_ENVIRONMENT variables the host adds for this session, and a directory put
-	// first on its PATH.
+	// Variables the host adds for this session, and a directory put first on its PATH. spawn copies
+	// them before a starter thread uses them, so they may borrow the caller's memory.
 	environment:                     []pty.Env_Var,
 	path_prepend:                    string,
 	geometry:                        Geometry,
@@ -96,12 +109,6 @@ Options :: struct {
 	cursor:                               Cursor_Style,
 	cursor_blink, program_status_enabled: bool,
 }
-
-// Host variables a session accepts on top of the four terminal ones, on the stack of spawn. The
-// app supplies at most nine (pane id, instance name, aio path, PowerShell module path, terminal
-// session key, agent record path, turns folder, theme record path and program resume file); the rest
-// is headroom for a new one.
-MAX_HOST_ENVIRONMENT :: 10
 
 // ESC [ ? 997 ; 1 n and its 2 form.
 @(private)
@@ -489,20 +496,24 @@ Start_Request :: struct {
 @(private)
 spawn :: proc(s: ^Session, config: Config) {
 	resume_arm(s)
-	environment: [4 + MAX_HOST_ENVIRONMENT]pty.Env_Var = {
-		0 = {"TERM", "xterm-256color"},
-		1 = {"COLORTERM", "truecolor"},
-		2 = {"TERM_PROGRAM", "AIODev"},
-		// Always this process's own token, so one AIODev inherited from its parent never passes on.
-		3 = {resume.TOKEN_VARIABLE, string(s.resume_token[:])},
+	environment, alloc_error := make([]pty.Env_Var, 4 + len(config.environment), s.allocator)
+	if alloc_error != nil {
+		log.error("term: copying the environment failed")
+		process_apply(s, Process_Failed{})
+		return
 	}
-	assert(len(config.environment) <= MAX_HOST_ENVIRONMENT)
-	count := 4 + copy(environment[4:], config.environment)
+	defer delete(environment, s.allocator)
+	environment[0] = {"TERM", "xterm-256color"}
+	environment[1] = {"COLORTERM", "truecolor"}
+	environment[2] = {"TERM_PROGRAM", "AIODev"}
+	// Always this process's own token, so one AIODev inherited from its parent never passes on.
+	environment[3] = {resume.TOKEN_VARIABLE, string(s.resume_token[:])}
+	copy(environment[4:], config.environment)
 	options := pty.Spawn_Options {
 		command_line        = config.command_line,
 		working_directory   = config.working_directory,
 		title               = config.title,
-		environment         = environment[:count],
+		environment         = environment,
 		path_prepend        = config.path_prepend,
 		cols                = config.geometry.columns,
 		rows                = config.geometry.rows,
