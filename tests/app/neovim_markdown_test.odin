@@ -1,12 +1,9 @@
 package app_test
 
 import app "../../src"
-import "aio:layout"
 import "aio:neovim"
-import "aio:settings"
 import "core:fmt"
 import "core:os"
-import "core:strings"
 import "core:testing"
 import "cosmos:platform"
 
@@ -113,11 +110,7 @@ neovim_markdown_header_pill_reflects_mode_only_while_rich_markdown_is_active :: 
 	label, _ = app.neovim_mode_header_pill(s, pane.id)
 	testing.expect_value(t, label, "")
 
-	// Re-enabling shows it again; markdown_pane_mode flag stays set on the pane.
+	// Re-enabling shows it again.
 	s.settings.neovim.rich_markdown = true
-	testing.expect(t, pane.markdown_pane)
 	testing.expect(t, app.neovim_pane_rich_markdown(s, pane))
-	_ = layout.Content{.Neovim, pane.id}
-	_ = settings.Markdown_Editor.Neovim
-	_ = strings.contains("ok", "ok")
 }

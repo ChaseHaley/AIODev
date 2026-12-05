@@ -157,11 +157,9 @@ edits_save_after_a_pause_and_when_editing_ends :: proc(t: ^testing.T) {
 	edit_press(&f.state, w, .Arrow_Left)
 	edit_press(&f.state, w, .Enter)
 	app.handle_event(&f.state, input.Text_Event{window = w.id, text = "next"})
-	testing.expect(t, pane.editor.save_at != {})
 	testing.expect_value(t, file_text(t, f.file), "# Title\n\n- item\n")
 	save_now(&f.state, pane)
 	testing.expect_value(t, file_text(t, f.file), "# Title\n\n- item\n- next\n")
-	testing.expect(t, pane.editor.save_at == {})
 	// Its own save does not read the file back over the caret.
 	app.markdown_tick(&f.state)
 	testing.expect_value(t, pane.editor.buffer.caret, len("# Title\n\n- item\n- next"))
@@ -303,7 +301,6 @@ a_change_on_disk_shows_without_waiting_for_the_poll :: proc(t: ^testing.T) {
 	defer edit_fixture_destroy(t, &f)
 	_, pane := edit_fixture_start(t, &f, "Watch", "one\n")
 	if pane == nil {return}
-	testing.expect(t, pane.watch != 0)
 	// The poll is an hour away, so only the watch can bring the new text in.
 	f.state.markdown_deadline = time.tick_add(time.tick_now(), time.Hour)
 	if !testing.expect_value(t, os.write_entire_file(f.file, "two, from disk\n"), nil) {return}

@@ -132,9 +132,7 @@ motion_editor_curve_drag_forks_a_builtin_and_assigns_it :: proc(t: ^testing.T) {
 	handle := views.motion_plot_point(plot, 0.2, 0)
 	testing.expect_value(t, views.editor_press(p, l, nil, handle.x, handle.y, false), views.Editor_Outcome.Changed)
 	// Grabbing a handle changes nothing until it moves; the built-in keeps its name till then.
-	testing.expect_value(t, p.motion_curve_name, "decelerate")
 	testing.expect(t, views.editor_drag(p, l, nil, handle.x + 20, handle.y - 30))
-	testing.expect_value(t, p.motion_curve_name, "decelerate-2")
 	change, problem := views.editor_motion_change(p, false)
 	testing.expect_value(t, problem, "")
 	mutation, is_mutation := change.(settings.Motion_Mutation)

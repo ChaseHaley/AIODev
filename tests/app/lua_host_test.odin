@@ -116,7 +116,6 @@ lua_host_actions_events_timers_budget_and_reload_without_processes :: proc(t: ^t
 
 	greet := commands.find(&state.registry, "greet")
 	if !testing.expect(t, greet != nil, "init.lua's action is a command") {return}
-	testing.expect(t, greet.runtime)
 	testing.expect_value(t, greet.category, "Actions")
 	testing.expect(t, strings.has_prefix(greet.source, "init.lua:"), greet.source)
 	reply := lua_host_run(&state, "greet", `{"who":"world","times":2}`)

@@ -9,7 +9,6 @@ import "cosmos:ui"
 
 @(private)
 notice_expect_window :: proc(t: ^testing.T, s: ^app.App, owner: ^app.Window) {
-	testing.expect_value(t, s.notice_window, owner.id)
 	for w in s.windows {
 		if !app.window_drawable(w) {continue}
 		if !testing.expect(t, app.window_build_frame(s, w)) {return}

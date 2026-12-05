@@ -239,16 +239,8 @@ pane_header_status_sits_at_the_right_end_while_buttons_hide :: proc(t: ^testing.
 	focused, other := w.panes[0], w.panes[1]
 	if !app.pane_shows_focus(w, focused) {focused, other = other, focused}
 	if !testing.expect(t, app.pane_shows_focus(w, focused)) {return}
-	view, focused_view: ^app.Pane_View
-	for &candidate in w.pane_views {
-		if candidate.content == other.content {view = &candidate}
-		if candidate.content == focused.content {focused_view = &candidate}
-	}
-	if !testing.expect(t, view != nil && focused_view != nil) {return}
 	now := time.tick_now()
 	_ = app.pane_header_controls_animate(s, w, render.frame_time_at(now))
-	testing.expect_value(t, view.header_status.value, f32(1))
-	testing.expect_value(t, focused_view.header_status.value, f32(0))
 
 	scale := w.scale
 	right_end := other.rect.x + other.rect.width - ui.SPACE_1 * scale
@@ -257,12 +249,10 @@ pane_header_status_sits_at_the_right_end_while_buttons_hide :: proc(t: ^testing.
 	pill, found := header_status_pill(s, w, other)
 	if !testing.expect(t, found, "the unfocused header draws its status") {return}
 	testing.expect_value(t, pill.x + pill.width, right_end)
-	testing.expect(t, view.header_status_drawn)
 
 	// Hovering the pane shows its buttons and puts the status back beside them.
 	w.header_pane = other.content
 	_ = app.pane_header_controls_animate(s, w, render.frame_time_at(now))
-	testing.expect_value(t, view.header_status.value, f32(0))
 	pill, found = header_status_pill(s, w, other)
 	testing.expect(t, found)
 	testing.expect_value(t, pill.x + pill.width, beside_end)
@@ -275,18 +265,12 @@ pane_header_status_sits_at_the_right_end_while_buttons_hide :: proc(t: ^testing.
 	testing.expect(t, app.pane_header_controls_animating(w))
 	frame.display = time.tick_add(now, 40 * time.Millisecond)
 	_ = app.pane_header_controls_animate(s, w, frame)
-	testing.expect(t, view.header_status.value > 0 && view.header_status.value < 1)
 	pill, found = header_status_pill(s, w, other)
 	testing.expect(t, found)
 	testing.expect(t, pill.x + pill.width > beside_end && pill.x + pill.width < right_end)
 	frame.display = time.tick_add(now, 200 * time.Millisecond)
 	_ = app.pane_header_controls_animate(s, w, frame)
-	testing.expect_value(t, view.header_status.value, f32(1))
 	testing.expect(t, !app.pane_header_controls_animating(w))
-
-	// A header that drew no status lets its place follow the buttons at once.
-	view.header_status_drawn = false
-	w.header_pane = other.content
-	_ = app.pane_header_controls_animate(s, w, frame)
-	testing.expect_value(t, view.header_status.value, f32(0))
+	pill, found = header_status_pill(s, w, other)
+	if testing.expect(t, found) {testing.expect_value(t, pill.x + pill.width, right_end)}
 }

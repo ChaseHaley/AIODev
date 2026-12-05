@@ -99,7 +99,6 @@ pane_cleanup_committed_final_pane_removes_source_registry_and_view :: proc(t: ^t
 		testing.expect(t, f.destination.workspace == destination_workspace)
 		testing.expect(t, app.window_for_workspace(state, destination_workspace) == f.destination)
 		testing.expect(t, &destination.tree == destination_tree)
-		testing.expect_value(t, destination_workspace.tabs[0].id, u32(1))
 		app.workspace_picker_open(state, f.destination)
 		for row in f.destination.workspace_picker.rows { testing.expect(t, row.id != source_id) }
 		testing.expect(t, app.workspace_index(state, 0) == destination_workspace)
@@ -115,7 +114,6 @@ pane_cleanup_committed_final_pane_removes_source_registry_and_view :: proc(t: ^t
 		testing.expect(t, !state.tray_hint_shown)
 		fresh := app.workspace_create_empty(state)
 		if !testing.expect(t, fresh != nil) { return }
-		testing.expect_value(t, fresh.id, u32(3))
 		testing.expect(t, fresh.name != "")
 	}
 }

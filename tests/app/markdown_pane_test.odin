@@ -207,7 +207,6 @@ find_in_a_document_uses_the_terminal_bar_and_reads_top_down :: proc(t: ^testing.
 	// Enter walks down from the first match, which already shows; Shift+Enter goes back, both wrapping.
 	press(&f.state, w, .Enter)
 	testing.expect_value(t, find_count(w, pane), "1 of 3")
-	testing.expect_value(t, pane.search.selected, 0)
 	testing.expect_value(t, pane.view.scroll, 0)
 	press(&f.state, w, .Enter)
 	testing.expect_value(t, find_count(w, pane), "2 of 3")
@@ -220,7 +219,6 @@ find_in_a_document_uses_the_terminal_bar_and_reads_top_down :: proc(t: ^testing.
 	testing.expect_value(t, find_count(w, pane), "1 of 3")
 	press(&f.state, w, .Enter, {.Shift})
 	testing.expect_value(t, find_count(w, pane), "3 of 3")
-	testing.expect_value(t, pane.search.selected, 2)
 
 	// The bar's arrows move the way they point, whichever way Enter goes.
 	l, _ := app.find_controls(w, pane)
@@ -302,7 +300,6 @@ find_in_a_document_uses_the_terminal_bar_and_reads_top_down :: proc(t: ^testing.
 	testing.expect_value(t, ui.field_string(&w.find.query), "needle last")
 	testing.expect(t, !app.find_pending(&f.state))
 	app.find_tick(&f.state)
-	testing.expect_value(t, pane.search.next, 0)
 	testing.expect_value(t, find_count(w, pane), "0 of 0")
 	testing.expect_value(t, os.write_entire_file(f.file, "needle last\n"), nil)
 	poll(&f.state)

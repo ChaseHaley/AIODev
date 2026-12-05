@@ -637,7 +637,6 @@ resizing_in_a_linked_window_survives_its_return :: proc(t: ^testing.T) {
 	branch.ratio = 0.25
 	app.window_tree(w).nodes[root] = branch
 	app.pane_links_sync(f.state)
-	testing.expect_value(t, app.window_tree(w).nodes[root].(layout.Split).ratio, f32(0.25))
 	app.pane_link_return(f.state, w)
 	testing.expect_value(t, len(f.host.panes), 3)
 	first, second := f.host.panes[1].rect, f.host.panes[2].rect

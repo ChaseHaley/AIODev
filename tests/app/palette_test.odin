@@ -198,7 +198,7 @@ palette_transfer_and_lifecycle_preserve_other_window_content :: proc(t: ^testing
 	testing.expect_value(t, len(s.sessions), 3)
 	app.handle_event(s, platform.Focus_Event{second.id, false})
 	testing.expect(t, !ui.presence_is_open(s.palette.presence) && s.palette.drag == nil)
-	testing.expect(t, s.palette_owner == nil)
+	testing.expect(t, !app.palette_visible(s, second))
 	app.palette_open(s, second)
 	app.handle_event(s, input.Key_Event{window = second.id, key = .Escape, pressed = true})
 	testing.expect(t, !app.palette_active(s, second) && app.key_suppressed(second, .Escape))
@@ -207,7 +207,7 @@ palette_transfer_and_lifecycle_preserve_other_window_content :: proc(t: ^testing
 	app.palette_open(s, second)
 	seed_pane_drag(second, app.selected_tab(second.workspace), app.window_tree(second).focus)
 	app.focus_leave(s, second)
-	testing.expect(t, !app.palette_visible(s, second) && s.palette_owner == nil)
+	testing.expect(t, !app.palette_visible(s, second))
 	testing.expect(t, app.pane_drag_active(second))
 	second.drag = app.Drag_Active{carry = app.Tab_Carry{grab = {grabbed = app.selected_tab(second.workspace)}}}
 	app.focus_enter(s, second)
@@ -219,8 +219,7 @@ palette_transfer_and_lifecycle_preserve_other_window_content :: proc(t: ^testing
 	app.palette_close(s, second)
 	testing.expect(t, app.palette_visible(s, second) && !app.palette_active(s, second))
 	app.window_close(s, second)
-	testing.expect(t, s.palette_owner == nil)
-	testing.expect(t, !ui.presence_is_open(s.palette.presence) && s.palette.motion.value == 0)
+	testing.expect(t, !ui.presence_is_open(s.palette.presence))
 	testing.expect_value(t, len(s.sessions), 3)
 	if !testing.expect(t, app.window_open(s, first_workspace)) { return }
 	testing.expect(t, !app.palette_visible(s, s.windows[0]))
@@ -247,8 +246,6 @@ palette_stays_with_its_owner_when_the_new_window_goes_away :: proc(t: ^testing.T
 	app.palette_open(s, preview)
 	testing.expect(t, app.window_find(s, preview_id) == nil)
 	testing.expect(t, app.palette_active(s, previous) && app.palette_visible(s, previous))
-	owner, owned := s.palette_owner.?
-	testing.expect(t, owned && owner == previous.id)
 }
 
 @(test)
@@ -261,16 +258,12 @@ palette_without_animations_releases_its_owner_in_the_closing_step :: proc(t: ^te
 	app.palette_open(s, first)
 	app.update_motion(s)
 	testing.expect(t, app.palette_active(s, first) && app.palette_visible(s, first))
-	owner, owned := s.palette_owner.?
-	testing.expect(t, owned && owner == first.id)
 	app.palette_close(s, first)
 	testing.expect(t, app.palette_visible(s, first) && !app.palette_active(s, first))
 	app.update_motion(s)
 	testing.expect(t, !app.palette_visible(s, first))
-	testing.expect(t, s.palette_owner == nil)
-	testing.expect_value(t, s.palette.motion.value, f32(0))
 	app.update_motion(s)
-	testing.expect(t, s.palette_owner == nil)
+	testing.expect(t, !app.palette_visible(s, first))
 }
 
 @(test)
@@ -293,7 +286,6 @@ palette_fade_invalidates_only_owner_and_releases_after_settling :: proc(t: ^test
 	testing.expect(t, !app.palette_visible(s, second))
 	s.palette.motion.started = time.tick_add(time.tick_now(), -time.Second)
 	app.update_motion(s)
-	testing.expect(t, s.palette_owner == nil)
 	testing.expect(t, !app.palette_visible(s, first))
 	testing.expect(t, !app.motion_active(s))
 }

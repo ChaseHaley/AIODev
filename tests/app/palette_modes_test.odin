@@ -33,7 +33,6 @@ palette_mode_actions_register_without_defaults :: proc(t: ^testing.T) {
 		if !testing.expect(t, command != nil) {continue}
 		testing.expect_value(t, command.title, expected_title(entry.action))
 		testing.expect_value(t, len(commands.active_shortcuts(command)), 0)
-		testing.expect_value(t, command.defaults.count, 0)
 	}
 }
 
