@@ -293,39 +293,19 @@ turn_records :: proc(statuses: []term.Program_Status) -> []turns.Record_Status {
 	return records
 }
 
-// The title of the record turns.main_status follows, which only reports its state: the one with an
-// empty id, else the most recently updated top-level record.
+// The title of the record turns.main_index picks, which only reports its state; "" when none.
 @(private, require_results)
-turn_main_title :: proc(statuses: []term.Program_Status) -> string {
-	main := turn_main_index(statuses)
+turn_main_title :: proc(statuses: []term.Program_Status, main: int) -> string {
 	if main < 0 {return ""}
 	status := statuses[main]
 	return status.title != "" ? status.title : status.message
-}
-
-// The record turns.main_status follows, -1 when none.
-@(private, require_results)
-turn_main_index :: proc(statuses: []term.Program_Status) -> int {
-	best := -1
-	for status, i in statuses {
-		if status.id == "" {return i}
-	}
-	latest: i64
-	for status, i in statuses {
-		if strings.index_byte(status.id, '/') >= 0 {continue}
-		updated := turn_unix_ms(status.updated_at)
-		if best >= 0 && updated <= latest {continue}
-		best, latest = i, updated
-	}
-	return best
 }
 
 // Whether the main record left Working and came back to it between the two snapshots, which only compare
 // states: an agent that finishes a turn and starts the next one at once, as a queued prompt makes it,
 // reports done and working within one refresh. The record then entered Working again.
 @(private, require_results)
-turn_rebegun :: proc(previous, next: []term.Program_Status) -> bool {
-	before, after := turn_main_index(previous), turn_main_index(next)
+turn_rebegun :: proc(previous, next: []term.Program_Status, before, after: int) -> bool {
 	if before < 0 || after < 0 {return false}
 	was, now := previous[before], next[after]
 	if was.id != now.id || was.ended || was.state != .Working || now.state != .Working {return false}
@@ -336,19 +316,21 @@ turn_rebegun :: proc(previous, next: []term.Program_Status) -> bool {
 turn_recorder_status :: proc(app: ^App, entry: ^Session_Entry, previous, next: []term.Program_Status) {
 	rec := &app.turn_recorder
 	if !rec.recording || entry.key == "" {return}
-	before, had_before := turns.main_status(turn_records(previous))
-	after, has_after := turns.main_status(turn_records(next))
+	previous_records, next_records := turn_records(previous), turn_records(next)
+	before, had_before := turns.main_status(previous_records)
+	after, has_after := turns.main_status(next_records)
 	signal, found := turns.status_signal(before, had_before, after, has_after)
 	if !found && !has_after {return}
 	pane := turn_pane_ensure(rec, entry.key)
 	if pane == nil {return}
 	if has_after {turn_warm(app, pane, entry)}
-	title := turn_main_title(next)
-	if title == "" {title = turn_main_title(previous)}
+	before_index, after_index := turns.main_index(previous_records), turns.main_index(next_records)
+	title := turn_main_title(next, after_index)
+	if title == "" {title = turn_main_title(previous, before_index)}
 	if !found {
-		if !turn_rebegun(previous, next) {return}
+		if !turn_rebegun(previous, next, before_index, after_index) {return}
 		// The turn ended unseen: the next one began as soon as it did.
-		_ = turn_signal(app, pane, entry, .Done, turn_main_title(previous), "", "")
+		_ = turn_signal(app, pane, entry, .Done, turn_main_title(previous, before_index), "", "")
 		signal = .Working
 	}
 	_ = turn_signal(app, pane, entry, signal, title, "", "")
@@ -369,7 +351,7 @@ turn_warm :: proc(app: ^App, pane: ^Turn_Pane, entry: ^Session_Entry) {
 // holding the session (Claude files a session under the folder it started in). "" when none exists.
 @(private, require_results)
 turn_transcript :: proc(session: turns.Session, directory: string) -> string {
-	if session.harness != "claude" || session.session == "" {return ""}
+	if agent.harness_named(session.harness) != .Claude || session.session == "" {return ""}
 	config := harness_directory("CLAUDE_CONFIG_DIR", ".claude")
 	if config == "" {return ""}
 	if directory != "" {
