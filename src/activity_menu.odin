@@ -160,24 +160,7 @@ activity_menu_choose :: proc(app: ^App, w: ^Window) {
 }
 
 activity_menu_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
-	if !e.pressed {return}
-	w.dirty = true
-	switch ui.menu_key(&w.activity_menu, e) {
-	case .None, .Submenu:
-	case .Changed: ui.menu_reveal(&w.activity_menu, f32(w.width), f32(w.height), w.scale)
-	case .Chosen: activity_menu_choose(app, w)
-	case .Closed: overlay_close(app, w)
-	}
-}
-
-activity_menu_wheel :: proc(w: ^Window, rows: int) {
-	ui.menu_wheel(&w.activity_menu, rows)
-	ui.menu_reveal(&w.activity_menu, f32(w.width), f32(w.height), w.scale)
-	w.dirty = true
-}
-
-activity_menu_hit :: proc(w: ^Window, x, y: f32) -> int {
-	return ui.menu_hit(&w.activity_menu, x, y, f32(w.width), f32(w.height), w.scale)
+	if activity_menus_key(app, w, &w.activity_menu, e) == .Chosen {activity_menu_choose(app, w)}
 }
 
 activity_menu_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
@@ -216,28 +199,14 @@ activity_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return a
 @(private)
 activity_menu_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mouse_Move_Event) {
 	if owner != .Activity_Menu {return}
-	hit := activity_menu_hit(w, f32(e.x), f32(e.y))
-	enabled := hit >= 0 && w.activity_menu.items[hit].enabled
-	if enabled && hit != ui.menu_selected(&w.activity_menu) {
-		ui.menu_select(&w.activity_menu, hit)
-		w.dirty = true
-	}
-	pointer_set(app, w, enabled ? .Hand : .Arrow)
+	activity_menus_hover(app, w, &w.activity_menu, e)
 }
 
 // A left press on a row chooses it. A press on the button that opened the menu closes it, as does any
 // other press outside it.
 @(private)
 activity_menu_button :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
-	if !e.pressed {return}
-	gesture_swallow(w, e.button, .Activity_Menu)
-	hit := activity_menu_hit(w, f32(e.x), f32(e.y))
-	if hit < 0 || e.button != .Left {
-		overlay_close(app, w)
-		return
-	}
-	if w.activity_menu.items[hit].enabled {
-		ui.menu_select(&w.activity_menu, hit)
+	if activity_menus_button(app, w, &w.activity_menu, .Activity_Menu, e) {
 		activity_menu_choose(app, w)
 	}
 }

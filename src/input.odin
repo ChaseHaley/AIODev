@@ -219,7 +219,7 @@ overlay_input :: proc(app: ^App, w: ^Window, kind: Overlay_Kind, event: Overlay_
 			key_suppress(w, e.event)
 			activity_menu_key(app, w, e.logical)
 		case Overlay_Text:
-		case Overlay_Wheel: activity_menu_wheel(w, int(math.sign(e.delta)))
+		case Overlay_Wheel: activity_menus_wheel(w, &w.activity_menu, int(math.sign(e.delta)))
 		}
 	case .Activity_Row_Menu:
 		switch e in event {
@@ -227,7 +227,7 @@ overlay_input :: proc(app: ^App, w: ^Window, kind: Overlay_Kind, event: Overlay_
 			key_suppress(w, e.event)
 			activity_row_menu_key(app, w, e.logical)
 		case Overlay_Text:
-		case Overlay_Wheel: activity_row_menu_wheel(w, int(math.sign(e.delta)))
+		case Overlay_Wheel: activity_menus_wheel(w, &w.activity_row_menu, int(math.sign(e.delta)))
 		}
 	case .Edit_Menu:
 		switch e in event {
