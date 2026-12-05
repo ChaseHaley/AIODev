@@ -21,7 +21,6 @@ sample :: proc(kind: turns.Hook_Kind) -> turns.Hook_Event {
 		prompt = "fix the \"bug\"\nnow",
 		kind = kind,
 		paths = SAMPLE_PATHS[:],
-		written = 1_700_000_000_123,
 	}
 }
 
@@ -39,7 +38,6 @@ hook_event_round_trips :: proc(t: ^testing.T) {
 		testing.expect_value(t, got.cwd, want.cwd)
 		testing.expect_value(t, got.prompt, want.prompt)
 		testing.expect_value(t, got.kind, want.kind)
-		testing.expect_value(t, got.written, want.written)
 		testing.expect(t, slice.equal(got.paths, want.paths))
 		turns.hook_event_destroy(&got)
 		testing.expect(t, got.pane_key == "" && got.paths == nil)
@@ -100,9 +98,9 @@ hook_event_encode_rejects_bad_fields :: proc(t: ^testing.T) {
 hook_event_decode_rejects_bad_files :: proc(t: ^testing.T) {
 	good :: `{"pane_key":"0123456789abcdef0123456789abcdef","harness":"claude","session":"s","cwd":"C:/w",` +
 		`"prompt":"p","kind":"prompt","paths":[],"written":5}`
+	// The `written` member an older file has is ignored.
 	got, decoded := turns.hook_event_decode(transmute([]u8)string(good))
 	testing.expect(t, decoded)
-	testing.expect_value(t, got.written, 5)
 	turns.hook_event_destroy(&got)
 
 	for text in ([]string {
@@ -124,7 +122,6 @@ hook_event_decode_rejects_bad_files :: proc(t: ^testing.T) {
 			// wrong types
 			`{"pane_key":"0123456789abcdef0123456789abcdef","harness":"claude","kind":"edit","paths":"a"}`,
 			`{"pane_key":"0123456789abcdef0123456789abcdef","harness":"claude","kind":"edit","paths":[1]}`,
-			`{"pane_key":"0123456789abcdef0123456789abcdef","harness":"claude","kind":"stop","written":"1"}`,
 			`{"pane_key":"0123456789abcdef0123456789abcdef","harness":"claude","kind":"stop","cwd":3}`,
 		}) {
 		_, ok := turns.hook_event_decode(transmute([]u8)text, context.temp_allocator)

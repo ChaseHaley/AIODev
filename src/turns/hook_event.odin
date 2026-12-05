@@ -21,8 +21,6 @@ Hook_Event :: struct {
 	kind:                                    Hook_Kind,
 	// Absolute, '/' separated; only an Edit names any.
 	paths:                                   []string,
-	// Unix milliseconds, when the hook ran.
-	written:                                 i64,
 }
 
 // A hook event file larger than this is not one.
@@ -63,7 +61,6 @@ Hook_Wire :: struct {
 	prompt:   string,
 	kind:     string,
 	paths:    []string,
-	written:  i64,
 }
 
 @(private)
@@ -106,7 +103,6 @@ hook_event_encode :: proc(e: Hook_Event, allocator := context.allocator) -> (str
 		prompt   = hook_prompt_clip(e.prompt),
 		kind     = HOOK_KIND_NAMES[e.kind],
 		paths    = e.paths,
-		written  = e.written,
 	}
 	data, err := json.marshal(wire, {}, allocator)
 	if err != nil {return "", false}
@@ -143,11 +139,6 @@ hook_event_decode :: proc(data: []u8, allocator := context.allocator) -> (e: Hoo
 	cwd, cwd_ok := hook_field(root, "cwd", HOOK_FIELD_LIMIT)
 	prompt, prompt_ok := hook_field(root, "prompt", HOOK_EVENT_LIMIT)
 	if !session_ok || !cwd_ok || !prompt_ok {return e, false}
-	if written, has_written := root["written"]; has_written {
-		number, is_integer := written.(json.Integer)
-		if !is_integer {return e, false}
-		e.written = i64(number)
-	}
 	paths_count := 0
 	paths: json.Array
 	if paths_value, has_paths := root["paths"]; has_paths {

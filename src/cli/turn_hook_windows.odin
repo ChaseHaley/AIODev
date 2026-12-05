@@ -65,7 +65,6 @@ turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 			prompt = payload.prompt,
 			kind = kind,
 			paths = payload.paths,
-			written = time.to_unix_nanoseconds(now) / i64(time.Millisecond),
 		},
 		context.temp_allocator,
 	)
