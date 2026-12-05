@@ -190,6 +190,7 @@ builder_destroy :: proc(b: ^Builder) {
 	delete(b.rewritten)
 }
 
+// Parses `source` onto the end of `b.doc`.
 @(private, require_results)
 parse_into :: proc(b: ^Builder, source: string) -> bool {
 	if len(source) >= int(max(u32)) {return false}
@@ -244,6 +245,7 @@ line_split :: proc(text: string) -> (line, rest: string, found: bool) {
 	return text[:index], text[index + 1:], true
 }
 
+// Where `part`, a slice of the file, starts in it.
 @(private)
 offset_in :: proc(b: ^Builder, part: string) -> int {
 	return int(uintptr(raw_data(part)) - uintptr(raw_data(b.source)))

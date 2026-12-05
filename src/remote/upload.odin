@@ -77,6 +77,7 @@ upload_save :: proc(
 	return full, .None
 }
 
+// Removes the uploads in `dir` last written before `now - UPLOAD_KEEP`; other files stay.
 upload_prune :: proc(dir: string, now: time.Time) {
 	files, err := os.read_all_directory_by_path(dir, context.temp_allocator)
 	if err != nil {return}

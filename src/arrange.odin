@@ -210,6 +210,7 @@ pane_drag_ghost_shown :: proc(a: ^Drag_Active) -> bool {
 	return false
 }
 
+// The same place to land, whatever the fit.
 @(private)
 pane_destination_same :: proc(a, b: Pane_Destination) -> bool {
 	switch x in a {

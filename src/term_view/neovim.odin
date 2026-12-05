@@ -625,6 +625,7 @@ neovim_float_run_end :: proc(grids: []neovim.Grid_View, first: int) -> int {
 	return end
 }
 
+// Where a grid is drawn this frame, a slide included.
 @(private)
 neovim_grid_rect :: proc(
 	v: ^Neovim_View,

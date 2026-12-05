@@ -98,6 +98,7 @@ markdown_outline_sync :: proc(o: ^Markdown_Outline, v: ^Markdown_View, doc: ^mar
 			text, start = text[span.end - span.start:], span.end
 		}
 		if text == "" {continue}
+		// Headings come in document order, so each one's line is at or after the previous one's.
 		for line < len(v.lines) && !line_reaches(v, line, start) {line += 1}
 		top := line < len(v.lines) ? v.lines[line].top : v.height
 		if _, err := append(&o.headings, Markdown_Outline_Heading{start, start + len(text), block.level, top});

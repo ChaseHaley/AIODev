@@ -81,6 +81,7 @@ float_is_root :: proc(l: ^Layout, id: Node_Id) -> bool {
 	return floating
 }
 
+// The first pane under `id` that its places show, for focus and capsule restoration.
 @(private)
 pane_first :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}

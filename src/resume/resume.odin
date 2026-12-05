@@ -137,7 +137,8 @@ key_named :: proc(word: string) -> (key: Key, named: bool) {
 }
 
 // Parses a report whose mac the caller has verified with mac_valid, at the terminal's clock `now`.
-// Rejected reports carry the owning pid, 0 when none is usable, and the time; only Accepted
+// Its time is checked before anything else, so a report out of the window is ignored whatever else it
+// holds. Rejected reports carry the owning pid, 0 when none is usable, and the time; only Accepted
 // ones carry a command, in `allocator`.
 report_parse :: proc(
 	body: string,
@@ -216,6 +217,7 @@ command_valid :: proc(command: Command) -> bool {
 	return command.cwd == "" || text_valid(command.cwd) && path_absolute(command.cwd)
 }
 
+// A copy of `command` in `allocator`; false when memory runs out.
 command_clone :: proc(command: Command, allocator := context.allocator) -> (Command, bool) {
 	clone: Command
 	argv, argv_error := make([]string, len(command.argv), allocator)
@@ -265,6 +267,7 @@ command_decode :: proc(data: []u8, allocator := context.allocator) -> (Command, 
 	return command_clone(read, allocator)
 }
 
+// The first time pair's value, which the time check reads before the body is parsed.
 @(private)
 report_time :: proc(pairs: string) -> (i64, bool) {
 	rest := pairs
@@ -356,7 +359,8 @@ command_parse :: proc(
 	return command, true
 }
 
-// On failure the text returned is still the caller's to free.
+// Standard base64 of UTF-8 text without control characters, padding optional but correct when
+// present, decoded into `allocator`. On failure the text returned is still the caller's to free.
 @(private)
 base64_text :: proc(encoded: string, allocator := context.allocator) -> (string, bool) {
 	data := encoded
@@ -400,6 +404,7 @@ base64_text :: proc(encoded: string, allocator := context.allocator) -> (string,
 	return text, text_valid(text)
 }
 
+// UTF-8 text without the C0 and C1 control characters or DEL.
 @(private)
 text_valid :: proc(text: string) -> bool {
 	if !utf8.valid_string(text) {return false}

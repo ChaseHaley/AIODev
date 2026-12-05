@@ -300,6 +300,8 @@ beside_ratio :: proc(share: f32, before: bool) -> f32 {
 	return split_share_clamp(before ? part : 1 - part)
 }
 
+// Where a pane sits against the rest of its parent split: the sibling node, the split's axis,
+// whether the pane comes first, and the pane's share. False for a lone root pane.
 placement :: proc(
 	l: ^Layout,
 	node: Node_Id,
@@ -496,6 +498,8 @@ place_pane :: proc(
 	return node_wrap(l, target, pane, axis, before, 0.5, join_slot)
 }
 
+// Splits the pane at `node`; the new pane takes `ratio` on the `direction` side. With `join_slot` the new
+// pane joins the slot `node` is in, even when `node` is the slot itself.
 @(require_results)
 split_direction :: proc(
 	l: ^Layout,

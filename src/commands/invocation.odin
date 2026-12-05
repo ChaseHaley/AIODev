@@ -353,6 +353,8 @@ ARGUMENT_LUA_TYPES :: [Argument]string {
 @(private, rodata)
 file_alternatives := [?][2]Argument{{.Program, .Command_File}, {.Text, .Text_File}, {.File, .Layout}}
 
+// The argument the command also accepts in place of `argument`, which then stops being required:
+// the file form of a value, or the value a file form stands for.
 @(require_results)
 argument_alternative :: proc(command: ^Command, argument: Argument) -> (Argument, bool) {
 	for pair in file_alternatives {

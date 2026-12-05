@@ -142,6 +142,7 @@ neovim_pane_destroy :: proc(pane: ^Neovim_Pane) {
 	free(pane)
 }
 
+// Ends the pane's Neovim and the shell it opened over.
 @(private = "file")
 neovim_pane_release :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if pane.shell != 0 {session_close(app, pane.shell)}

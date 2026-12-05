@@ -341,6 +341,7 @@ pane_first_below :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	return INVALID_NODE
 }
 
+// The first pane under `id`, shown or not; INVALID_NODE when it holds none.
 @(require_results)
 first_pane :: proc(l: ^Layout, id: Node_Id) -> Node_Id {
 	if int(id) >= len(l.nodes) {return INVALID_NODE}
@@ -534,6 +535,8 @@ node_collapse :: proc(l: ^Layout, id: Node_Id, dissolve, hand_over: bool) -> Nod
 	return INVALID_NODE
 }
 
+// Collapses what pane `node` leaves behind as it closes: a place it leaves shows its next tab, and a place
+// left holding one lone pane dissolves.
 @(private)
 node_close_collapse :: proc(l: ^Layout, node: Node_Id) -> Node_Id {
 	return node_collapse(l, node, true, true)

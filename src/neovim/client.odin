@@ -342,6 +342,8 @@ start :: proc(c: ^Client, options: Start, wake: host.Waker, allocator := context
 	return .None
 }
 
+// Registers as the aiodev client and attaches the UI at the current size, restoring the channel
+// settings `config` holds first, if any.
 @(private, require_results)
 attach :: proc(c: ^Client, config: []u8) -> Error {
 	failure := Error.None

@@ -233,6 +233,7 @@ status_read_stamp :: proc(app: ^App, entry: ^Session_Entry, mark := false) {
 	mark_all_dirty(app)
 }
 
+// Looking at a pane reads it, as choosing to read it does.
 status_focus_enter :: proc(app: ^App, w: ^Window) {
 	if !w.focused {return}
 	if entry := focused_status(app, w); entry != nil {status_read_stamp(app, entry, mark = true)}
@@ -245,6 +246,7 @@ status_focus_leave :: proc(app: ^App, w: ^Window, entry: ^Session_Entry) {
 	status_sweep(app, entry)
 }
 
+// The window stops being looked at, so its pane has been read up to now.
 status_focus_lost :: proc(app: ^App, entry: ^Session_Entry) {
 	status_read_stamp(app, entry)
 }

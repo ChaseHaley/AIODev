@@ -53,8 +53,8 @@ autoscroll_active :: proc(w: ^Window) -> bool {
 	return w.autoscroll != nil
 }
 
-// Linear near the dead zone for fine control, then growing with the square of the distance to cross a
-// long page.
+// The speed in DIP per second, positive toward the end of the page, for the pointer at `y`. Linear near
+// the dead zone for fine control, then growing with the square of the distance to cross a long page.
 @(private = "file")
 autoscroll_speed :: proc(w: ^Window, on: Autoscroll_On, y: f32) -> f32 {
 	offset := (y - on.anchor.y) / w.scale

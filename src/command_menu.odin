@@ -156,10 +156,12 @@ command_menu_text_clear :: proc(menu: ^Command_Menu) {
 	clear(&menu.text)
 }
 
+// Frees the ID a Form mode holds; command_menu_close and command_menu_set call it.
 command_menu_mode_release :: proc(mode: Command_Menu_Mode) {
 	if form, editing := mode.(Command_Menu_Form); editing {delete(form.edit)}
 }
 
+// The menu's surface ends: the ID its mode holds, the text being typed, a carried row and the hover go.
 command_menu_close :: proc(menu: ^Command_Menu, mode: Command_Menu_Mode) {
 	command_menu_mode_release(mode)
 	ui.field_release(&menu.search)

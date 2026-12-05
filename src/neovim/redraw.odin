@@ -950,6 +950,7 @@ publish :: proc(c: ^Client) {
 	c.events.flushed = true
 }
 
+// The cells a grid shows: all of them, except that the message grid ends at the screen's bottom.
 @(private)
 shown_cells :: proc(back: ^Back, grid: ^Back_Grid) -> []Cell {
 	if grid.kind != .Message {return grid.cells}

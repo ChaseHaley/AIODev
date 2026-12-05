@@ -103,7 +103,7 @@ same_panes :: proc(a: ^Layout, a_id: Node_Id, b: ^Layout, b_id: Node_Id) -> bool
 	return true
 }
 
-// With `adopt_order`, a pane `dest`
+// Copies a subtree into nodes already reserved, without its link mark. With `adopt_order`, a pane `dest`
 // already holds keeps its place in `dest`'s focus order and a new one goes last; otherwise each takes
 // `source`'s order. Stacks keep the tab they show, and tabs the pane they focus.
 @(private)
