@@ -8,7 +8,6 @@ import "core:strings"
 import "core:time"
 import "cosmos:motion"
 
-MOTION_PREFIX :: "motion."
 MOTION_CURVE_PREFIX :: "motion.curve."
 MOTION_PRESET_PREFIX :: "motion.preset."
 MOTION_CURVE_LIMIT :: 32

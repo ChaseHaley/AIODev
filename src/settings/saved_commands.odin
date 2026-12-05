@@ -103,10 +103,6 @@ saved_command_field_key :: proc(id: string, field: Saved_Command_Field) -> strin
 	return fmt.tprintf("%s%s.%s", SAVED_COMMAND_PREFIX, id, saved_command_field_names[field])
 }
 
-saved_command_level_name :: proc(level: Saved_Command_Level) -> string {
-	return saved_command_level_names[level]
-}
-
 saved_command_level_from_name :: proc(name: string) -> (Saved_Command_Level, bool) {
 	for candidate, level in saved_command_level_names {
 		if candidate == name {return level, true}
