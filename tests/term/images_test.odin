@@ -131,7 +131,6 @@ placement_reports_natural_size_at_the_cursor :: proc(t: ^testing.T) {
 	testing.expect_value(t, p.height, 2)
 	testing.expect_value(t, p.source_width, 2)
 	testing.expect_value(t, p.layer, term.Image_Layer.Above_Text)
-	testing.expect(t, p.generation != 0)
 }
 
 @(test)

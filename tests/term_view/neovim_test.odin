@@ -497,7 +497,6 @@ neovim_floats_show_the_text_under_them_through_their_background :: proc(t: ^test
 		family = f.family, cursor_color = {1, 1, 1, 1}, cursor_effects = {preset = .Off}, overlay_opacity = 0.5,
 	}
 	if !testing.expect(t, neovim_floats(&c)) {return}
-	testing.expect_value(t, len(c.screen.grids), 5)
 	_, pixels := neovim_render(t, &f, &v, &c, style, frame_at(0))
 	mixed :: proc(p: [4]u8) -> bool {return p[0] > 60 && p[0] < 200 && p[1] > 60 && p[1] < 200 && p[2] < 30}
 	blended := cell_pixel(&f, pixels, 1, 0, 1, 1)

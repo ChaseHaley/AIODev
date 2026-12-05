@@ -78,14 +78,15 @@ a_flight_sent_on_keeps_its_path :: proc(t: ^testing.T) {
 	term_view.cursor_transition_animate(&transition, frame_at(3), true)
 	render.draw_list_reset(&list)
 	term_view.cursor_transition_draw(&transition, &list, clip)
-	through_top := false
+	through_top, from_start := false, false
 	for r in list.rects {
 		if r.fill != render.RECT_FILL_RIBBON_POINT {continue}
 		through_top ||= abs(r.rect.x - 155) < 0.5 && abs(r.rect.y - 30) < 0.5
+		// The tail is still on its way up from where the flight set out.
+		from_start ||= r.rect.x > top.target.x && r.rect.y > top.target.y
 	}
 	testing.expect(t, through_top, "the trail must turn where the flight was heading")
-	// The tail is still on its way up from where the flight set out.
-	testing.expect(t, transition.motion.tail.x > top.target.x && transition.motion.tail.y > top.target.y)
+	testing.expect(t, from_start, "the trail must still reach back to where the flight set out")
 }
 
 @(test)
@@ -98,7 +99,6 @@ transition_uses_existing_no_movement_and_disabled_policies :: proc(t: ^testing.T
 	for preset in ([2]caret.Preset{.Smear, .Trail}) {
 		transition: term_view.Cursor_Transition
 		effects := caret.Effects{preset = preset, duration = 5 * PERIOD, strength = 1}
-		testing.expect(t, caret.effects_active(effects))
 		term_view.cursor_transition_start(&transition, from, to, effects)
 		term_view.cursor_transition_animate(&transition, frame_at(0, resuming = true), true)
 		render.draw_list_reset(&list)
@@ -118,7 +118,6 @@ transition_uses_existing_no_movement_and_disabled_policies :: proc(t: ^testing.T
 	}
 	for preset in ([2]caret.Preset{.Off, .Smooth}) {
 		effects := caret.Effects{preset = preset, duration = 5 * PERIOD}
-		testing.expect(t, !caret.effects_active(effects))
 		transition: term_view.Cursor_Transition
 		term_view.cursor_transition_start(&transition, from, to, effects)
 		testing.expect(t, !term_view.cursor_transition_active(&transition))

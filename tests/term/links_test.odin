@@ -79,7 +79,7 @@ osc8_links_are_read_and_scheme_filtered :: proc(t: ^testing.T) {
 	_, http_uri, http_found := term.link_at(&m, 0, 2)
 	testing.expect(t, http_found)
 	testing.expect_value(t, http_uri, "http://second.example")
-	testing.expect_value(t, len(m.spans), 2)
+	testing.expect_value(t, term.link_span_count(&m), 2)
 }
 
 @(test)
@@ -98,7 +98,7 @@ osc8_takes_precedence_over_detected_urls :: proc(t: ^testing.T) {
 	_, uri, found := term.link_at(&m, 0, 0)
 	testing.expect(t, found)
 	testing.expect_value(t, uri, "https://osc.example")
-	testing.expect_value(t, len(m.spans), 1)
+	testing.expect_value(t, term.link_span_count(&m), 1)
 
 	blocked, blocked_ok := link_source(
 		t,
@@ -111,7 +111,7 @@ osc8_takes_precedence_over_detected_urls :: proc(t: ^testing.T) {
 	blocked_map, blocked_scanned := link_map(t, blocked)
 	if !blocked_scanned {return}
 	defer term.link_map_destroy(&blocked_map)
-	testing.expect_value(t, len(blocked_map.spans), 0)
+	testing.expect_value(t, term.link_span_count(&blocked_map), 0)
 }
 
 @(test)
@@ -333,7 +333,7 @@ osc8_link_wraps_as_one_range :: proc(t: ^testing.T) {
 	_, tail_uri, tail_found := term.link_at(&m, 7, 1)
 	testing.expect(t, tail_found)
 	testing.expect_value(t, tail_uri, "https://example.com/wrap")
-	testing.expect_value(t, len(m.spans), 1)
+	testing.expect_value(t, term.link_span_count(&m), 1)
 }
 
 @(test)
@@ -355,7 +355,7 @@ osc8_link_across_a_hard_break_keeps_both_segments :: proc(t: ^testing.T) {
 	_, tail_uri, tail_found := term.link_at(&m, 0, 1)
 	testing.expect(t, tail_found)
 	testing.expect_value(t, tail_uri, "https://example.com/two")
-	testing.expect_value(t, len(m.spans), 2)
+	testing.expect_value(t, term.link_span_count(&m), 2)
 }
 
 @(test)
