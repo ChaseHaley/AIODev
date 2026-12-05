@@ -20,14 +20,12 @@ Board_Links :: struct {
 	count, serial:   int,
 }
 
-// Whether the source dropdown is open over the board.
 @(private)
 board_link_open :: proc(p: ^Editor) -> bool {
 	popup, open := p.mode.(Editor_Choice_Popup)
 	return open && popup.link
 }
 
-// The tile row whose key is `ref`, or -1.
 @(private)
 board_ref_row :: proc(p: ^Editor, ref: string) -> int {
 	if ref == "" {return -1}
@@ -37,8 +35,7 @@ board_ref_row :: proc(p: ^Editor, ref: string) -> int {
 	return -1
 }
 
-// Whether `row` is `at` or follows it, through any number of colors. A chain that never ends counts too:
-// nothing may be pointed at it.
+// A chain that never ends counts too: nothing may be pointed at it.
 @(private)
 board_follows :: proc(p: ^Editor, row, at: int) -> bool {
 	row := row
@@ -98,7 +95,6 @@ board_link_open_popup :: proc(p: ^Editor) {
 	ui.dropdown_open(&p.dropdown, board_link_choices(p, row))
 }
 
-// Takes option `index` of the open dropdown: Custom color keeps the resolved color as the color's own.
 @(private)
 board_link_choose :: proc(p: ^Editor, row: ^Editor_Row, index: int) -> Editor_Outcome {
 	l := &p.board.links
@@ -109,7 +105,6 @@ board_link_choose :: proc(p: ^Editor, row: ^Editor_Row, index: int) -> Editor_Ou
 	return .Save
 }
 
-// Saves the color the selected tile resolves to as its own, so it stops following.
 @(private)
 board_unlink :: proc(p: ^Editor) -> Editor_Outcome {
 	row := editor_row(p)
@@ -118,7 +113,6 @@ board_unlink :: proc(p: ^Editor) -> Editor_Outcome {
 	return .Save
 }
 
-// Where the inspector's source field is drawn; empty while the board is hidden.
 @(private)
 color_board_link_rect :: proc(p: ^Editor, l: Editor_Layout) -> render.Rect {
 	if !color_board_shown(p) {return {}}
@@ -126,7 +120,6 @@ color_board_link_rect :: proc(p: ^Editor, l: Editor_Layout) -> render.Rect {
 	return b.inspector.link
 }
 
-// The mark on a tile whose color follows another.
 @(private)
 board_link_badge_draw :: proc(list: ^render.Draw_List, theme: Theme, swatch: render.Rect, s: f32) {
 	size := 16 * s
@@ -136,8 +129,6 @@ board_link_badge_draw :: proc(list: ^render.Draw_List, theme: Theme, swatch: ren
 	ui.icon_draw(list, .Link, badge, theme.text, ui.ICON_INDICATOR, s)
 }
 
-// The inspector's source row: its label, the field with the color it follows (or Custom color) and,
-// while it follows one, Unlink.
 @(private)
 board_link_draw :: proc(
 	p: ^Editor,

@@ -8,7 +8,6 @@ import "cosmos:theme"
 // page looks nothing up beyond one entry per run. A zero colour (alpha 0) is none: as a background it
 // draws nothing, and as text it keeps the colour of the text around.
 
-// An element's text and the fill behind it.
 Markdown_Pair :: struct {
 	text, background: render.Color,
 }

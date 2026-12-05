@@ -208,7 +208,6 @@ Editor_Browsing :: struct {
 	selecting: bool,
 }
 
-// The selected row's control has the keyboard.
 Editor_Editing :: struct {
 	drag: Editing_Drag,
 }
@@ -417,7 +416,6 @@ Editor_Stale_Reason :: enum {
 	Refresh_Failed,
 }
 
-// The revision a page shows and saves against, and whether it fell behind the file.
 Page_Revision_State :: struct {
 	revision: Editor_Revision,
 }
@@ -426,7 +424,6 @@ editor_loaded :: proc(p: ^Editor) -> bool {
 	return p.revision != nil
 }
 
-// The text the page shows and saves against; empty for a closed page.
 editor_source :: proc(p: ^Editor) -> string {
 	switch r in p.revision {
 	case Editor_Current:
@@ -478,11 +475,9 @@ Editor :: struct {
 	using themes:                                                      Theme_Page_State,
 	strip:                                                             Theme_Strip,
 	hover_clear:                                                       bool,
-	// The pointer is over the Browse button of the hovered row.
 	hover_browse:                                                      bool,
 	// The page's run of presses, which its owner counts for the search and value fields' double clicks.
 	clicks:                                                            ui.Click_Mark,
-	// The shortcut field's capture, alternatives list and key-positions choice.
 	capture:                                                           Shortcut_Capture,
 	// A conflict chain the page shows instead of its rows, and where the page returns once it ends.
 	chain:                                                             Shortcut_Chain,
@@ -504,7 +499,6 @@ Editor :: struct {
 	// The section a search is narrowed to, plus one; zero lists every section. Each search starts
 	// at zero, and choosing the narrowed section's tab again returns to zero.
 	search_scope:                                                      int,
-	// Each section's matching rows under the search, whichever section it is narrowed to.
 	section_matches:                                                   [EDITOR_SECTION_LIMIT]int,
 	// The underline's place along the tabs, in tab slots, and whether a tab has one.
 	section_underline:                                                 ui.Motion,
@@ -543,7 +537,6 @@ Editor :: struct {
 	kept:                                                              Editor_Kept,
 	order:                                                             Editor_Order,
 	profile_positions:                                                 [dynamic]Profile_Position,
-	// The search field's record mode, and the pointer over its keyboard button.
 	keys:                                                              Key_Search,
 	keys_hover:                                                        bool,
 	// A complete chord the search names that no shortcut row uses, which Enter offers to assign.
@@ -636,7 +629,6 @@ OUTLINE_WIDTH :: 220
 OUTLINE_MIN_PAGE :: 720
 @(private)
 SECTION_TAB_WIDTH :: 112
-// The most sections a page can have.
 EDITOR_SECTION_LIMIT :: 8
 
 // Every string a row owns, in one place for editor_add's copies and editor_row_destroy's frees.
@@ -882,20 +874,17 @@ editor_scroll_lines :: proc(p: ^Editor) -> f32 {
 	return f32(p.scroll) + p.scroll_fraction
 }
 
-// Keeps the page scrolled to position `lines` as far as its current lines allow.
 editor_scroll_keep :: proc(p: ^Editor, lines: f32) {
 	to := clamp(lines, 0, max_scroll(p))
 	p.scroll = int(to)
 	p.scroll_fraction = to - f32(p.scroll)
 }
 
-// The page line under `y`; it may lie past the last item.
 @(private)
 editor_line_at :: proc(p: ^Editor, l: Editor_Layout, y: f32) -> int {
 	return int(math.floor(editor_offset_position(p, editor_scroll_offset(p) + (y - l.list.y) / l.row_height)))
 }
 
-// One past the last page line that shows, wholly or in part, in `rows` lines of page.
 @(private)
 editor_shown_end :: proc(p: ^Editor, rows: int) -> int {
 	end := editor_offset_position(p, editor_scroll_offset(p) + f32(rows))
@@ -1038,8 +1027,6 @@ editor_kept_put :: proc(p: ^Editor, kept: ^Editor_Kept) {
 	editor_kept_destroy(kept)
 }
 
-// Whether nothing on the page is mid-gesture: no popup or profile menu is open and no pointer
-// drags a field, slider, selection or row.
 editor_resting :: proc(p: ^Editor) -> bool {
 	if _, dragging := p.order.(Order_Dragging); dragging {return false}
 	switch m in p.mode {
@@ -1108,7 +1095,6 @@ editor_add :: proc(p: ^Editor, row: Editor_Row, group: string) -> runtime.Alloca
 	return err
 }
 
-// Marks a group as the profile table so its header carries the column captions.
 editor_group_table :: proc(p: ^Editor, group: string) {
 	for &g in p.groups {
 		if g.title == group {g.table = true}
@@ -1127,7 +1113,6 @@ editor_row :: proc(p: ^Editor) -> ^Editor_Row {
 	return &p.rows[p.items[p.selected].row]
 }
 
-// Whether a shortcut field, or a conflict chain's chip, records every key.
 editor_capturing :: proc(p: ^Editor) -> bool {
 	if editor_chained(p) {return shortcut_chain_recording(&p.chain)}
 	_, shortcut := p.mode.(Editor_Shortcut)
@@ -1164,14 +1149,11 @@ editor_popup :: proc(p: ^Editor) -> Editor_Popup {
 
 editor_editing :: proc(p: ^Editor) -> bool {return editor_focus(p) == .Control}
 
-// Whether the keyboard is on the font search's Show All Fonts switch.
 editor_choice_toggle_focused :: proc(p: ^Editor) -> bool {
 	_, open := p.mode.(Editor_Choice_Popup)
 	return open && p.dropdown.toggle_focus
 }
 
-// Whether the pointer holds anything on the page: a selection, a slider, a picker, a scrollbar thumb
-// or a reordering block.
 editor_dragging :: proc(p: ^Editor) -> bool {
 	if _, reordering := p.order.(Order_Dragging); reordering || p.page_drag.active || p.strip.bar_drag.active {
 		return true
@@ -1192,17 +1174,14 @@ editor_dragging :: proc(p: ^Editor) -> bool {
 	return false
 }
 
-// Whether the pointer holds the page's, the theme strip's or the dropdown's scrollbar thumb.
 editor_scrollbar_dragging :: proc(p: ^Editor) -> bool {
 	if p.page_drag.active || p.strip.bar_drag.active {return true}
 	_, open := p.mode.(Editor_Choice_Popup)
 	return open && ui.dropdown_scrollbar_held(&p.dropdown)
 }
 
-// Moves the keyboard to the search field, closing whatever the selected row had open.
 editor_browse :: proc(p: ^Editor) {editor_mode_set(p, Editor_Browsing{})}
 
-// Moves the keyboard to the selected row's control.
 editor_focus_row :: proc(p: ^Editor) {editor_mode_set(p, Editor_Editing{})}
 
 // Takes the keyboard off the search and any control, keeping what was typed into a field, as a
@@ -1243,7 +1222,6 @@ mode_shows_hint :: proc(mode: Editor_Mode) -> bool {
 	return false
 }
 
-// The resting state with the keyboard at `focus`.
 @(private)
 focus_mode :: proc(focus: Editor_Focus) -> Editor_Mode {
 	switch focus {
@@ -1285,7 +1263,6 @@ sync_color :: proc(p: ^Editor) {
 	p.hsv = {h, s, v}
 }
 
-// Leaves the selected row's control, discarding an unsaved value.
 @(private)
 stop_editing :: proc(p: ^Editor) {
 	if p.error || mode_shows_hint(p.mode) {editor_message(p, "", false)}
@@ -1302,8 +1279,6 @@ stop_editing :: proc(p: ^Editor) {
 	}
 }
 
-// Selects a page line. Whatever the previous row had open closes, keeping what was typed into its
-// field; a field keeps the keyboard when the next row can take it.
 editor_select :: proc(p: ^Editor, index: int) {
 	if !editor_process_capture(p) {return}
 	editor_keep(p)
@@ -1476,7 +1451,6 @@ word_class :: proc(word: string, fields: []string) -> fuzzy.Class {
 	return best
 }
 
-// The loosest class among the query's words, each taking its best field.
 @(private)
 words_class :: proc(query: string, fields: []string) -> fuzzy.Class {
 	loosest := fuzzy.Class.Exact
@@ -1530,7 +1504,6 @@ row_search_fields :: proc(p: ^Editor, row: ^Editor_Row, chord: bool) -> [8]strin
 	}
 }
 
-// Whether a row belongs to the page in the current expansion state, before search ranks it.
 @(private)
 row_available :: proc(p: ^Editor, row: Editor_Row) -> bool {
 	if row.motion_part in MOTION_FIELD_PARTS || row.motion_part == .Context {
@@ -1573,10 +1546,6 @@ row_shortcut_match :: proc(p: ^Editor, q: ^commands.Shortcut_Query, row: Editor_
 	return best
 }
 
-// Rebuilds the visible lines, keeping the current selection when it stays visible. A conflict chain
-// shows only its own rows. Otherwise only the rows of the best Search_Tier any row reaches are listed,
-// in page order. A query in the shortcut grammar compares shortcuts by the grammar only, and record
-// mode lists the shortcuts the recorded keys run.
 editor_rebuild :: proc(p: ^Editor) {
 	if editor_chained(p) {
 		p.free = nil
@@ -1668,7 +1637,6 @@ editor_rebuild :: proc(p: ^Editor) {
 	editor_tops_build(p)
 }
 
-// Group indices in page order: by section, then rank, then the order they were added in.
 @(private)
 editor_group_order :: proc(p: ^Editor) -> []int {
 	order := make([]int, len(p.groups), context.temp_allocator)
@@ -1686,7 +1654,6 @@ editor_group_order :: proc(p: ^Editor) -> []int {
 	return order
 }
 
-// Lists the search's matches across every section, from the top.
 editor_filter :: proc(p: ^Editor) {
 	p.search_scope = 0
 	editor_list_top(p)
@@ -1703,7 +1670,6 @@ editor_list_top :: proc(p: ^Editor) {
 	editor_select(p, first)
 }
 
-// Shows one section from its top, leaving any search, as Change Shortcut and Customize Colors do.
 editor_section_show :: proc(p: ^Editor, section: int) {
 	if section < 0 || section >= len(p.sections) {return}
 	if editor_focus(p) != .Search {editor_keep(p); stop_editing(p)}
@@ -1713,8 +1679,6 @@ editor_section_show :: proc(p: ^Editor, section: int) {
 	editor_filter(p)
 }
 
-// Choosing a section's tab: without a search it shows the section; with one it narrows the
-// matches to the section, or, chosen again, lists every section's matches again.
 editor_section_choose :: proc(p: ^Editor, section: int) {
 	if section < 0 || section >= len(p.sections) {return}
 	if !filtering(p) {editor_section_show(p, section); return}
@@ -1723,8 +1687,6 @@ editor_section_choose :: proc(p: ^Editor, section: int) {
 	editor_list_top(p)
 }
 
-// Makes a row of `section` listable before it is selected: switches the unsearched page to it,
-// or widens a search narrowed to another section.
 @(private)
 editor_section_reach :: proc(p: ^Editor, section: int) {
 	if len(p.sections) == 0 {return}
@@ -1739,7 +1701,6 @@ editor_section_reach :: proc(p: ^Editor, section: int) {
 	editor_rebuild(p)
 }
 
-// Each section's matching rows under the search.
 editor_section_counts :: proc(p: ^Editor) -> []int {
 	return p.section_matches[:min(len(p.sections), EDITOR_SECTION_LIMIT)]
 }
@@ -1751,7 +1712,6 @@ editor_profile_set_expanded :: proc(p: ^Editor, id: string) {
 	p.expanded = strings.clone(id)
 }
 
-// Opens one profile's inline editor and closes any other.
 editor_profile_expand :: proc(p: ^Editor, id: string) {
 	if id == "" {return}
 	if p.expanded != id {editor_profile_set_expanded(p, id)}
@@ -1781,7 +1741,6 @@ editor_profile_toggle :: proc(p: ^Editor, id: string) {
 	if p.expanded == id {editor_profile_collapse(p)} else {editor_profile_expand(p, id)}
 }
 
-// A table's index for a page item, counting only the `kind` blocks' first rows before it.
 @(private)
 block_index_at :: proc(p: ^Editor, item_index: int, kind: Order_Kind) -> int {
 	count := 0
@@ -1792,14 +1751,11 @@ block_index_at :: proc(p: ^Editor, item_index: int, kind: Order_Kind) -> int {
 	return count
 }
 
-// A reorderable block's first row and the inline editor rows under it, as page lines: a profile or
-// link program with its expanded editor, or a process group with its fields.
 @(private)
 Profile_Block :: struct {
 	start, count: int,
 }
 
-// Which blocks are reordering or still settling, if any are.
 @(private)
 order_kind :: proc(p: ^Editor) -> (kind: Order_Kind, ok: bool) {
 	switch o in p.order {
@@ -1822,20 +1778,17 @@ order_kind :: proc(p: ^Editor) -> (kind: Order_Kind, ok: bool) {
 	return
 }
 
-// Whether a reorder drag of `kind` holds the pointer.
 editor_order_dragging :: proc(p: ^Editor, kind: Order_Kind) -> bool {
 	_, dragging := p.order.(Order_Dragging)
 	current, _ := order_kind(p)
 	return dragging && current == kind
 }
 
-// The insertion slot a drop would save, or -1 without a reorder drag.
 editor_order_target :: proc(p: ^Editor) -> int {
 	drag, dragging := p.order.(Order_Dragging)
 	return dragging ? drag.target : -1
 }
 
-// The profile a reorder drag holds, or "".
 editor_order_profile :: proc(p: ^Editor) -> string {
 	drag, dragging := p.order.(Order_Dragging)
 	if !dragging {return ""}
@@ -1843,7 +1796,6 @@ editor_order_profile :: proc(p: ^Editor) -> string {
 	return profile.id
 }
 
-// The link program a reorder drag holds, or "".
 editor_order_opener :: proc(p: ^Editor) -> string {
 	drag, dragging := p.order.(Order_Dragging)
 	if !dragging {return ""}
@@ -1903,7 +1855,6 @@ order_settle :: proc(p: ^Editor, kind: Order_Kind) {
 	if len(p.profile_positions) > 0 {p.order = Order_Settling{kind}}
 }
 
-// Drops a reorder drag without saving: the grabbed block eases back to its own place.
 @(private)
 order_cancel :: proc(p: ^Editor) {
 	if drag, ok := order_release(p); ok {order_block_free(drag.block)}
@@ -1926,7 +1877,6 @@ order_head :: proc(row: Editor_Row, kind: Order_Kind) -> bool {
 	return false
 }
 
-// Whether `row` is one of the editor rows under the block `head` starts.
 @(private)
 order_member :: proc(row, head: Editor_Row, kind: Order_Kind) -> bool {
 	switch kind {
@@ -1944,7 +1894,6 @@ order_member :: proc(row, head: Editor_Row, kind: Order_Kind) -> bool {
 	return false
 }
 
-// The identity a block's position is kept under across a settings reload.
 @(private)
 order_block_key :: proc(head: Editor_Row, kind: Order_Kind) -> string {
 	switch kind {
@@ -1962,8 +1911,6 @@ order_block_key :: proc(head: Editor_Row, kind: Order_Kind) -> string {
 	return ""
 }
 
-// The reorderable blocks of the reordering kind in page order. An expanded block includes its
-// editor rows.
 @(private)
 profile_blocks :: proc(p: ^Editor) -> []Profile_Block {
 	blocks := make([dynamic]Profile_Block, context.temp_allocator)
@@ -1987,8 +1934,6 @@ profile_block_id :: proc(p: ^Editor, block: Profile_Block) -> string {
 	return order_block_key(p.rows[p.items[block.start].row], kind)
 }
 
-// Where block `index` belongs: its own line, or while a reorder drag is active, its line with the
-// grabbed block's lines opened at the slot the pointer is nearest.
 @(private)
 profile_block_line :: proc(p: ^Editor, blocks: []Profile_Block, index: int) -> int {
 	drag, dragging := p.order.(Order_Dragging)
@@ -2017,7 +1962,6 @@ profile_position :: proc(p: ^Editor, id: string) -> ^Profile_Position {
 	return nil
 }
 
-// The position of the block the page line at `index` belongs to, and that block's first line.
 @(private)
 profile_line_entry :: proc(p: ^Editor, index: int) -> (entry: ^Profile_Position, start: int) {
 	if len(p.profile_positions) == 0 || index < 0 || index >= len(p.items) || p.items[index].row < 0 {
@@ -2035,15 +1979,12 @@ profile_line_entry :: proc(p: ^Editor, index: int) -> (entry: ^Profile_Position,
 	return profile_position(p, order_block_key(head, kind)), start
 }
 
-// How far from its own place, as an offset in lines, the page line at `index` is drawn while rows
-// reorder. A block moves as one, by the offset of its first line.
 @(private)
 editor_line_shift :: proc(p: ^Editor, index: int) -> f32 {
 	entry, start := profile_line_entry(p, index)
 	return entry == nil ? 0 : editor_position_offset(p, entry.position.value) - editor_item_top(p, start)
 }
 
-// Whether the page line at `index` belongs to the block a reorder drag lifted, which draws on top.
 @(private)
 editor_line_lifted :: proc(p: ^Editor, index: int) -> bool {
 	entry, _ := profile_line_entry(p, index)
@@ -2071,8 +2012,6 @@ profile_positions_begin :: proc(p: ^Editor, grabbed: string) {
 	}
 }
 
-// Moves the grabbed block with the pointer and opens its slot among the others, as the tab strip
-// does. The drag's target keeps the insertion slot the drop will save.
 @(private)
 profile_drag_move :: proc(p: ^Editor, l: Editor_Layout, y: f32) -> bool {
 	drag, dragging := &p.order.(Order_Dragging)
@@ -2102,8 +2041,6 @@ profile_drag_move :: proc(p: ^Editor, l: Editor_Layout, y: f32) -> bool {
 	return true
 }
 
-// Eases reordering blocks toward their lines; returns whether the page must redraw. Positions are
-// dropped, and the reorder ends, once the drag has ended and every block has settled.
 editor_profiles_animate :: proc(p: ^Editor, enabled: bool, frame: ui.Frame_Time) -> bool {
 	if len(p.profile_positions) == 0 {return false}
 	blocks := profile_blocks(p)
@@ -2163,24 +2100,18 @@ editor_drawn_lines :: proc(p: ^Editor, l: Editor_Layout) -> []int {
 	return lines[:]
 }
 
-// Whether reordering rows are moving, or have settled after a drop and still need releasing.
 editor_profiles_animating :: proc(p: ^Editor) -> bool {
 	for entry in p.profile_positions {if ui.motion_active(entry.position) {return true}}
 	_, settling := p.order.(Order_Settling)
 	return settling && len(p.profile_positions) > 0
 }
 
-// The tab the section underline rests under: the shown section, the one a search is narrowed to,
-// or none while a search lists every section.
 @(private)
 editor_underlined_section :: proc(p: ^Editor) -> int {
 	if len(p.sections) == 0 {return -1}
 	return filtering(p) ? p.search_scope - 1 : p.section
 }
 
-// Advances everything on the page that moves: reordering rows, the theme strip and the section
-// underline, which slides between tabs as the window's tab underline does. True when the page must
-// draw again.
 editor_animate :: proc(p: ^Editor, enabled: bool, frame: ui.Frame_Time) -> bool {
 	changed := editor_profiles_animate(p, enabled, frame)
 	changed = editor_strip_animate(p, enabled, frame) || changed
@@ -2212,7 +2143,6 @@ profile_menu_shown :: proc(p: ^Editor) -> bool {
 	return shown
 }
 
-// Moves the selection by `delta` lines, passing over group headers in the direction of travel.
 @(private)
 editor_step :: proc(p: ^Editor, delta: int) {
 	if len(p.items) == 0 {return}
@@ -2230,7 +2160,6 @@ editor_step :: proc(p: ^Editor, delta: int) {
 	if index >= 0 && index < len(p.items) {editor_select(p, index)}
 }
 
-// The furthest page position, where the page's last line meets the bottom of the list.
 @(private)
 max_scroll :: proc(p: ^Editor) -> f32 {
 	if color_board_shown(p) {return f32(color_board_max_scroll(p))}
@@ -2238,7 +2167,6 @@ max_scroll :: proc(p: ^Editor) -> f32 {
 	return editor_offset_position(p, max(0, length - f32(max(1, p.visible_rows))))
 }
 
-// Scrolls the page, or the outline under the pointer, without moving the selection.
 editor_wheel :: proc(p: ^Editor, l: Editor_Layout, x, y: f32, rows: int) {
 	if profile_menu_shown(p) {ui.menu_wheel(&p.profile_menu, rows); return}
 	if c, a, open := editor_dropdown(p, l); open && ui.dropdown_contains(&p.dropdown, c, a, x, y, l.scale) {
@@ -2267,14 +2195,11 @@ editor_wheel :: proc(p: ^Editor, l: Editor_Layout, x, y: f32, rows: int) {
 	editor_scroll_by(p, -f32(rows) * PAGE_WHEEL_LINE)
 }
 
-// Scrolls the page `dip` DIPs toward its end, or toward its start when negative, without moving the
-// selection.
 editor_scroll_by :: proc(p: ^Editor, dip: f32) {
 	p.jump_group = -1
 	editor_scroll_keep(p, editor_offset_position(p, editor_scroll_offset(p) + dip / ROW_HEIGHT))
 }
 
-// The page lines of every group header, in page order; the outline lists them.
 @(private)
 outline_entries :: proc(p: ^Editor) -> []int {
 	entries := make([dynamic]int, context.temp_allocator)
@@ -2287,7 +2212,6 @@ outline_rows :: proc(l: Editor_Layout) -> int {
 	return l.outline_row_height > 0 ? int(l.outline.height / l.outline_row_height) : 0
 }
 
-// The group the page is showing: the one last chosen in the outline, otherwise the one at the top.
 editor_active_group :: proc(p: ^Editor) -> int {
 	if len(p.items) == 0 {return -1}
 	for item in p.items {if item.row < 0 && item.group == p.jump_group {return p.jump_group}}
@@ -2295,7 +2219,6 @@ editor_active_group :: proc(p: ^Editor) -> int {
 	return p.items[clamp(p.scroll, 0, len(p.items) - 1)].group
 }
 
-// Scrolls the chosen outline group's header to the top of the page and selects its first setting.
 editor_jump :: proc(p: ^Editor, entry: int) {
 	entries := outline_entries(p)
 	if entry < 0 || entry >= len(entries) {return}
@@ -2320,7 +2243,6 @@ choice_index :: proc(row: ^Editor_Row, value: string) -> int {
 	return 0
 }
 
-// What a single choice displays: its label, or the value itself.
 @(private)
 choice_label :: proc(row: ^Editor_Row, value: string) -> string {
 	if len(row.choice_labels) == 0 {return value}
@@ -2328,7 +2250,6 @@ choice_label :: proc(row: ^Editor_Row, value: string) -> string {
 	return value
 }
 
-// What a choice's field shows: a multiple choice lists the labels of its options that are on.
 @(private)
 choice_text :: proc(p: ^Editor, row: ^Editor_Row, selected: bool, value: string) -> string {
 	if row.multiple {return choice_set_label(row.choice_labels, selected ? p.choice_set : row.choice_mask)}
@@ -2403,7 +2324,6 @@ text_kind :: proc(kind: Row_Kind) -> bool {
 	)
 }
 
-// Moves the focus ring across a table row's controls.
 @(private)
 profile_control_step :: proc(p: ^Editor, row: ^Editor_Row, step: int) {
 	order: [5]Profile_Control
@@ -2447,7 +2367,6 @@ profile_activate :: proc(p: ^Editor, row: ^Editor_Row) -> Editor_Outcome {
 	return .None
 }
 
-// Activates the selected row from the keyboard: toggles flip, lists open, fields take the keyboard.
 @(private)
 activate :: proc(p: ^Editor, row: ^Editor_Row) -> Editor_Outcome {
 	switch row.kind {
@@ -2540,7 +2459,6 @@ editor_tab :: proc(p: ^Editor, row: ^Editor_Row, back: bool) -> Editor_Outcome {
 	return .Changed
 }
 
-// The next page line holding a row from `from` in `step`'s direction, or -1 when none is left.
 @(private)
 editor_tab_row :: proc(p: ^Editor, from, step: int) -> int {
 	for index := from + step; index >= 0 && index < len(p.items); index += step {
@@ -2788,7 +2706,6 @@ editor_key :: proc(p: ^Editor, raw: input.Key_Event) -> Editor_Outcome {
 	return .Changed
 }
 
-// Turns the search field's record mode on or off; turning it on moves the keyboard to the search.
 editor_key_search_toggle :: proc(p: ^Editor) -> Editor_Outcome {
 	if p.keys.state != .Off {
 		key_search_leave(&p.keys, &p.filter)
@@ -2813,10 +2730,8 @@ editor_key_search_step :: proc(p: ^Editor, step: Key_Search_Step) -> Editor_Outc
 	return .Changed
 }
 
-// Whether the page records raw keys for its search, which then come before app shortcuts.
 editor_recording :: proc(p: ^Editor) -> bool {return p.keys.state == .Recording}
 
-// The chord the empty search offers to assign, which Assign_Shortcut hands to the page owner.
 editor_free_chord :: proc(p: ^Editor) -> Maybe(input.Shortcut) {return p.free}
 
 editor_text :: proc(p: ^Editor, text: string) {
@@ -2856,14 +2771,12 @@ editor_text :: proc(p: ^Editor, text: string) {
 	}
 }
 
-// Pasted text replaces the focused field's selection up to its first line break.
 editor_paste :: proc(p: ^Editor, text: string) {
 	line := text
 	if end := strings.index_any(text, "\r\n"); end >= 0 {line = text[:end]}
 	editor_text(p, line)
 }
 
-// The selected text of the focused field, for copying.
 editor_selection :: proc(p: ^Editor) -> string {
 	if editor_chained(p) {return ""}
 	if c, _, open := editor_dropdown(p, p.fit_layout); open && c.searchable {
@@ -2880,7 +2793,6 @@ editor_selection :: proc(p: ^Editor) -> string {
 	return ""
 }
 
-// Removes the selected text of the focused field after it was copied.
 editor_cut :: proc(p: ^Editor) {
 	if editor_selection(p) == "" {return}
 	if c, _, open := editor_dropdown(p, p.fit_layout); open && c.searchable {
@@ -2898,8 +2810,6 @@ editor_cut :: proc(p: ^Editor) {
 	}
 }
 
-// Lays the page out inside a settings tab's card. A page with `sections` puts their tabs at the top
-// of the list column, beside the search on a wide page and under it on a narrow one.
 editor_layout :: proc(area: render.Rect, scale: f32, sections := false) -> Editor_Layout {
 	s := scale
 	pad := 24 * s
@@ -2942,7 +2852,6 @@ editor_layout :: proc(area: render.Rect, scale: f32, sections := false) -> Edito
 	return l
 }
 
-// One section tab, left to right along the tab bar; they share the bar once it is too narrow.
 editor_section_rect :: proc(p: ^Editor, l: Editor_Layout, section: int) -> render.Rect {
 	if l.sections.width <= 0 || section < 0 || section >= len(p.sections) {return {}}
 	width := min(SECTION_TAB_WIDTH * l.scale, l.sections.width / f32(len(p.sections)))
@@ -2955,7 +2864,6 @@ editor_section_at :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> int {
 	return -1
 }
 
-// The page's scrollbar, in the gutter right of the list; nothing when every line fits.
 editor_page_scrollbar :: proc(p: ^Editor, l: Editor_Layout) -> (bar: ui.Scrollbar, visible: bool) {
 	if editor_chained(p) {return}
 	s := l.scale
@@ -2990,14 +2898,12 @@ editor_take_track :: proc(p: ^Editor) -> (track: Editor_Track, side: ui.Scroll_S
 	return
 }
 
-// Scrolls the page so the bar's offset (pixels) is at its top.
 @(private)
 editor_page_scroll_to :: proc(p: ^Editor, l: Editor_Layout, offset: int) {
 	p.jump_group = -1
 	editor_scroll_keep(p, editor_offset_position(p, f32(offset) / l.row_height))
 }
 
-// One page of a held track press toward (x, y) on the bar `track`; see scrollbar_page.
 editor_page :: proc(
 	p: ^Editor,
 	l: Editor_Layout,
@@ -3059,7 +2965,6 @@ editor_fit :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text = nil) {
 	}
 }
 
-// The keyboard button that closes the search field, which turns record mode on and off.
 editor_keys_rect :: proc(l: Editor_Layout) -> render.Rect {
 	s := l.scale
 	return {
@@ -3070,8 +2975,6 @@ editor_keys_rect :: proc(l: Editor_Layout) -> render.Rect {
 	}
 }
 
-// The clear button inside the search field, before the keyboard button, shown while the field has
-// typed text.
 editor_clear_rect :: proc(p: ^Editor, l: Editor_Layout) -> render.Rect {
 	if len(p.filter.bytes) == 0 || p.keys.state != .Off {return {}}
 	r := editor_keys_rect(l)
@@ -3107,7 +3010,6 @@ value_box :: proc(p: ^Editor, parts: Row_Parts, text: ^ui.Text, scale: f32) -> u
 	return ui.field_box_standard(&p.value, text, parts.field, scale)
 }
 
-// The search field, narrowed to leave room for the clear button when it is shown.
 @(private)
 filter_box :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text) -> ui.Field_Box {
 	return ui.field_box_standard(&p.filter, text, filter_text_rect(p, l), l.scale)
@@ -3117,8 +3019,6 @@ editor_row_parts :: proc(p: ^Editor, l: Editor_Layout, index: int) -> Row_Parts 
 	return row_parts_at(p, l, index, index == p.selected)
 }
 
-// The parts of the row at page line `index`, laid out as if it were selected or not. A row is as
-// tall as its wrapped description; its controls stay beside its title and first description line.
 @(private)
 row_parts_at :: proc(p: ^Editor, l: Editor_Layout, index: int, selected: bool) -> Row_Parts {
 	s := l.scale
@@ -3201,35 +3101,29 @@ row_parts_at :: proc(p: ^Editor, l: Editor_Layout, index: int, selected: bool) -
 @(private)
 ITEM_INSET :: ui.CONTROL_INSET + ui.SPACE_6
 
-// Baselines for a title over a detail line, centred together in `row` with 2 DIPs between the
-// line boxes.
 stacked_baselines :: proc(row: render.Rect, first, second: ^ui.Text, scale: f32) -> (f32, f32) {
 	gap := 2 * scale
 	top := row.y + (row.height - first.line_height - gap - second.line_height) / 2
 	return top + first.ascent, top + first.line_height + gap + second.ascent
 }
 
-// The reset button at a row's right edge, shared by Settings and the palette.
 reset_slot :: proc(row: render.Rect, s: f32) -> render.Rect {
 	size := ui.HEIGHT_COMPACT * s
 	return {row.x + row.width - ui.SPACE_2 * s - size, row.y + (row.height - size) / 2, size, size}
 }
 
-// A colour swatch the height of a standard field, SPACE_2 before it.
 @(private)
 swatch_slot :: proc(field: render.Rect, s: f32) -> render.Rect {
 	size := ui.HEIGHT_STANDARD * s
 	return {field.x - ui.SPACE_2 * s - size, field.y + (field.height - size) / 2, size, size}
 }
 
-// A field's Browse button, a compact square whose right edge is `right`.
 @(private)
 browse_slot :: proc(right, cy, s: f32) -> render.Rect {
 	size := ui.HEIGHT_COMPACT * s
 	return {right - size, cy - size / 2, size, size}
 }
 
-// The table cells of the item at `index`. The editor's row rect is the only shared part.
 editor_profile_parts :: proc(p: ^Editor, l: Editor_Layout, index: int) -> Profile_Parts {
 	if index < 0 || index >= len(p.items) || p.items[index].row < 0 {return {}}
 	row := &p.rows[p.items[index].row]
@@ -3547,7 +3441,6 @@ editor_press :: proc(
 	return .Changed
 }
 
-// Continues a pointer drag; returns whether anything changed.
 editor_drag :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text, x, y: f32) -> bool {
 	if p.strip.bar_drag.active {return editor_strip_bar_drag(p, l, x, y)}
 	if p.page_drag.active {
@@ -3598,8 +3491,6 @@ editor_drag :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text, x, y: f32) -> 
 	return false
 }
 
-// Ends a pointer drag; a slider or colour drag saves the value it settled on. Dropping a profile
-// row names its ID and insertion slot.
 editor_release :: proc(p: ^Editor) -> Editor_Outcome {
 	ui.field_release(&p.filter)
 	ui.field_release(&p.value)
@@ -3643,8 +3534,6 @@ editor_pointer_cancel :: proc(p: ^Editor) {
 	_ = editor_release(p)
 }
 
-// Drops a reorder drag at its target slot. A profile or link program names its new place in a
-// request; a process group moves within the page's draft.
 @(private)
 order_drop :: proc(p: ^Editor) -> Editor_Outcome {
 	drag, dropped := order_release(p)
@@ -3682,8 +3571,6 @@ order_drop :: proc(p: ^Editor) -> Editor_Outcome {
 	return .None
 }
 
-// Hover state for row highlights and reset buttons; returns whether the page must redraw. `text`
-// measures a conflict chain's chips.
 editor_hover :: proc(p: ^Editor, l: Editor_Layout, x, y: f32, text: ^ui.Text = nil) -> bool {
 	if editor_chained(p) {return editor_chain_hover(p, l, text, x, y)}
 	if profile_menu_shown(p) {
@@ -3792,7 +3679,6 @@ editor_hover :: proc(p: ^Editor, l: Editor_Layout, x, y: f32, text: ^ui.Text = n
 	return true
 }
 
-// Drops every hover; reports whether one was shown.
 editor_hover_clear :: proc(p: ^Editor) -> (changed: bool) {
 	changed =
 		p.hover_item >= 0 || p.hover_reset >= 0 || p.hover_outline >= 0 || p.hover_clear || p.hover_browse ||
@@ -3823,7 +3709,6 @@ editor_row_control_hovered :: proc(p: ^Editor, row: ^Editor_Row, rect: render.Re
 	return item.row >= 0 && &p.rows[item.row] == row && render.rect_contains(rect, pointer.x, pointer.y)
 }
 
-// Whether the pointer is over editable text, which shows a text cursor.
 editor_over_text :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 	if profile_menu_shown(p) || editor_chained(p) {return false}
 	if color_board_shown(p) && !board_link_open(p) && render.rect_contains(l.list, x, y) {
@@ -3838,8 +3723,6 @@ editor_over_text :: proc(p: ^Editor, l: Editor_Layout, x, y: f32) -> bool {
 	return text_kind(kind) && render.rect_contains(editor_row_parts(p, l, index).field, x, y)
 }
 
-// The pointer for the page: text over editable text, a hand over anything a click changes. `text`
-// measures a conflict chain's chips.
 editor_pointer :: proc(
 	p: ^Editor,
 	l: Editor_Layout,
@@ -4184,8 +4067,6 @@ profile_add_draw :: proc(
 	)
 }
 
-// Draws a control's resting value, or for the selected row its pending value and focus. A shortcut a
-// search matched shows the matched alternative with its matched keys lit.
 @(private)
 control_draw :: proc(
 	p: ^Editor,

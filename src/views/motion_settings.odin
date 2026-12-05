@@ -179,7 +179,6 @@ motion_editor_destroy :: proc(m: ^Motion_Editor_State) {
 	m^ = {}
 }
 
-// What a built-in preset is called in the Preset list.
 @(private = "file")
 motion_preset_label :: proc(name: string) -> string {
 	switch name {
@@ -227,8 +226,6 @@ motion_spec_has :: proc(spec: settings.Motion_Spec, field: settings.Motion_Field
 	return false
 }
 
-// The Motion section after its schema rows: the preset controls, one header per context with its
-// field rows, and the user's presets.
 @(require_results)
 editor_motion_load :: proc(p: ^Editor, s: ^settings.Settings) -> runtime.Allocator_Error {
 	group := settings.group_title(MOTION_KEYS[.Panes])
@@ -270,8 +267,6 @@ editor_motion_load :: proc(p: ^Editor, s: ^settings.Settings) -> runtime.Allocat
 	return nil
 }
 
-// A context's header and its field rows. Each field shows the value in effect; `motion_inherited`
-// marks one the context leaves to its parent or the built-in fallback.
 @(private = "file", require_results)
 motion_context_rows :: proc(
 	p: ^Editor, s: ^settings.Settings, c: settings.Motion_Context, group: string,
@@ -339,7 +334,6 @@ motion_row_available :: proc(p: ^Editor, row: Editor_Row) -> bool {
 	return filtering(p) || motion_shown_needs(row) <= p.motion_expanded
 }
 
-// The contexts that must be expanded for `row` to show.
 @(private = "file")
 motion_shown_needs :: proc(row: Editor_Row) -> (needs: bit_set[settings.Motion_Context]) {
 	if row.motion_part in MOTION_FIELD_PARTS {needs += {row.motion_context}}
@@ -352,7 +346,6 @@ motion_shown_needs :: proc(row: Editor_Row) -> (needs: bit_set[settings.Motion_C
 	}
 }
 
-// Expands what `row` needs to show; true when that changed anything.
 @(private)
 motion_reveal :: proc(p: ^Editor, row: Editor_Row) -> bool {
 	if row.motion_part not_in MOTION_FIELD_PARTS && row.motion_part != .Context {return false}
@@ -415,7 +408,6 @@ editor_motion_change :: proc(p: ^Editor, reset: bool) -> (change: Motion_Change,
 	return
 }
 
-// The context's whole text with one field changed, from its own text on the header row.
 @(private = "file")
 motion_context_text :: proc(
 	p: ^Editor, row: ^Editor_Row, value: string, reset: bool,
@@ -464,7 +456,6 @@ motion_curve_count :: proc(p: ^Editor) -> int {
 	return len(MOTION_CURVES) + len(p.motion_curves)
 }
 
-// The popover's curves in list order: the built-ins, then the file's own.
 @(private)
 motion_curve_at :: proc(p: ^Editor, index: int) -> motion.Named_Curve {
 	if index < len(MOTION_CURVES) {return MOTION_CURVES[index]}
@@ -504,7 +495,6 @@ motion_curve_hold :: proc(p: ^Editor, name: string, curve: motion.Curve) {
 	p.motion_curve_name, p.motion_curve = owned, curve
 }
 
-// Opens the curve popover on the row's curve, highlighted in the list.
 @(private)
 motion_popover_open :: proc(p: ^Editor, row: ^Editor_Row) {
 	editor_mode_set(p, Editor_Curve_Popup{})
@@ -526,7 +516,6 @@ motion_popover_carry :: proc(to, from: ^Editor, row: ^Editor_Row, draft: bool) {
 	to.motion_curve_edited = true
 }
 
-// Makes the listed curve the context's curve; the popover stays open on it.
 @(private)
 motion_curve_choose :: proc(p: ^Editor, index: int) -> Editor_Outcome {
 	if index < 0 || index >= motion_curve_count(p) {return .None}
@@ -539,7 +528,6 @@ motion_curve_choose :: proc(p: ^Editor, index: int) -> Editor_Outcome {
 	return .Save
 }
 
-// A new user curve for the context, starting from the shown curve when it is of the same kind.
 @(private = "file")
 motion_curve_new :: proc(p: ^Editor, spring: bool) -> Editor_Outcome {
 	curve := p.motion_curve
@@ -559,7 +547,6 @@ motion_point :: proc(area: render.Rect, low, high, t, value: f32) -> [2]f32 {
 	return {area.x + area.width * t, area.y + area.height * (high - value) / (high - low)}
 }
 
-// Where progress `value` at time `t` lands in the popover's plot.
 motion_plot_point :: proc(plot: render.Rect, t, value: f32) -> [2]f32 {
 	return motion_point(plot, MOTION_PLOT_LOW, MOTION_PLOT_HIGH, t, value)
 }
@@ -591,7 +578,6 @@ motion_curve_pick :: proc(p: ^Editor, c: Curve_Parts, drag: Curve_Drag, x, y: f3
 	p.motion_curve_edited = true
 }
 
-// Right-aligned under the Curve field, flipped above the row when the page has no room below.
 @(private)
 motion_popover_rect :: proc(parts: Row_Parts, page: render.Rect, scale: f32) -> render.Rect {
 	s := scale
@@ -632,7 +618,6 @@ motion_curve_parts :: proc(popup: render.Rect, spring: bool, scale: f32) -> Curv
 	return c
 }
 
-// What a press at x, y in the popover reaches; `option` is the list index under an Option.
 @(private)
 motion_popup_hit :: proc(
 	p: ^Editor, popup: render.Rect, x, y, scale: f32,
@@ -678,7 +663,6 @@ motion_popup_hit :: proc(
 @(private)
 editor_motion_popup_press :: proc(p: ^Editor, popup: render.Rect, x, y, scale: f32) -> Editor_Outcome {
 	target, option := motion_popup_hit(p, popup, x, y, scale)
-	// A press anywhere but the name field ends naming without renaming.
 	if curve, open := p.mode.(Editor_Curve_Popup); open && curve.naming && target != .Name {
 		editor_mode_set(p, Editor_Curve_Popup{})
 	}
@@ -708,7 +692,6 @@ editor_motion_popup_press :: proc(p: ^Editor, popup: render.Rect, x, y, scale: f
 	return .Changed
 }
 
-// Starts editing the shown user curve's name in the popover, all of it selected.
 @(private = "file")
 motion_curve_naming :: proc(p: ^Editor) {
 	if settings.motion_curve_builtin(p.motion_curve_name) {return}
@@ -725,7 +708,6 @@ editor_motion_popup_drag :: proc(p: ^Editor, popup: render.Rect, drag: Curve_Dra
 	return p.motion_curve != before
 }
 
-// Highlights the listed curve under the pointer.
 @(private)
 editor_motion_popup_hover :: proc(p: ^Editor, popup: render.Rect, x, y, scale: f32) -> bool {
 	target, option := motion_popup_hit(p, popup, x, y, scale)
@@ -792,7 +774,6 @@ editor_motion_key :: proc(p: ^Editor, row: ^Editor_Row, e: input.Key_Event) -> (
 	return .None, false
 }
 
-// A header press expands or collapses it; a press on the Curve field opens the popover.
 editor_motion_press :: proc(
 	p: ^Editor, row: ^Editor_Row, parts: Row_Parts, x, y: f32,
 ) -> (Editor_Outcome, bool) {
@@ -808,14 +789,12 @@ editor_motion_press :: proc(
 	return .None, false
 }
 
-// Only a field the context sets has a reset.
 editor_motion_parts :: proc(row: ^Editor_Row, parts: Row_Parts) -> Row_Parts {
 	result := parts
 	if row.motion_part not_in MOTION_FIELD_PARTS || row.motion_inherited {result.reset = {}}
 	return result
 }
 
-// `steps` segments of the curve across `area`, its values from `low` at the bottom to `high` at the top.
 @(private = "file")
 motion_curve_line :: proc(
 	list: ^render.Draw_List, curve: motion.Curve, area: render.Rect,
@@ -842,7 +821,6 @@ motion_spark_rect :: proc(x, cy, s: f32) -> render.Rect {
 	return {x, cy - MOTION_SPARK_HEIGHT / 2 * s, MOTION_SPARK_WIDTH * s, MOTION_SPARK_HEIGHT * s}
 }
 
-// The Curve row's field: the curve's sparkline and name, like a choice.
 @(private)
 motion_curve_field_draw :: proc(
 	p: ^Editor, row: ^Editor_Row, parts: Row_Parts, selected: bool,
@@ -867,7 +845,6 @@ motion_curve_field_draw :: proc(
 	return ui.draw_text(&input_text, list, name, x, baseline, theme.text, max(1, chevron.x - ui.SPACE_1 * s - x))
 }
 
-// Draws a Motion row: a context header, or a labelled control whose inherited value is faint.
 editor_motion_draw :: proc(
 	p: ^Editor, index: int, parts: Row_Parts, selected, reset_hovered: bool,
 	list: ^render.Draw_List, text: ^ui.Text, theme: Theme, page: render.Rect, pointer: [2]f32, scale: f32,
@@ -904,8 +881,6 @@ editor_motion_draw :: proc(
 	return .Ok
 }
 
-// A context header: chevron, title and description, and on the right a summary of the values in
-// effect with the curve's sparkline, faint when the context sets none of them.
 @(private = "file")
 motion_header_draw :: proc(
 	p: ^Editor, index: int, parts: Row_Parts,
@@ -930,8 +905,6 @@ motion_header_draw :: proc(
 	return ui.draw_text(&small, list, row.description, h.x, detail_baseline, theme.muted, h.limit)
 }
 
-// Where a context header's parts go in `r`: its chevron, the summary of the values in effect
-// (written into `buffer`) with the curve's sparkline, and the column its title and description share.
 @(private)
 Motion_Header :: struct {
 	chevron, spark:      render.Rect,
@@ -976,7 +949,6 @@ motion_header_layout :: proc(
 	return
 }
 
-// The curve list with sparklines, and the shown curve's plot with its handles or bounce slider.
 @(private)
 editor_motion_popup_draw :: proc(
 	p: ^Editor, l: Editor_Layout, popup: render.Rect,
@@ -1057,8 +1029,6 @@ editor_motion_popup_draw :: proc(
 	return ui.text_button_draw(list, text, theme, c.new_spring, "New spring", false, s, pointer)
 }
 
-// The shown curve's name: a field while naming, else its name, with Delete for the file's own curves.
-// A built-in says so and has neither.
 @(private = "file")
 motion_curve_name_draw :: proc(
 	p: ^Editor, c: Curve_Parts, list: ^render.Draw_List, text: ^ui.Text, theme: Theme, pointer: [2]f32, s: f32,

@@ -13,7 +13,6 @@ Hidden_Pane :: struct {
 	icon:   ui.Icon,
 	glyph:  string,
 	atlas:  render.Rect,
-	// A pane the view shows.
 	shown:  bool,
 }
 
@@ -35,13 +34,11 @@ HIDDEN_PANES_MAP_WIDTH :: f32(340)
 HIDDEN_PANES_CELL_GAP :: f32(2)
 @(private = "file")
 HIDDEN_PANES_DOT :: f32(6)
-// The widest a tab's tick over a place grows, and the tallest it stands on the map.
 @(private = "file")
 HIDDEN_PANES_TICK :: f32(24)
 @(private = "file")
 HIDDEN_PANES_TICK_HEIGHT :: f32(5)
 
-// Where a cell of `size` lands inside `area`, `gap` short of its neighbours.
 @(private = "file")
 hidden_panes_place :: proc(area: render.Rect, r: render.Rect, gap: f32) -> render.Rect {
 	return {
@@ -52,9 +49,6 @@ hidden_panes_place :: proc(area: render.Rect, r: render.Rect, gap: f32) -> rende
 	}
 }
 
-// The glyph inside `box`: the shown panes filled in the accent, a pane with a status outlined in its
-// colour, the rest outlined faintly, and over each place with tabs a tick per tab, its shown tab's filled.
-// `open` draws the box pressed while the map shows.
 hidden_panes_glyph_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -84,8 +78,6 @@ hidden_panes_glyph_draw :: proc(
 	}
 }
 
-// A tick per tab of `place` along `strip`, left to right, `gap` apart and at most HIDDEN_PANES_TICK wide:
-// the shown tab's filled, in the accent while the view shows the place, the others outlined faintly.
 @(private = "file")
 hidden_panes_ticks_draw :: proc(
 	list: ^render.Draw_List,
@@ -109,7 +101,6 @@ hidden_panes_ticks_draw :: proc(
 	}
 }
 
-// Over each place with tabs in the map, a tick per tab across its strip, its shown tab's filled.
 hidden_panes_map_places :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -127,9 +118,6 @@ hidden_panes_map_places :: proc(
 	}
 }
 
-// The map under the glyph `box`, its right edge just past the glyph's, kept inside a `width` by `height`
-// window. Inside its padding it has the shape of the tiled `area`, narrowing when the window has too little
-// room below the glyph.
 hidden_panes_map_rect :: proc(box: render.Rect, area: [2]f32, width, height, scale: f32) -> render.Rect {
 	pad := ui.SPACE_2 * scale
 	inset := ui.SPACE_1 * scale
@@ -144,14 +132,12 @@ hidden_panes_map_rect :: proc(box: render.Rect, area: [2]f32, width, height, sca
 	return {x, y, size.x, size.y}
 }
 
-// The map's area inside its padding, which the tiled area's fractions fill.
 @(private = "file")
 hidden_panes_map_inner :: proc(surface: render.Rect, scale: f32) -> render.Rect {
 	pad := ui.SPACE_2 * scale
 	return {surface.x + pad, surface.y + pad, max(0, surface.width - 2 * pad), max(0, surface.height - 2 * pad)}
 }
 
-// The map's cell for each of `panes`, in order.
 hidden_panes_map_cells :: proc(surface: render.Rect, panes: []Hidden_Pane, scale: f32, out: []render.Rect) {
 	inner := hidden_panes_map_inner(surface, scale)
 	for pane, i in panes {
@@ -177,7 +163,6 @@ hidden_panes_map_open :: proc(
 	return true
 }
 
-// The height of the label band across a card's top.
 @(private = "file")
 hidden_panes_band_height :: proc(text: ^ui.Text, scale: f32) -> f32 {
 	return ui.text_styled(text, .Detail).line_height + 2 * ui.SPACE_1 * scale
@@ -189,13 +174,10 @@ hidden_panes_card_preview :: proc(text: ^ui.Text, card: render.Rect, scale: f32)
 	return {card.x, card.y + band, card.width, card.height - band}
 }
 
-// A card's corner radius.
 hidden_panes_card_radius :: proc(card: render.Rect, scale: f32) -> f32 {
 	return min(ui.RADIUS_CONTROL * scale, card.width / 2, card.height / 2)
 }
 
-// Finishes the map over the previews: each card's label, the pane's badge, title and status dot on a band
-// across its top, then the shown pane's accent ring and the hovered pane's ring.
 hidden_panes_map_labels :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,

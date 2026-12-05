@@ -28,7 +28,6 @@ Description_Wrap :: struct {
 	lines:       [DESCRIPTION_LINES][2]i32,
 }
 
-// Re-wraps `s` to `width` when the width or type size changed; true when its line count changed.
 @(private)
 description_wrap :: proc(w: ^Description_Wrap, small: ^ui.Text, s: string, width: f32) -> bool {
 	if w.width == width && w.size == small.size_px {return false}
@@ -47,7 +46,6 @@ description_wrap :: proc(w: ^Description_Wrap, small: ^ui.Text, s: string, width
 	return w.count != count
 }
 
-// Measures a description that stays on one line at `width`; true when it had been wrapped before.
 @(private)
 description_one_line :: proc(w: ^Description_Wrap, small: ^ui.Text, s: string, width: f32) -> bool {
 	if w.width == width && w.size == small.size_px && w.count == 0 {return false}
@@ -56,8 +54,6 @@ description_one_line :: proc(w: ^Description_Wrap, small: ^ui.Text, s: string, w
 	return wrapped
 }
 
-// Draws a description on the lines it was wrapped to, the first on `baseline`. One that was never
-// wrapped draws on one line, ending in an ellipsis when it is too wide.
 @(private)
 description_draw :: proc(
 	small: ^ui.Text, list: ^render.Draw_List, row: ^Editor_Row, x, baseline, width: f32, color: render.Color,
@@ -73,15 +69,11 @@ description_draw :: proc(
 	return .Ok
 }
 
-// The top ROW_HEIGHT of a row: its title, first description line and control, wherever the
-// rest of its description wraps to.
 @(private)
 row_band :: proc(r: render.Rect, s: f32) -> render.Rect {
 	return {r.x, r.y, r.width, min(r.height, ROW_HEIGHT * s)}
 }
 
-// Where a row's title and description start: settings sit one step in from their group heading, a
-// profile's or link program's fields one more, and a Motion field one more per context level.
 @(private)
 row_text_x :: proc(row: ^Editor_Row, r: render.Rect, s: f32) -> f32 {
 	x := r.x + ITEM_INSET * s
@@ -135,11 +127,9 @@ editor_wrap_fit :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text) {
 	if changed {editor_tops_build(p)}
 }
 
-// Measures where every page line starts from the rows' wrapped descriptions. A conflict chain
-// lists its rows one line each.
+// A conflict chain lists its rows one line each.
 @(private)
 editor_tops_build :: proc(p: ^Editor) {
-	// Without room for them every line counts as one, as on a page never wrapped.
 	if resize(&p.tops, len(p.items) + 1) != nil {clear(&p.tops); return}
 	chained := editor_chained(p)
 	top: f32
@@ -161,13 +151,11 @@ editor_item_top :: proc(p: ^Editor, index: int) -> f32 {
 	return index >= n ? p.tops[n] + f32(index - n) : p.tops[index]
 }
 
-// How many lines page line `index` takes up.
 @(private)
 editor_item_lines :: proc(p: ^Editor, index: int) -> f32 {
 	return editor_item_top(p, index + 1) - editor_item_top(p, index)
 }
 
-// A page position, page line plus the fraction of it scrolled past, as an offset in lines.
 @(private)
 editor_position_offset :: proc(p: ^Editor, position: f32) -> f32 {
 	index := int(math.floor(position))
@@ -175,7 +163,6 @@ editor_position_offset :: proc(p: ^Editor, position: f32) -> f32 {
 	return top + (position - f32(index)) * (editor_item_top(p, index + 1) - top)
 }
 
-// The page position at an offset in lines: the inverse of editor_position_offset.
 @(private)
 editor_offset_position :: proc(p: ^Editor, offset: f32) -> f32 {
 	n := len(p.items)
@@ -189,15 +176,11 @@ editor_offset_position :: proc(p: ^Editor, offset: f32) -> f32 {
 	return f32(low) + (offset - p.tops[low]) / (p.tops[low + 1] - p.tops[low])
 }
 
-// How far the page is scrolled, as an offset in lines.
 @(private)
 editor_scroll_offset :: proc(p: ^Editor) -> f32 {
 	return editor_position_offset(p, editor_scroll_lines(p))
 }
 
-// Where the row at page line `index` draws its description, and whether that cuts it short: past
-// the line cap, ellipsized on one line, or faded out at the end of a table column. A row showing a
-// note or an error in its place shows no description.
 @(private)
 editor_description_box :: proc(
 	p: ^Editor, l: Editor_Layout, index: int, text: ^ui.Text,
@@ -243,13 +226,10 @@ editor_description_box :: proc(
 		if !row.wrap.cut {return}
 	}
 	shown := ui.text_width(&small, row.description)
-	// A column narrower than the ellipsis still draws the ellipsis.
 	drawn := max(min(shown, width), ui.text_width(&small, ui.ELLIPSIS))
 	return {x, baseline - small.ascent, drawn, small.line_height}, shown > width
 }
 
-// The full description of the row the pointer rests on while that row shows it cut short, for the
-// window's tooltip; "" otherwise.
 editor_description_tooltip :: proc(p: ^Editor) -> string {
 	if p.hover_description < 0 || p.hover_description >= len(p.items) {return ""}
 	item := p.items[p.hover_description]

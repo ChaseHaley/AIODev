@@ -36,7 +36,6 @@ KEY_SEARCH_WAITING :: "Press a shortcut"
 KEY_SEARCH_HELD :: "+ any key"
 @(private)
 KEY_SEARCH_LEADER :: "then a key"
-// What the list says before a chord is recorded, or when a recorded one runs nothing.
 KEY_SEARCH_EMPTY_HINT :: "Press a shortcut. Hold modifiers to list theirs; press the leader for its keys."
 KEY_SEARCH_NO_MATCH :: "No command uses this shortcut"
 
@@ -51,8 +50,6 @@ key_search_active :: proc(k: ^Key_Search) -> bool {return k.state != .Off}
 
 key_search_start :: proc(k: ^Key_Search) {k^ = {state = .Recording}}
 
-// Takes the raw key while recording: recording needs the physical key and the leader. Bare Esc and
-// Alt+K leave; bare Backspace clears what was recorded; everything else is recorded.
 key_search_record :: proc(
 	k: ^Key_Search, raw: input.Key_Event, leader: Maybe(input.Shortcut),
 ) -> Key_Search_Step {
@@ -90,8 +87,6 @@ key_search_recorded_key :: proc(
 	return
 }
 
-// Leaves record mode. Recorded keys become their typed form, which a text search reads as the same keys;
-// with nothing recorded the text typed before stays.
 key_search_leave :: proc(k: ^Key_Search, field: ^ui.Text_Field) {
 	buffer: [commands.SHORTCUT_TEXT_CAP]u8
 	if text := commands.key_press_text(k.press, buffer[:]); text != "" {ui.field_set(field, text)}
@@ -102,7 +97,6 @@ key_search_match :: proc(k: ^Key_Search, shortcut: input.Shortcut) -> commands.S
 	return commands.key_press_match(k.press, shortcut)
 }
 
-// The keyboard button at the right of a search field: selected while the field records keys.
 key_search_button_draw :: proc(
 	list: ^render.Draw_List,
 	theme: Theme,
@@ -124,8 +118,6 @@ key_search_tooltip :: proc(k: ^Key_Search) -> string {
 	return k.state == .Off ? "Search by pressing a shortcut" : "Search by typing"
 }
 
-// Draws the recorded keys as keycaps from the left of `area`, centred on it, with what recording still
-// waits for; the field's text styling sizes them. Caps take the accent edge while recording.
 key_search_draw :: proc(
 	k: ^Key_Search,
 	list: ^render.Draw_List,

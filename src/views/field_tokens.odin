@@ -60,7 +60,6 @@ token_width :: proc(text: ^ui.Text, token: Filter_Token, s: f32) -> f32 {
 	)
 }
 
-// Where byte `at` sits, in pixels from the left edge of the text before any scrolling.
 @(private = "file")
 token_x :: proc(f: ^ui.Text_Field, tokens: []Filter_Token, text: ^ui.Text, s: f32, at: int) -> f32 {
 	value := ui.field_string(f)
@@ -76,13 +75,11 @@ token_x :: proc(f: ^ui.Text_Field, tokens: []Filter_Token, text: ^ui.Text, s: f3
 	return pen + ui.text_width(text, value[from:at])
 }
 
-// How far the text scrolls left to keep the caret in `available` pixels.
 @(private = "file")
 token_scroll :: proc(f: ^ui.Text_Field, tokens: []Filter_Token, text: ^ui.Text, s, available: f32) -> f32 {
 	return max(0, token_x(f, tokens, text, s, f.cursor) - available)
 }
 
-// The pill at `x` from the text's left edge, scroll included, and whether the point is on its ×.
 @(private = "file")
 token_hit :: proc(
 	f: ^ui.Text_Field, tokens: []Filter_Token, text: ^ui.Text, s, x: f32,
@@ -102,7 +99,6 @@ token_hit :: proc(
 	return -1, false
 }
 
-// The caret offset nearest to `x` from the text's left edge: inside a pill it is the nearer of its two edges.
 @(private = "file")
 token_offset :: proc(f: ^ui.Text_Field, tokens: []Filter_Token, text: ^ui.Text, s, x: f32) -> int {
 	value := ui.field_string(f)
@@ -128,7 +124,6 @@ token_offset :: proc(f: ^ui.Text_Field, tokens: []Filter_Token, text: ^ui.Text, 
 	return in_text(value, text, from, len(value), pen, x)
 }
 
-// The caret offset for a press or drag at screen `x` in a token field's box.
 filter_field_offset :: proc(box: ui.Field_Box, tokens: []Filter_Token, x: f32) -> int {
 	if len(box.field.bytes) == 0 {return 0}
 	text := ui.text_styled(box.text, box.style)
@@ -137,7 +132,6 @@ filter_field_offset :: proc(box: ui.Field_Box, tokens: []Filter_Token, x: f32) -
 	return token_offset(box.field, tokens, &text, box.scale, x - frame.x + scroll)
 }
 
-// The token under screen `x` in the box and whether the point is on its ×; -1 when there is none.
 filter_field_token_at :: proc(
 	box: ui.Field_Box,
 	tokens: []Filter_Token,
@@ -150,7 +144,6 @@ filter_field_token_at :: proc(
 	return token_hit(box.field, tokens, &text, box.scale, x - frame.x + scroll)
 }
 
-// Where token `index` is drawn in the box: its pill, as the draw places it.
 filter_field_token_rect :: proc(box: ui.Field_Box, tokens: []Filter_Token, index: int) -> render.Rect {
 	if index < 0 || index >= len(tokens) {return {}}
 	text := ui.text_styled(box.text, box.style)
@@ -170,7 +163,6 @@ token_parts :: proc(text: ^ui.Text, pill: render.Rect, s: f32) -> (at, close: re
 	return
 }
 
-// Where token `index` draws its @ and its ×, for the verification state.
 filter_field_token_marks :: proc(
 	box: ui.Field_Box, tokens: []Filter_Token, index: int,
 ) -> (
@@ -182,7 +174,6 @@ filter_field_token_marks :: proc(
 	return token_parts(&text, pill, box.scale)
 }
 
-// One pill: a fill that dims while the token is off, its name (struck through while off) and the ×.
 @(private = "file")
 token_draw :: proc(
 	list: ^render.Draw_List,
@@ -221,7 +212,6 @@ token_draw :: proc(
 	return .Ok
 }
 
-// The text between the tokens, and the pills when `pills`, from `origin`; `ink` colours the text.
 @(private = "file")
 token_content :: proc(
 	box: ui.Field_Box,
@@ -259,7 +249,6 @@ token_content :: proc(
 	return ui.draw_text(text, list, value[from:], pen, baseline, ink, max(1, limit - pen))
 }
 
-// Draws the field's text with each token as a pill, clipped to the box, with the selection and the caret.
 filter_field_draw :: proc(
 	box: ui.Field_Box,
 	tokens: []Filter_Token,

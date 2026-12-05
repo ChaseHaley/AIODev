@@ -12,8 +12,7 @@ Editor_Chain_View :: struct {
 	scroll: int,
 }
 
-// Whether the page shows a conflict chain instead of its rows. The search, outline, summary and
-// Reset to Defaults are hidden meanwhile.
+// The search, outline, summary and Reset to Defaults are hidden meanwhile.
 editor_chained :: proc(p: ^Editor) -> bool {return shortcut_chain_active(&p.chain)}
 
 // The shortcut rows as a conflict check reads them; temporary.
@@ -27,15 +26,12 @@ editor_shortcut_book :: proc(p: ^Editor) -> []Shortcut_Command {
 	return book[:]
 }
 
-// Names the commands holding the chord the selected row's capture recorded last.
 @(private)
 editor_shortcut_check :: proc(p: ^Editor, row: ^Editor_Row) {
 	if row.shortcut_mode != .Alternatives {return}
 	shortcut_capture_check(&p.capture, editor_shortcut_book(p), row.key)
 }
 
-// Applies the selected row's capture as a chain: the page shows the row and every command holding
-// the chord it recorded, until no chord among them is held twice.
 @(private)
 editor_chain_open :: proc(p: ^Editor, row: ^Editor_Row) {
 	key, clone_error := strings.clone(row.key)
@@ -61,7 +57,6 @@ editor_chain_open :: proc(p: ^Editor, row: ^Editor_Row) {
 	editor_chain_sync(p)
 }
 
-// The context line, then each member's row in chain order: member `m` is item m + 1.
 @(private)
 editor_chain_items :: proc(p: ^Editor) {
 	clear(&p.items)
@@ -76,8 +71,6 @@ editor_chain_items :: proc(p: ^Editor) {
 	editor_tops_build(p)
 }
 
-// Lists the chain's rows and follows its selection, keeping it on the page; a row the chain just
-// appended is brought into view.
 @(private)
 editor_chain_sync :: proc(p: ^Editor) {
 	editor_chain_items(p)
@@ -92,8 +85,6 @@ editor_chain_sync :: proc(p: ^Editor) {
 	p.scroll = clamp(p.scroll, 0, int(max_scroll(p)))
 }
 
-// Ends the conflict chain, dropping whatever it did not save, and returns the page to its search,
-// selected row and scroll from before the chain.
 editor_chain_close :: proc(p: ^Editor) {
 	if !editor_chained(p) {return}
 	view := p.chain_view
@@ -132,7 +123,6 @@ editor_chain_right :: proc(row: render.Rect, scale: f32) -> f32 {
 	return row.x + row.width - ui.SPACE_2 * scale
 }
 
-// The row of member `member` and where its chips end, while it is on the page.
 editor_chain_row :: proc(
 	p: ^Editor,
 	l: Editor_Layout,
@@ -195,8 +185,6 @@ editor_chain_pointer :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text, x, y:
 	return false
 }
 
-// The page while chained: Cancel · Esc in place of the summary, the context line, each member's row
-// with its chips and the "Used by" line under a recording chip.
 @(private)
 editor_chain_draw :: proc(
 	p: ^Editor,
@@ -242,7 +230,6 @@ editor_chain_draw :: proc(
 			baseline, theme.text,
 		                       max(1, left - ui.SPACE_4 * s - x)); result != .Ok {return result}
 	}
-	// The line under a recording chip is drawn over the next row's top margin, after every row.
 	if chain.recording >= 0 {
 		if row, right, shown := editor_chain_row(p, l, chain.recording); shown {
 			top := row.y + (row.height + ui.HEIGHT_COMPACT * s) / 2 + ui.SPACE_1 * s

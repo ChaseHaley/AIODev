@@ -40,7 +40,6 @@ MARKDOWN_STYLE_DEFAULT :: Markdown_Style {
 	column            = 720,
 }
 
-// The style the settings describe, with the fonts the app loaded for them.
 markdown_style_from :: proc(
 	s: settings.Markdown_Settings,
 	family, semibold, code: font.Family,
@@ -251,7 +250,6 @@ Markdown_View :: struct {
 	failed:     bool,
 	// Each face's ASCII glyphs as found so far; see face_glyph. Reset whenever the faces change.
 	ascii:      [Markdown_Face][128]Ascii_Glyph,
-	// The edit caret's motion between frames.
 	caret:      ui.Field_Caret,
 }
 
@@ -272,7 +270,6 @@ layout_append :: proc(v: ^Markdown_View, array: ^[dynamic]$T, value: T) {
 	if _, err := append(array, value); err != nil {v.failed = true}
 }
 
-// Where a view sits in its pane.
 Markdown_Geometry :: struct {
 	area:             render.Rect,
 	left, top, width: f32,
@@ -286,7 +283,6 @@ markdown_view_destroy :: proc(v: ^Markdown_View) {
 	v^ = {}
 }
 
-// `column` is the reading column's widest in DIPs, the markdown.text_width setting; zero fills the pane.
 markdown_geometry :: proc(
 	area: render.Rect,
 	scale: f32,
@@ -457,8 +453,6 @@ items_collect :: proc(v: ^Markdown_View, doc: ^markdown.Document, block: markdow
 	}
 }
 
-// Wraps `v.items` to `width` and places the lines from `y`, returning the y below them. The marker
-// hangs to the left of the first line.
 @(private = "file")
 flow :: proc(
 	v: ^Markdown_View,
@@ -658,7 +652,6 @@ layout_bands :: proc(v: ^Markdown_View, doc: ^markdown.Document, index: int, x, 
 	}
 }
 
-// The space reading puts above `block`, which follows `previous`.
 @(private = "file")
 reading_gap :: proc(v: ^Markdown_View, block, previous: markdown.Block) -> f32 {
 	line := v.faces[.Body].line_height
@@ -885,7 +878,6 @@ layout_table :: proc(
 	return end, y
 }
 
-// The scrollable height, including the space above and below the column.
 markdown_total :: proc(v: ^Markdown_View) -> int {
 	return int(math.ceil(v.height)) + int(2 * ui.SPACE_4 * v.scale)
 }
@@ -896,17 +888,14 @@ markdown_scroll_by :: proc(v: ^Markdown_View, delta, visible: int) -> bool {
 	return v.scroll != before
 }
 
-// Where the page is drawn scrolled to: `scroll` plus what of a glide is left, in whole pixels.
 markdown_scroll_shown :: proc(v: ^Markdown_View) -> f32 {
 	return math.round(f32(v.scroll) + v.glide)
 }
 
-// One line of reading text, the unit keys and the wheel scroll by.
 markdown_line :: proc(v: ^Markdown_View) -> int {
 	return max(1, int(v.faces[.Body].line_height))
 }
 
-// The first line whose band reaches below `y`.
 @(private = "file")
 line_at :: proc(v: ^Markdown_View, y: f32) -> int {
 	low, high := 0, len(v.lines)
@@ -922,7 +911,6 @@ local_point :: proc(v: ^Markdown_View, g: Markdown_Geometry, x, y: f32) -> (lx, 
 	return x - g.left, y - g.top + markdown_scroll_shown(v)
 }
 
-// The line nearest a point: within the band holding it, the one the point is closest to.
 @(private = "file")
 nearest_line :: proc(v: ^Markdown_View, lx, ly: f32) -> int {
 	if len(v.lines) == 0 {return -1}
@@ -943,7 +931,6 @@ nearest_line :: proc(v: ^Markdown_View, lx, ly: f32) -> int {
 	return best
 }
 
-// The text offset under a point, for placing a selection end.
 markdown_offset_at :: proc(
 	v: ^Markdown_View,
 	doc: ^markdown.Document,
@@ -982,7 +969,6 @@ offset_at_local :: proc(v: ^Markdown_View, doc: ^markdown.Document, lx, ly: f32)
 	return offset
 }
 
-// The link index under a point, or -1.
 markdown_link_at :: proc(v: ^Markdown_View, g: Markdown_Geometry, x, y: f32) -> int {
 	lx, ly := local_point(v, g, x, y)
 	for index := line_at(v, ly); index < len(v.lines) && v.lines[index].band_top <= ly; index += 1 {
@@ -996,20 +982,17 @@ markdown_link_at :: proc(v: ^Markdown_View, g: Markdown_Geometry, x, y: f32) -> 
 	return -1
 }
 
-// Where a heading's fold chevron stands, left of the line, in the view's own coordinates.
 @(private = "file")
 fold_box :: proc(v: ^Markdown_View, line: Line) -> render.Rect {
 	size := (ui.ICON_INDICATOR + ui.SPACE_1) * v.scale
 	return {line.left - size - ui.SPACE_1 * v.scale, line.top + (line.height - size) / 2, size, size}
 }
 
-// Whether line `index` starts its block, so a heading's chevron goes beside it.
 @(private = "file")
 block_starts :: proc(v: ^Markdown_View, index: int) -> bool {
 	return index == 0 || v.lines[index - 1].block != v.lines[index].block
 }
 
-// The heading whose line is under a point, or -1, and whether the point is on its fold chevron.
 markdown_fold_at :: proc(
 	v: ^Markdown_View,
 	doc: ^markdown.Document,
@@ -1034,7 +1017,6 @@ markdown_fold_at :: proc(
 	return block, on_chevron
 }
 
-// The headings whose sections are collapsed, by block, and the one whose chevron the pointer shows.
 Markdown_Folds :: struct {
 	folded: []bool,
 	hover:  int,
@@ -1099,15 +1081,11 @@ markdown_caret_at :: proc(
 	return
 }
 
-// The top and height of line `index`, whole: of a gap that holds the caret, the gap itself rather than
-// the caret's own height.
 markdown_line_band :: proc(v: ^Markdown_View, index: int) -> (top, height: f32) {
 	line := v.lines[index]
 	return line.top, line.height
 }
 
-// The cell a caret at text offset `offset` occupies, in the view's own coordinates: the character under
-// it, or a space at the end of a line, one line tall. See markdown_caret_at.
 markdown_caret_cell :: proc(
 	v: ^Markdown_View,
 	doc: ^markdown.Document,
@@ -1168,13 +1146,10 @@ markdown_row_edges :: proc(
 	return start, end, true
 }
 
-// The text offset nearest a point in the view's own coordinates, as markdown_caret_at gives them, for
-// moving a caret up and down lines.
 markdown_offset_near :: proc(v: ^Markdown_View, doc: ^markdown.Document, lx, ly: f32) -> int {
 	return offset_at_local(v, doc, lx, ly)
 }
 
-// Scrolls just enough to show a rect in the view's own coordinates, as a caret that moves does.
 markdown_scroll_to_show :: proc(v: ^Markdown_View, rect: render.Rect, visible: int) -> bool {
 	inset := ui.SPACE_4 * v.scale
 	top, bottom := int(rect.y + inset), int(math.ceil(rect.y + rect.height + inset))
@@ -1198,7 +1173,6 @@ markdown_selection_clear :: proc(v: ^Markdown_View) {
 	v.anchor, v.head = 0, 0
 }
 
-// A press at `offset` starts a new selection unless `extend` keeps the anchor; a drag extends.
 markdown_select_at :: proc(v: ^Markdown_View, offset: int, extend: bool) {
 	if !extend {v.anchor = offset}
 	v.head = offset
@@ -1208,7 +1182,6 @@ markdown_select_all :: proc(v: ^Markdown_View, doc: ^markdown.Document) {
 	v.anchor, v.head = 0, len(doc.text)
 }
 
-// The top and bottom of the lines showing text from `start` to `end`, in the view's own coordinates.
 @(private = "file")
 range_band :: proc(v: ^Markdown_View, start, end: int) -> (top, bottom: f32, found: bool) {
 	top, bottom = max(f32), min(f32)
@@ -1259,7 +1232,6 @@ markdown_scroll_align :: proc(
 	return markdown_scroll_by(v, target - v.scroll, visible)
 }
 
-// The top of the first line showing `offset` or text after it, in the view's own coordinates.
 markdown_offset_top :: proc(v: ^Markdown_View, offset: int) -> (top: f32, found: bool) {
 	for line in v.lines {
 		for i in 0 ..< line.run_count {
@@ -1269,8 +1241,6 @@ markdown_offset_top :: proc(v: ^Markdown_View, offset: int) -> (top: f32, found:
 	return 0, false
 }
 
-// Scrolls the line showing `offset` to the top of a viewport `visible` high, with the page's own
-// margin above it, as a jump to a heading does.
 markdown_scroll_to_offset :: proc(v: ^Markdown_View, offset, visible: int) -> bool {
 	top, found := markdown_offset_top(v, offset)
 	return found && markdown_scroll_by(v, int(top) - v.scroll, visible)
@@ -1283,7 +1253,6 @@ Markdown_Find :: struct {
 	foreground, background, selected_background: render.Color,
 }
 
-// The first match that ends after `offset`.
 @(private = "file")
 match_after :: proc(matches: []markdown.Match, offset: int) -> int {
 	low, high := 0, len(matches)
@@ -1409,7 +1378,6 @@ run_background :: proc(c: ^Markdown_Colors, run: Run) -> (fill: render.Color, fi
 	return
 }
 
-// Draws what the viewport shows, clipped to the pane's content.
 markdown_draw :: proc(
 	v: ^Markdown_View,
 	doc: ^markdown.Document,

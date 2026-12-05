@@ -3,7 +3,6 @@ package views
 import "core:strings"
 import "cosmos:ui"
 
-// The selected row's choices as the shared dropdown shows them.
 editor_dropdown_choices :: proc(p: ^Editor, row: ^Editor_Row) -> ui.Dropdown_Choices {
 	if popup, open := p.mode.(Editor_Choice_Popup); open && popup.link {return board_link_choices(p, row)}
 	return {
@@ -19,8 +18,6 @@ editor_dropdown_choices :: proc(p: ^Editor, row: ^Editor_Row) -> ui.Dropdown_Cho
 	}
 }
 
-// The selected row's open dropdown and where it opens: under the row's field, inside the page. It
-// has no field while the row is scrolled out of view. ok is false when no dropdown is open.
 @(private)
 editor_dropdown :: proc(
 	p: ^Editor,
@@ -41,7 +38,6 @@ editor_dropdown :: proc(
 	return editor_dropdown_choices(p, row), a, true
 }
 
-// Saves the highlighted option, or flips it in a multiple choice.
 @(private)
 choice_choose :: proc(p: ^Editor, row: ^Editor_Row) -> Editor_Outcome {
 	index := ui.dropdown_highlighted(&p.dropdown, editor_dropdown_choices(p, row))
@@ -63,7 +59,6 @@ editor_choice_set :: proc(p: ^Editor) -> u32 {
 	return p.choice_set
 }
 
-// Flips one option and saves at once, leaving the popup open for the next option.
 @(private)
 choice_set_toggle :: proc(p: ^Editor, index: int) -> Editor_Outcome {
 	p.choice_set ~= 1 << u32(index)
@@ -71,7 +66,6 @@ choice_set_toggle :: proc(p: ^Editor, index: int) -> Editor_Outcome {
 	return .Save
 }
 
-// What a multiple choice's field shows: the labels of the options `mask` has on, or None.
 @(private)
 choice_set_label :: proc(labels: []string, mask: u32) -> string {
 	if mask == 0 {return "None"}
@@ -84,8 +78,7 @@ choice_set_label :: proc(labels: []string, mask: u32) -> string {
 	return strings.to_string(b)
 }
 
-// A multiple choice's marks as the dropdown takes them, parallel to its `count` choices: which
-// options `mask` has on. Allocated from the temp allocator.
+// Allocated from the temp allocator.
 @(private)
 choice_marks :: proc(mask: u32, count: int) -> []bool {
 	marks := make([]bool, count, context.temp_allocator)

@@ -6,7 +6,6 @@ import "cosmos:ui"
 HEADER_HEIGHT :: ui.HEIGHT_TOOLBAR
 @(private = "file")
 HEADER_TITLE_MINIMUM :: f32(40)
-// A header status pill's room around its text: SPACE_2, the glyph, SPACE_1, SPACE_2.
 HEADER_STATUS_PAD :: ui.SPACE_2 + ui.ICON_INDICATOR + ui.SPACE_1 + ui.SPACE_2
 
 // A header's geometry for its owner's button set E, whose order runs left to right.
@@ -43,14 +42,12 @@ Header_Button :: struct {
 	selected, danger, disabled: bool,
 }
 
-// A hairline with SPACE_1 either side.
 @(private = "file")
 header_divider :: proc(next: render.Rect, panel_y, panel_height, scale: f32) -> render.Rect {
 	height := min(ui.ICON_BUTTON * scale, panel_height)
 	return {next.x - ui.SPACE_1 * scale - scale, panel_y + (panel_height - height) / 2, scale, height}
 }
 
-// Whether a divider follows `action`: it is separated and some shown button comes after it.
 @(private = "file")
 header_divided :: proc(action: $E, shown, separated: bit_set[E]) -> bool {
 	if action not_in separated || action not_in shown {return false}
@@ -58,7 +55,6 @@ header_divided :: proc(action: $E, shown, separated: bit_set[E]) -> bool {
 	return false
 }
 
-// The width of the `shown` buttons, with a gap after each one a divider follows.
 @(private = "file")
 header_buttons_width :: proc(shown, separated: bit_set[$E], button, gap: f32) -> f32 {
 	width: f32
@@ -190,20 +186,18 @@ header_status_update :: proc(m: ^ui.Motion, aside, enabled: bool, frame: ui.Fram
 	return ui.motion_update(m, frame)
 }
 
-// The width of a header's program status pill for `status_text`: SPACE_2 at its ends, then the glyph,
-// SPACE_1, and the text.
+// The width of a header's program status pill for `status_text`.
 header_status_width :: proc(text: ^ui.Text, status_text: string, scale: f32) -> f32 {
 	small := ui.text_styled(text, .Detail)
 	return ui.text_width(&small, status_text) + HEADER_STATUS_PAD * scale
 }
 
-// The width of a header's mode pill for `label`, inset SPACE_2 at its ends.
+// The width of a header's mode pill for `label`.
 header_mode_width :: proc(text: ^ui.Text, label: string, scale: f32) -> f32 {
 	small := ui.text_styled(text, .Detail)
 	return ui.text_width(&small, label) + 2 * ui.SPACE_2 * scale
 }
 
-// Draws a header row laid out by header_layout over the card at `area`.
 header_draw :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,
@@ -327,7 +321,6 @@ header_draw :: proc(
 	return .Ok
 }
 
-// Draws the laid-out buttons, then the divider; stops at a full draw list.
 @(private = "file")
 header_buttons_draw :: proc(
 	list: ^render.Draw_List,

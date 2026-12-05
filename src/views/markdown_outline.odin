@@ -27,7 +27,6 @@ BAR_THICKNESS :: f32(2)
 BAR_PITCH :: f32(8)
 @(private = "file")
 BAR_PITCH_MIN :: f32(4)
-// The bars start this far from the page's left edge.
 @(private = "file")
 OUTLINE_INSET :: ui.SPACE_4
 // The strip that opens the panel: wider than the bars so the pointer finds them easily.
@@ -67,8 +66,6 @@ Markdown_Outline :: struct {
 	scroll:      f32,
 }
 
-// Where the bars sit: `count` bars `pitch` apart down from `top`, starting at `left`, inside the strip
-// that opens the panel.
 Markdown_Outline_Column :: struct {
 	strip:      render.Rect,
 	left, top:  f32,
@@ -87,8 +84,6 @@ markdown_outline_destroy :: proc(o: ^Markdown_Outline) {
 	o^ = {}
 }
 
-// Collects the document's headings and the tops of their lines, once per layout of the view. `doc` is
-// the document the view was laid out for.
 markdown_outline_sync :: proc(o: ^Markdown_Outline, v: ^Markdown_View, doc: ^markdown.Document) {
 	if o.layout == v.layouts {return}
 	o.layout, o.top_level, o.panel_width, o.scroll = v.layouts, 0, 0, 0
@@ -103,7 +98,6 @@ markdown_outline_sync :: proc(o: ^Markdown_Outline, v: ^Markdown_View, doc: ^mar
 			text, start = text[span.end - span.start:], span.end
 		}
 		if text == "" {continue}
-		// Headings come in document order, so each one's line is at or after the previous one's.
 		for line < len(v.lines) && !line_reaches(v, line, start) {line += 1}
 		top := line < len(v.lines) ? v.lines[line].top : v.height
 		if _, err := append(&o.headings, Markdown_Outline_Heading{start, start + len(text), block.level, top});
@@ -116,7 +110,6 @@ markdown_outline_sync :: proc(o: ^Markdown_Outline, v: ^Markdown_View, doc: ^mar
 	}
 }
 
-// Whether line `index` shows `offset` or text after it, as markdown_offset_top asks.
 @(private = "file")
 line_reaches :: proc(v: ^Markdown_View, index, offset: int) -> bool {
 	line := v.lines[index]
@@ -126,8 +119,6 @@ line_reaches :: proc(v: ^Markdown_View, index, offset: int) -> bool {
 	return false
 }
 
-// The heading of the section being read: the last one whose line is at or above the top of the page as
-// scrolled, or the first when none is yet. -1 without headings.
 markdown_outline_current :: proc(o: ^Markdown_Outline, v: ^Markdown_View) -> int {
 	if len(o.headings) == 0 {return -1}
 	limit := f32(v.scroll) + CURRENT_SLACK * v.scale
@@ -139,8 +130,6 @@ markdown_outline_current :: proc(o: ^Markdown_Outline, v: ^Markdown_View) -> int
 	return max(0, low - 1)
 }
 
-// Where the bars go on a page at `g`. Not shown without headings, or when the page is too narrow for
-// the bars to stay clear of the text column.
 markdown_outline_column :: proc(
 	o: ^Markdown_Outline,
 	g: Markdown_Geometry,
@@ -181,7 +170,6 @@ markdown_outline_bar_heading :: proc(o: ^Markdown_Outline, column: Markdown_Outl
 	return bar * len(o.headings) / column.count
 }
 
-// The bar standing for `heading`: the last one whose heading is at or before it.
 markdown_outline_heading_bar :: proc(
 	o: ^Markdown_Outline,
 	column: Markdown_Outline_Column,
@@ -203,7 +191,6 @@ markdown_outline_bar_rect :: proc(
 	return {column.left, y, length, thickness}
 }
 
-// The bar nearest a point on the strip, or -1 off it.
 markdown_outline_bar_at :: proc(column: Markdown_Outline_Column, x, y: f32) -> int {
 	if !render.rect_contains(column.strip, x, y) {return -1}
 	return clamp(int(math.floor((y - column.top) / column.pitch)), 0, column.count - 1)
@@ -219,8 +206,6 @@ heading_indent :: proc(o: ^Markdown_Outline, heading: Markdown_Outline_Heading, 
 	return f32(max(0, heading.level - o.top_level)) * PANEL_INDENT * scale
 }
 
-// The panel hanging right of the strip in `area`, centred on the bars and kept inside the area. Its
-// width fits the widest heading, measured the first time after a layout.
 markdown_outline_panel :: proc(
 	o: ^Markdown_Outline,
 	doc: ^markdown.Document,
@@ -268,7 +253,6 @@ markdown_outline_row_rect :: proc(
 	}
 }
 
-// The row under a point, -1 on the panel's padding; `inside` is whether the point is on the panel.
 markdown_outline_row_at :: proc(
 	o: ^Markdown_Outline,
 	panel: Markdown_Outline_Panel,
@@ -288,7 +272,6 @@ markdown_outline_scrollable :: proc(panel: Markdown_Outline_Panel) -> bool {
 	return panel.content > panel.rect.height
 }
 
-// Scrolls the panel's rows by `delta` pixels, as far as they go; false when nothing moved.
 @(private = "file")
 scroll_by :: proc(o: ^Markdown_Outline, panel: Markdown_Outline_Panel, delta: f32) -> bool {
 	before := o.scroll
@@ -306,15 +289,12 @@ markdown_outline_wheel :: proc(
 	return scroll_by(o, panel, -f32(rows) * PANEL_ROW * scale)
 }
 
-// Scrolls the panel so row `row` sits in its middle, as far as the rows allow.
 markdown_outline_reveal :: proc(o: ^Markdown_Outline, panel: Markdown_Outline_Panel, row: int, scale: f32) {
 	height := PANEL_ROW * scale
 	o.scroll = 0
 	scroll_by(o, panel, f32(row) * height - (panel.rect.height - height) / 2)
 }
 
-// Draws the bars over the page at `g` and, while `open`, the panel. `hovered` is the heading under the
-// pointer, or -1.
 markdown_outline_draw :: proc(
 	o: ^Markdown_Outline,
 	v: ^Markdown_View,
