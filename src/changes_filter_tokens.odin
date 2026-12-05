@@ -42,7 +42,7 @@ changes_settings_applied :: proc(app: ^App) {
 		if readable {changes_filter_forget_removed(pane)}
 		changes_filter_changed(pane)
 	}
-	for w in app.windows {w.dirty = true}
+	mark_all_dirty(app)
 }
 
 // Takes the tokens that were resolved to a saved filter the library no longer has out of the pane's field,

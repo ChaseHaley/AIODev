@@ -1167,7 +1167,7 @@ document_pick_chosen :: proc(app: ^App, w: ^Window, content: layout.Content, pat
 @(private = "file")
 documents_changed :: proc(app: ^App) {
 	layout_state_touch(app)
-	for window in app.windows {window.dirty = true}
+	mark_all_dirty(app)
 }
 
 @(private = "file")

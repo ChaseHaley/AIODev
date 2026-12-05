@@ -18,7 +18,7 @@ window_notices_sync :: proc(app: ^App) {
 	if app.notice_window == id {return}
 	app.notice_window = id
 	ui.notices_pointer_cancel(&app.notices, host.clock_now(&app.clock), app.animations)
-	for w in app.windows {w.dirty = true}
+	mark_all_dirty(app)
 }
 
 @(private = "file")
@@ -64,9 +64,7 @@ notice_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> bo
 	if e.button == .Left {
 		hit := notice_hit(app, w, f32(e.x), f32(e.y))
 		dismissed, acted := ui.notices_release(&app.notices, ui.notice_hit_button(hit), app.animations)
-		if dismissed {
-			for window in app.windows {window.dirty = true}
-		}
+		if dismissed {mark_all_dirty(app)}
 		if acted == u32(Notice_Key.Shortcut_Undo) {shortcut_undo(app)}
 	}
 	_ = ui.notices_hover(&app.notices, {})
