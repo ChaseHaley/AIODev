@@ -15,7 +15,6 @@ import "core:strings"
 import "core:sync"
 import "core:thread"
 import "core:time"
-import "core:unicode/utf8"
 import "cosmos:host"
 
 // Everything about recorded turns that needs git runs on one thread of its own, so no frame waits for
@@ -27,8 +26,6 @@ Job_Begin :: struct {
 	pane_key:   string,
 	session:    turns.Session,
 	directory:  string,
-	// Files a hook already named as edited, absolute or relative to `directory`.
-	paths:      []string,
 	started:    i64,
 	// The prompt a hook reported, else the status report's title; may be empty.
 	title:      string,
@@ -329,9 +326,6 @@ TW_HIGHLIGHT_GROUP :: 32
 @(private = "file")
 TW_RESULT_BLOCK :: 256 * mem.Kilobyte
 
-@(private = "file")
-TW_STORE :: "store.git"
-
 // One file's change within a turn or between turns: the content before the first change and after the
 // latest. Both ids belong to the worker allocator.
 @(private)
@@ -573,7 +567,7 @@ turn_worker_create :: proc(
 		free(worker, allocator)
 		return nil
 	}
-	tw_slashes(directory)
+	turns.git_slashes(directory)
 	worker.allocator = allocator
 	host.inbox_init(&worker.results, platform != nil ? host.waker_platform(platform) : {}, allocator)
 	worker.directory = directory
@@ -757,14 +751,6 @@ turn_result_destroy :: proc(result: ^Turn_Result) {
 	result^ = nil
 }
 
-@(private = "file")
-tw_slashes :: proc(path: string) {
-	bytes := transmute([]u8)path
-	for &b in bytes {
-		if b == '\\' {b = '/'}
-	}
-}
-
 // Runs on a watch's own thread, so it only signals.
 @(private = "file")
 tw_wake :: proc "contextless" (data: rawptr) {
@@ -781,13 +767,6 @@ tw_now_ms :: proc() -> i64 {
 tw_dup :: proc(text: string, allocator: mem.Allocator) -> (string, bool) {
 	cloned, err := strings.clone(text, allocator)
 	return cloned, err == nil
-}
-
-@(private = "file")
-tw_copy :: proc(text: string, allocator: mem.Allocator) -> (string, turns.Error) {
-	cloned, err := strings.clone(text, allocator)
-	if err != nil {return "", .Out_Of_Memory}
-	return cloned, .None
 }
 
 @(private = "file")
@@ -840,7 +819,6 @@ tw_job_dup :: proc(job: Turn_Job, allocator: mem.Allocator) -> (dup: Turn_Job, o
 		c.pane_key = tw_dup(j.pane_key, allocator) or_return
 		c.session = tw_session_dup(j.session, allocator) or_return
 		c.directory = tw_dup(j.directory, allocator) or_return
-		c.paths = tw_dup_all(j.paths, allocator) or_return
 		c.ack = tw_dup(j.ack, allocator) or_return
 		c.transcript = tw_dup(j.transcript, allocator) or_return
 		c.title = tw_dup(j.title, allocator) or_return
@@ -920,7 +898,6 @@ tw_job_free_begin :: proc(job: ^Job_Begin, allocator: mem.Allocator) {
 	delete(job.pane_key, allocator)
 	tw_session_free(&job.session, allocator)
 	delete(job.directory, allocator)
-	tw_free_all(job.paths, allocator)
 	delete(job.ack, allocator)
 	delete(job.transcript, allocator)
 	delete(job.title, allocator)
@@ -1233,11 +1210,6 @@ tw_ack :: proc(path: string) {
 }
 
 @(private = "file")
-tw_text_valid :: proc(path: string) -> bool {
-	return utf8.valid_string(path) && strings.index_byte(path, 0) < 0
-}
-
-@(private = "file")
 tw_git_internal :: proc(path: string) -> bool {
 	if path == ".git" || strings.has_prefix(path, ".git/") {return true}
 	return strings.contains(path, "/.git/") || strings.has_suffix(path, "/.git")
@@ -1273,7 +1245,7 @@ tw_absolute :: proc(directory, path: string) -> (string, bool) {
 	if os.is_absolute_path(path) {used = parts[1:]}
 	absolute, err := strings.join(used, "/", context.temp_allocator)
 	if err != nil {return "", false}
-	tw_slashes(absolute)
+	turns.git_slashes(absolute)
 	return absolute, true
 }
 
@@ -1357,15 +1329,14 @@ tw_store_existing :: proc(state: ^Tw_State, key: string) -> ^Tw_Store {
 		return store if os.is_directory(store.store.directory) else nil
 	}
 	allocator := state.allocator
-	directory, directory_error := strings.join({state.directory, key}, "/", allocator)
-	if directory_error != nil {return nil}
-	if !os.is_directory(directory) {
+	directory, directory_error := turns.store_directory(state.directory, key, allocator)
+	if directory_error != .None || !os.is_directory(directory) {
 		delete(directory, allocator)
 		return nil
 	}
-	git_dir, git_error := strings.join({directory, TW_STORE}, "/", allocator)
+	git_dir, git_error := turns.store_git_dir(directory, allocator)
 	store: ^Tw_Store
-	if git_error == nil {store = tw_store_new(state, key)}
+	if git_error == .None {store = tw_store_new(state, key)}
 	if store == nil {
 		delete(directory, allocator)
 		delete(git_dir, allocator)
@@ -1378,20 +1349,21 @@ tw_store_existing :: proc(state: ^Tw_State, key: string) -> ^Tw_Store {
 	return store
 }
 
-// The path of a segment file in the store, or of the segments directory when `name` is empty.
-@(private = "file")
-tw_segment_path :: proc(store: ^Tw_Store, name: string, allocator: mem.Allocator) -> string {
-	if name == "" {return strings.join({store.store.directory, turns.SEGMENTS_NAME}, "/", allocator)}
-	return strings.join({store.store.directory, turns.SEGMENTS_NAME, name}, "/", allocator)
-}
-
 // Reads the segment files once; saved segments are added to the cache from then on. A file that cannot
 // be read is skipped, so one bad file never hides the rest.
 @(private = "file")
 tw_store_load :: proc(state: ^Tw_State, store: ^Tw_Store) {
 	if store.loaded {return}
 	allocator := state.allocator
-	directory := tw_segment_path(store, "", context.temp_allocator)
+	directory, directory_error := turns.store_segment_path(
+		store.store.directory,
+		"",
+		context.temp_allocator,
+	)
+	if directory_error != .None {
+		log.warnf("could not name the segments of %q", store.store.directory)
+		return
+	}
 	files, read_error := os.read_all_directory_by_path(directory, allocator)
 	if read_error != nil {
 		if read_error == .Not_Exist {
@@ -1454,8 +1426,12 @@ tw_store_live :: proc(state: ^Tw_State, store: ^Tw_Store) -> bool {
 tw_id_taken :: proc(stores: []^Tw_Store, id: u64) -> bool {
 	name := turns.segment_file_name(id, context.temp_allocator)
 	for store in stores {
-		path := tw_segment_path(store, name, context.temp_allocator)
-		if os.exists(path) {return true}
+		path, path_error := turns.store_segment_path(
+			store.store.directory,
+			name,
+			context.temp_allocator,
+		)
+		if path_error != .None || os.exists(path) {return true}
 	}
 	return false
 }
@@ -1467,6 +1443,18 @@ tw_next_id :: proc(state: ^Tw_State, stores: []^Tw_Store) -> u64 {
 	for tw_id_taken(stores, id) {id += 1}
 	state.last_id = id
 	return id
+}
+
+// The recorded change of one path's net change in `worktree`.
+@(private = "file", require_results)
+tw_change :: proc(worktree, path: string, net: Tw_Net) -> turns.Change {
+	return {
+		worktree = worktree,
+		path = path,
+		before = net.before,
+		after = net.after,
+		shared = net.shared,
+	}
 }
 
 @(private = "file")
@@ -1567,6 +1555,19 @@ tw_segment_save :: proc(state: ^Tw_State, store: ^Tw_Store, segment: ^turns.Segm
 	return err
 }
 
+// Saves a finished segment in `store` and records the store as saved.
+@(private = "file")
+tw_segment_record :: proc(
+	state: ^Tw_State,
+	store: ^Tw_Store,
+	segment: ^turns.Segment,
+	saved: ^[dynamic]string,
+) -> turns.Error {
+	err := tw_segment_save(state, store, segment)
+	if err == .None {append(saved, store.key)}
+	return err
+}
+
 @(private = "file")
 tw_segment_write :: proc(state: ^Tw_State, store: ^Tw_Store, segment: turns.Segment) -> turns.Error {
 	temp := context.temp_allocator
@@ -1583,7 +1584,11 @@ tw_segment_write :: proc(state: ^Tw_State, store: ^Tw_Store, segment: turns.Segm
 		return .Failed
 	}
 	name := turns.segment_file_name(segment.id, temp)
-	path := tw_segment_path(store, name, temp)
+	path, path_error := turns.store_segment_path(store.store.directory, name, temp)
+	if path_error != .None {
+		log.warn("a segment's path cannot be named")
+		return .Failed
+	}
 	partial := strings.concatenate({path, ".tmp"}, temp)
 	if write_error := os.write_entire_file(partial, text); write_error != nil {
 		log.errorf("could not write %q: %v", partial, write_error)
@@ -1822,7 +1827,7 @@ tw_head :: proc(
 	if output.code != 0 {return "", .None}
 	head := strings.trim_space(string(output.stdout))
 	if head == "" || !turns.oid_valid(head) {return "", .None}
-	return tw_copy(head, allocator)
+	return turns.git_clone(head, allocator)
 }
 
 @(private = "file")
@@ -1880,7 +1885,7 @@ tw_tree_oids :: proc(
 			index, wanted := at[record[tab + 1:]]
 			fields := strings.split(record[:tab], " ", context.temp_allocator)
 			if !wanted || len(fields) != 3 || fields[1] != "blob" {continue}
-			oids[index] = tw_copy(fields[2], allocator) or_return
+			oids[index] = turns.git_clone(fields[2], allocator) or_return
 		}
 	}
 	return oids, .None
@@ -1896,7 +1901,7 @@ tw_root_baseline :: proc(state: ^Tw_State, root: ^Tw_Root) -> turns.Error {
 	states := turns.dirty_paths(worktree, temp, state.cancel) or_return
 	paths := make([dynamic]string, 0, len(states), temp)
 	for item in states {
-		if tw_text_valid(item.path) && !tw_git_internal(item.path) {append(&paths, item.path)}
+		if turns.text_valid(item.path) && !tw_git_internal(item.path) {append(&paths, item.path)}
 	}
 	kept := turns.keep_unignored(worktree, paths[:], temp, state.cancel) or_return
 	oids := turns.hash_paths(root.store.store, worktree, kept, temp, state.cancel) or_return
@@ -1988,7 +1993,7 @@ tw_root_create_lazy :: proc(
 	defer if err != .None {tw_root_destroy(state, fresh)}
 	fresh.lazy = true
 	if listed {fresh.followed_at = time.to_unix_nanoseconds(time.now())}
-	fresh.base = tw_copy(base, state.allocator) or_return
+	fresh.base = turns.git_clone(base, state.allocator) or_return
 	fresh.watch = tw_watch_add(state, repository.worktree)
 	fresh.since = tw_now_ms()
 	fresh.store, err = tw_store_open(state, repository)
@@ -2059,7 +2064,7 @@ tw_root_upgrade :: proc(state: ^Tw_State, root: ^Tw_Root) -> turns.Error {
 	states := turns.dirty_paths(worktree, temp, state.cancel) or_return
 	paths := make([dynamic]string, 0, len(states), temp)
 	for item in states {
-		if tw_text_valid(item.path) && !tw_git_internal(item.path) && item.path not_in root.known {
+		if turns.text_valid(item.path) && !tw_git_internal(item.path) && item.path not_in root.known {
 			append(&paths, item.path)
 		}
 	}
@@ -2194,7 +2199,7 @@ tw_listed_head :: proc(state: ^Tw_State, root: ^Tw_Root) -> (head: turns.Oid, fo
 tw_root_settle :: proc(state: ^Tw_State, root: ^Tw_Root) -> turns.Error {
 	head, found := tw_listed_head(state, root)
 	if !found {return tw_root_set_base(state, root)}
-	base := tw_copy(head, state.allocator) or_return
+	base := turns.git_clone(head, state.allocator) or_return
 	delete(root.base, state.allocator)
 	root.base = base
 	return .None
@@ -2218,7 +2223,7 @@ tw_family_sync :: proc(
 	known := tw_family_known(state, repository.key)
 	if !known {
 		if !create {return listed, .None}
-		key, key_error := tw_copy(repository.key, state.allocator)
+		key, key_error := turns.git_clone(repository.key, state.allocator)
 		if key_error != .None {return listed, key_error}
 		if _, append_error := append(&state.families, key); append_error != nil {
 			delete(key, state.allocator)
@@ -2431,7 +2436,7 @@ tw_drain_paths :: proc(state: ^Tw_State, root: ^Tw_Root, candidates: []string) -
 	seen := make(map[string]struct{}, len(candidates), temp)
 	paths := make([dynamic]string, 0, len(candidates), temp)
 	for path in candidates {
-		if path == "" || path in seen || tw_git_internal(path) || !tw_text_valid(path) {continue}
+		if path == "" || path in seen || tw_git_internal(path) || !turns.text_valid(path) {continue}
 		seen[path] = {}
 		full := strings.join({worktree, path}, "/", temp)
 		nested := false
@@ -2511,16 +2516,7 @@ tw_between_save :: proc(state: ^Tw_State, root: ^Tw_Root, now: i64, saved: ^[dyn
 	changes := make([dynamic]turns.Change, 0, len(root.pending), context.temp_allocator)
 	for path, net in root.pending {
 		if net.before == net.after {continue}
-		append(
-			&changes,
-			turns.Change {
-				worktree = root.repository.worktree,
-				path = path,
-				before = net.before,
-				after = net.after,
-				shared = net.shared,
-			},
-		)
+		append(&changes, tw_change(root.repository.worktree, path, net))
 	}
 	ended := max(now, root.since)
 	if len(changes) > 0 {
@@ -2532,8 +2528,7 @@ tw_between_save :: proc(state: ^Tw_State, root: ^Tw_Root, now: i64, saved: ^[dyn
 			ended   = ended,
 			changes = changes[:],
 		}
-		tw_segment_save(state, root.store, &segment) or_return
-		append(saved, root.store.key)
+		tw_segment_record(state, root.store, &segment, saved) or_return
 	}
 	tw_net_clear(&root.pending, state.allocator)
 	root.since = ended
@@ -2940,9 +2935,6 @@ tw_begin :: proc(state: ^Tw_State, job: Job_Begin) {
 	if job.directory != "" {
 		tw_attach_directory(state, open, job.directory, job.started, &saved, &failure)
 	}
-	for path in job.paths {
-		tw_attach_path(state, open, job.directory, path, job.started, &saved, &failure)
-	}
 	tw_links_read(state)
 	tw_claims_release(state)
 	// A Begin of a turn already open, as a later status report sends, keeps its id and start.
@@ -3126,13 +3118,7 @@ tw_end :: proc(state: ^Tw_State, job: Job_End) {
 				append(
 					&stamped,
 					Tw_Stamped {
-						change = {
-							worktree = root.repository.worktree,
-							path = path,
-							before = net.before,
-							after = net.after,
-							shared = net.shared,
-						},
+						change = tw_change(root.repository.worktree, path, net),
 						stamp = net.stamp,
 					},
 				)
@@ -3154,9 +3140,7 @@ tw_end :: proc(state: ^Tw_State, job: Job_End) {
 			sources   = job.sources,
 			changes   = changes,
 		}
-		save_error := tw_segment_save(state, store, &segment)
-		tw_note(&failure, save_error)
-		if save_error == .None {append(&saved, store.key)}
+		tw_note(&failure, tw_segment_record(state, store, &segment, &saved))
 	}
 	for root in involved {
 		presence := tw_presence_find(root, open)
@@ -3230,15 +3214,15 @@ tw_query_fill :: proc(
 ) -> turns.Error {
 	temp := context.temp_allocator
 	repository := turns.repository_find(job.directory, temp, state.cancel) or_return
-	result.repository = tw_copy(repository.key, arena) or_return
-	result.worktree = tw_copy(repository.worktree, arena) or_return
+	result.repository = turns.git_clone(repository.key, arena) or_return
+	result.worktree = turns.git_clone(repository.worktree, arena) or_return
 	tw_drain_open(state, repository.key)
 	store := tw_store_existing(state, repository.key)
 	if store == nil {return .None}
 	tw_store_load(state, store)
 	now := tw_now_ms()
 	lives := tw_lives(state, repository.key, now)
-	result.main_worktree = tw_copy(tw_main_worktree(repository), arena) or_return
+	result.main_worktree = turns.git_clone(tw_main_worktree(repository), arena) or_return
 	agents := tw_agents(store, lives, now, result.main_worktree, arena) or_return
 	result.agents = agents
 
@@ -3257,7 +3241,7 @@ tw_query_fill :: proc(
 	// Open turns come first: nothing saved is newer.
 	for index, i in shown {
 		live := &lives[index]
-		title := tw_copy(live.segment.title, arena) or_return
+		title := turns.git_clone(live.segment.title, arena) or_return
 		added, removed := tw_live_measure(state, store, live^)
 		rows[i] = {
 			id      = live.segment.id,
@@ -3273,7 +3257,7 @@ tw_query_fill :: proc(
 	}
 	for index, i in order {
 		segment := &store.segments[index]
-		title := tw_copy(segment.title, arena) or_return
+		title := turns.git_clone(segment.title, arena) or_return
 		rows[len(shown) + i] = {
 			id        = segment.id,
 			kind      = segment.kind,
@@ -3378,14 +3362,7 @@ tw_lives :: proc(state: ^Tw_State, key: string, now: i64) -> []Tw_Live {
 			for path, net in presence.changes {
 				stamp = max(stamp, net.stamp)
 				if net.before == net.after {continue}
-				change := turns.Change {
-					worktree = root.repository.worktree,
-					path     = path,
-					before   = net.before,
-					after    = net.after,
-					shared   = net.shared,
-				}
-				append(&changes, change)
+				append(&changes, tw_change(root.repository.worktree, path, net))
 			}
 		}
 		tw_changes_sort(changes[:])
@@ -3570,10 +3547,10 @@ tw_agents :: proc(
 		worktree, files := tw_agent_most(&tallies[from])
 		agents[i] = agent
 		agents[i].session = session
-		agents[i].title = tw_copy(agent.title, arena) or_return
-		agents[i].newest = tw_copy(agent.newest, arena) or_return
-		agents[i].worktree = tw_copy(worktree, arena) or_return
-		for name, k in files {agents[i].files[k] = tw_copy(name, arena) or_return}
+		agents[i].title = turns.git_clone(agent.title, arena) or_return
+		agents[i].newest = turns.git_clone(agent.newest, arena) or_return
+		agents[i].worktree = turns.git_clone(worktree, arena) or_return
+		for name, k in files {agents[i].files[k] = turns.git_clone(name, arena) or_return}
 	}
 	return agents, .None
 }
@@ -4123,7 +4100,7 @@ tw_worktree_infos :: proc(
 	temp := context.temp_allocator
 	main: turns.Worktree
 	if len(list) > 0 && !list[0].bare {main = list[0]}
-	result.main_branch = tw_copy(main.branch != "" ? main.branch : tw_short(main.head), arena) or_return
+	result.main_branch = turns.git_clone(main.branch != "" ? main.branch : tw_short(main.head), arena) or_return
 	branches, branches_error := turns.branches_read(repository.worktree, main.head, temp, state.cancel)
 	if branches_error != .None {log.warnf("turn recording: reading the branches failed: %v", branches_error)}
 	times := tw_agent_times(store, lives, now)
@@ -4131,9 +4108,9 @@ tw_worktree_infos :: proc(
 	if infos_error != nil {return .Out_Of_Memory}
 	for item, i in items {
 		info := &infos[i]
-		info.path = tw_copy(item.path, arena) or_return
-		info.branch = tw_copy(item.branch, arena) or_return
-		info.head = tw_copy(tw_short(item.head), arena) or_return
+		info.path = turns.git_clone(item.path, arena) or_return
+		info.branch = turns.git_clone(item.branch, arena) or_return
+		info.head = turns.git_clone(tw_short(item.head), arena) or_return
 		info.agent = times[strings.to_lower(item.path, temp)]
 		if item.branch != "" {
 			for branch in branches {
@@ -4203,12 +4180,12 @@ tw_plain_fill :: proc(
 			result.following = false
 		}
 	}
-	result.worktree = tw_copy(shown, arena) or_return
-	result.followed = tw_copy(followed, arena) or_return
+	result.worktree = turns.git_clone(shown, arena) or_return
+	result.followed = turns.git_clone(followed, arena) or_return
 	store := tw_store_existing(state, repository.key)
 	if store != nil {tw_store_load(state, store)}
 	now := tw_now_ms()
-	result.main_worktree = tw_copy(tw_main_worktree(repository), arena) or_return
+	result.main_worktree = turns.git_clone(tw_main_worktree(repository), arena) or_return
 	lives := tw_lives(state, repository.key, now)
 	result.agents = tw_agents(store, lives, now, result.main_worktree, arena) or_return
 	urgent := [2]string{shown, followed}
@@ -4448,8 +4425,8 @@ tw_maintain :: proc(state: ^Tw_State, job: Job_Maintain) {
 	for entry in entries {
 		if entry.type != .Directory {continue}
 		// The inbox and anything else that is no store has no bare repository in it.
-		marker := strings.join({entry.fullpath, TW_STORE}, "/", context.temp_allocator)
-		if !os.is_directory(marker) {continue}
+		marker, marker_error := turns.store_git_dir(entry.fullpath, context.temp_allocator)
+		if marker_error != .None || !os.is_directory(marker) {continue}
 		store := tw_store_existing(state, entry.name)
 		if store == nil {continue}
 		tw_note(&failure, tw_maintain_store(state, store, job))
@@ -4483,10 +4460,13 @@ tw_maintain_store :: proc(state: ^Tw_State, store: ^Tw_Store, job: Job_Maintain)
 // How many segment files a store holds; false when its directory could not be listed.
 @(private = "file")
 tw_segment_file_count :: proc(state: ^Tw_State, store: ^Tw_Store) -> (count: int, ok: bool) {
-	files, read_error := os.read_all_directory_by_path(
-		tw_segment_path(store, "", context.temp_allocator),
-		state.allocator,
+	directory, directory_error := turns.store_segment_path(
+		store.store.directory,
+		"",
+		context.temp_allocator,
 	)
+	if directory_error != .None {return 0, false}
+	files, read_error := os.read_all_directory_by_path(directory, state.allocator)
 	if read_error != nil {return 0, read_error == .Not_Exist}
 	defer os.file_info_slice_delete(files, state.allocator)
 	for file in files {
@@ -4526,7 +4506,12 @@ tw_maintain_pinned :: proc(state: ^Tw_State, store: ^Tw_Store) -> turns.Error {
 tw_segments_delete :: proc(state: ^Tw_State, store: ^Tw_Store, ids: []u64) {
 	for id in ids {
 		name := turns.segment_file_name(id, context.temp_allocator)
-		path := tw_segment_path(store, name, context.temp_allocator)
+		path, path_error := turns.store_segment_path(
+			store.store.directory,
+			name,
+			context.temp_allocator,
+		)
+		if path_error != .None {continue}
 		if remove_error := os.remove(path); remove_error != nil && remove_error != .Not_Exist {
 			log.warnf("could not delete %q: %v", path, remove_error)
 		}

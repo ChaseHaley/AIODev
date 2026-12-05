@@ -884,10 +884,11 @@ turn_worker_records_a_turn_that_edits_only_a_linked_worktree :: proc(t: ^testing
 	begin := app.Job_Begin {
 		pane_key = KEY_A,
 		session  = worker_session(KEY_A),
-		paths    = {fmt.tprintf("%s/a.txt", nested)},
 		started  = third,
 	}
 	if !worker_post(t, &f, begin) || !worker_idle(t, &f) {return}
+	edit := app.Job_Edit{pane_key = KEY_A, paths = {fmt.tprintf("%s/a.txt", nested)}}
+	if !worker_post(t, &f, edit) || !worker_idle(t, &f) {return}
 	if !worker_write_at(t, fmt.tprintf("%s/a.txt", nested), "one\ntwo\nthree\nnested\n") {return}
 	worker_settle(&f)
 	if !worker_post(t, &f, app.Job_End{pane_key = KEY_B, session = worker_session(KEY_B), started = third}) {
