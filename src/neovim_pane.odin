@@ -435,7 +435,7 @@ neovim_badge_atlas :: proc(app: ^App, size: f32) -> (atlas: render.Rect, result:
 	if !app.settings.tabs.program_icons {return}
 	pixels := int(math.round(size))
 	art, has_art := program_art_find(app, NEOVIM_PROGRAM)
-	want, found := program_named_source(app, NEOVIM_PROGRAM, art, has_art, pixels, .Draw)
+	want, found := program_named_source(app, NEOVIM_PROGRAM, art, has_art, pixels)
 	if !found {return}
 	state: Program_Icon_State
 	atlas, state, result = program_icon_atlas(app, want, pixels)

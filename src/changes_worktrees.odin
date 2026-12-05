@@ -41,7 +41,7 @@ Changes_Search_Keys :: enum u8 {
 // detached worktree always shows it.
 @(require_results)
 changes_worktree_folder :: proc(path, branch, main: string) -> string {
-	folder := changes_folder_name(path)
+	folder := folder_name(path)
 	if branch == "" {return folder}
 	last := branch[strings.last_index_byte(branch, '/') + 1:]
 	return strings.equal_fold(changes_worktree_name(path, main), last) ? "" : folder
@@ -109,7 +109,7 @@ changes_worktrees_set :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) 
 		if name == "" {name = info.head != "" ? fmt.tprintf("detached at %s", info.head) : "detached"}
 		folder := changes_worktree_folder(info.path, info.branch, r.main_worktree)
 		backslashed, _ := strings.replace_all(info.path, "/", "\\", temp)
-		parts := [?]string{info.branch, changes_folder_name(info.path), info.path, backslashed, info.head}
+		parts := [?]string{info.branch, folder_name(info.path), info.path, backslashed, info.head}
 		worktree := Changes_Worktree {
 			path    = strings.clone(info.path),
 			branch  = strings.clone(info.branch),

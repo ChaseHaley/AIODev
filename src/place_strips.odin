@@ -553,7 +553,7 @@ place_tab_tile :: proc(
 	t.badge, t.behind, result = tab_marks(app, w, content, behind, rear != layout.INVALID_NODE)
 	if result != .Ok || !shows_status {return t, result}
 	summary: Status_Summary
-	place_tab_status(app, tree, tab, &summary)
+	status_summary_tree(app, tree, tab, &summary)
 	if summary.found {
 		t.status = status_presentation(summary.top).mark
 		t.status_phase = status_phase(app, w, t.status)
@@ -575,21 +575,6 @@ place_tab_other_pane :: proc(tree: ^layout.Layout, id, not: layout.Node_Id) -> l
 		return place_tab_other_pane(tree, node.second, not)
 	}
 	return layout.INVALID_NODE
-}
-
-@(private = "file")
-place_tab_status :: proc(app: ^App, tree: ^layout.Layout, id: layout.Node_Id, summary: ^Status_Summary) {
-	switch node in tree.nodes[id] {
-	case layout.Vacant:
-	case layout.Pane:
-		status_summary_add(app, summary, content_status(app, node.content,
-			workspace_session_for_content(app, node.content)))
-	case layout.Place:
-		place_tab_status(app, tree, node.child, summary)
-	case layout.Split:
-		place_tab_status(app, tree, node.first, summary)
-		place_tab_status(app, tree, node.second, summary)
-	}
 }
 
 // What a point on `point`'s strip does: the tabs a drag holds first, as they draw in front, then the others

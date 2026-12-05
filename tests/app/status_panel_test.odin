@@ -526,13 +526,13 @@ activity_inbox_u_reads_and_unreads_the_selected_pane :: proc(t: ^testing.T) {
 	entry.statuses[0] = {id = "a", app = "claude", state = .Done, progress = -1, updated_at = time.now()}
 	app.run_action(s, w, .Status_Inbox)
 	if !testing.expect(t, app.status_inbox_shown(w)) {return}
-	entry.status_unread = true
+	entry.session.program_status_unread = true
 	inbox_press(s, w, .U)
 	testing.expect(t, app.status_inbox_shown(w))
-	testing.expect(t, !entry.status_unread && entry.status_read_at != {})
+	testing.expect(t, !entry.session.program_status_unread && entry.status_read_at != {})
 	entry.statuses[0].read = true
 	inbox_press(s, w, .U)
-	testing.expect(t, entry.status_unread)
+	testing.expect(t, entry.session.program_status_unread)
 }
 
 // WORK-424: a working program out of view always has output the user has not seen, so its row is
@@ -578,7 +578,7 @@ activity_working_rows_stay_unread_out_of_view :: proc(t: ^testing.T) {
 	if !testing.expect(t, rows[inbox.selected].item.record.id == "a") {return}
 	read_at := entry.status_read_at
 	inbox_press(s, w, .U)
-	testing.expect(t, !entry.status_unread && entry.status_read_at == read_at)
+	testing.expect(t, !entry.session.program_status_unread && entry.status_read_at == read_at)
 }
 
 // The settings file holds `line`.

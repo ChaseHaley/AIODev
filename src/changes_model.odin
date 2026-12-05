@@ -161,14 +161,6 @@ changes_minute :: proc(now: time.Time) -> i64 {
 	return time.to_unix_seconds(now) / 60
 }
 
-// The name the toolbar shows: the last folder of the pane's directory.
-@(require_results)
-changes_folder_name :: proc(directory: string) -> string {
-	trimmed := strings.trim_right(directory, "/\\")
-	if trimmed == "" {return ""}
-	return filepath.base(trimmed)
-}
-
 @(private = "file", require_results)
 changes_clone_text :: proc(text: string) -> string {
 	if text == "" {return ""}
@@ -753,7 +745,7 @@ changes_fill_query :: proc(
 	if q.error == .None {changes_agents_set(model, q.agents, q.main_worktree)}
 	_ = changes_sources_refresh(app, pane)
 	changes_text_set(&model.repository_key, q.repository)
-	label := q.error == .None ? changes_folder_name(q.worktree) : ""
+	label := q.error == .None ? folder_name(q.worktree) : ""
 	changes_text_set(&view.repository, label)
 	changes_text_set(&view.worktree, "")
 	view.following = false
@@ -805,7 +797,7 @@ changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	changes_view_release(model)
 	if r.error == .None {changes_agents_set(model, r.agents, r.main_worktree)}
 	_ = changes_sources_refresh(app, pane)
-	label := r.error == .None ? changes_folder_name(r.worktree) : ""
+	label := r.error == .None ? folder_name(r.worktree) : ""
 	changes_text_set(&view.repository, label)
 	changes_text_set(&view.worktree, label)
 	view.following = r.error == .None && r.following

@@ -209,7 +209,7 @@ pane_icon :: proc(
 	pixels := int(math.round(size))
 	program := program_adopted(entry)
 	if app.settings.tabs.program_icons && program != nil && program.name != "" {
-		want, found := program_icon_source(app, program, pixels, .Draw)
+		want, found := program_icon_source(app, program, pixels)
 		if found {
 			state: Program_Icon_State
 			atlas, state, result = program_icon_atlas(app, want, pixels)
@@ -250,7 +250,7 @@ report_icon :: proc(
 	if app.settings.tabs.program_icons && name != "" {
 		pixels := int(math.round(size))
 		art, has_art := program_art_find(app, name)
-		want, found := program_named_source(app, name, art, has_art, pixels, .Draw)
+		want, found := program_named_source(app, name, art, has_art, pixels)
 		if found {
 			state: Program_Icon_State
 			atlas, state, result = program_icon_atlas(app, want, pixels)
@@ -262,28 +262,20 @@ report_icon :: proc(
 	return
 }
 
-// Whether a source lookup marks the missing entries it consults as recently used. Drawing does, so
-// they outlive idle entries; an observer leaves the cache as it is.
-Program_Icon_Lookup :: enum {
-	Draw,
-	Observe,
-}
-
 // The first source in precedence order that has not turned out to be missing at this size.
 @(private)
 program_icon_source :: proc(
 	app: ^App,
 	program: ^Program_Adopted,
 	size: int,
-	lookup: Program_Icon_Lookup,
 ) -> (
 	want: Program_Icon_Want,
 	found: bool,
 ) {
-	want, found = program_named_source(app, program.name, program.art, program.has_art, size, lookup)
+	want, found = program_named_source(app, program.name, program.art, program.has_art, size)
 	if found {return}
 	executable := Program_Icon_Want{source = .Executable, path = program.path}
-	if program.path != "" && !program_icon_missing(app, executable, size, lookup) {return executable, true}
+	if program.path != "" && !program_icon_missing(app, executable, size) {return executable, true}
 	return {}, false
 }
 
@@ -297,7 +289,6 @@ program_named_source :: proc(
 	art: program_art.Art,
 	has_art: bool,
 	size: int,
-	lookup: Program_Icon_Lookup,
 ) -> (
 	want: Program_Icon_Want,
 	found: bool,
@@ -306,28 +297,23 @@ program_named_source :: proc(
 		want = {source = .File, path = file}
 		if size == 0 {
 			if program_icon_find(&app.program_icons, want, 0, {.Ready}) != nil {return want, true}
-		} else if !program_icon_missing(app, want, size, lookup) {return want, true}
+		} else if !program_icon_missing(app, want, size) {return want, true}
 	}
 	if has_art {
 		paint := program_art_paint(app)
 		want = {source = .Artwork, path = program_art.canonical(art), art = art, paint = paint}
 		if size == 0 {
 			if program_icon_find(&app.program_icons, want, 0, {.Ready}) != nil {return want, true}
-		} else if !program_icon_missing(app, want, size, lookup) {return want, true}
+		} else if !program_icon_missing(app, want, size) {return want, true}
 	}
 	return {}, false
 }
 
 @(private)
-program_icon_missing :: proc(
-	app: ^App,
-	want: Program_Icon_Want,
-	size: int,
-	lookup: Program_Icon_Lookup,
-) -> bool {
+program_icon_missing :: proc(app: ^App, want: Program_Icon_Want, size: int) -> bool {
 	cache := &app.program_icons
 	if icon := program_icon_find(cache, want, size, {.Missing}); icon != nil {
-		if lookup == .Draw {icon.used = cache.clock}
+		icon.used = cache.clock
 		return true
 	}
 	return false
@@ -363,13 +349,13 @@ when AIO_CONTROL {
 	PROGRAM_ICON_REPORT_SIZE :: 16
 
 	// The pane's program icon: the source it would draw from, and whether an icon is ready at any
-	// size from any source. Reading them leaves the cache's use order alone.
+	// size from any source.
 	program_icon_state_report :: proc(r: ^State_Report, app: ^App, entry: ^Session_Entry) {
 		want: Program_Icon_Want
 		found, ready := false, false
 		if program := program_adopted(entry); program != nil && program.name != "" {
-			want, found = program_icon_source(app, program, PROGRAM_ICON_REPORT_SIZE, .Observe)
-			_, ready = program_named_source(app, program.name, program.art, program.has_art, 0, .Observe)
+			want, found = program_icon_source(app, program, PROGRAM_ICON_REPORT_SIZE)
+			_, ready = program_named_source(app, program.name, program.art, program.has_art, 0)
 			if !ready && program.path != "" {
 				executable := Program_Icon_Want{source = .Executable, path = program.path}
 				ready = program_icon_find(&app.program_icons, executable, 0, {.Ready}) != nil

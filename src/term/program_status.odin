@@ -305,13 +305,6 @@ program_status_finished :: proc(state: Program_Status_State) -> bool {
 	return state == .Done || state == .Error
 }
 
-// When the user last read the pane, zero if never, and whether they marked it unread since.
-program_status_read_state :: proc(s: ^Session) -> (read_at: time.Time, unread: bool) {
-	sync.mutex_lock(&s.mutex)
-	defer sync.mutex_unlock(&s.mutex)
-	return s.program_status_read_at, s.program_status_unread
-}
-
 // The user read the pane at `at`. Looking keeps a mark the user set by hand; `mark` sets the pane read
 // as a choice, which clears it. Reading only ever adds read records, so a change in their count is
 // the change to report.

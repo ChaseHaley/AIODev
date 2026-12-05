@@ -149,16 +149,16 @@ link_program_icon_source :: proc(
 		path, err := localpath.settings_relative(opener.icon, app.settings_path, context.temp_allocator)
 		if err == .None {
 			want = {source = .File, path = path}
-			if !program_icon_missing(app, want, size, .Draw) {return want, true}
+			if !program_icon_missing(app, want, size) {return want, true}
 		}
 	}
 	target := link_program_target(app, opener.id)
 	if target == nil {return {}, false}
 	if target.name != "" {
 		art, has_art := program_art_find(app, target.name)
-		if want, found = program_named_source(app, target.name, art, has_art, size, .Draw); found {return}
+		if want, found = program_named_source(app, target.name, art, has_art, size); found {return}
 	}
 	executable := Program_Icon_Want{source = .Executable, path = target.path}
-	if target.path != "" && !program_icon_missing(app, executable, size, .Draw) {return executable, true}
+	if target.path != "" && !program_icon_missing(app, executable, size) {return executable, true}
 	return {}, false
 }

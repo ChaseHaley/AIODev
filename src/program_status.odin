@@ -2,6 +2,7 @@ package main
 
 import platform_api "cosmos:platform"
 import "aio:events"
+import "aio:layout"
 import "cosmos:render"
 import "aio:settings"
 import "aio:term"
@@ -22,14 +23,12 @@ import "cosmos:host"
 @(private)
 STATUS_NOTICE_INTERVAL :: 5 * time.Second
 
-// Shown records counted by rank; `needs` counts those that need the user, and `top` is the most
-// urgent.
+// Shown records counted by rank; `top` is the most urgent.
 Status_Summary :: struct {
 	top:     term.Program_Status,
 	session: u32,
 	found:   bool,
 	counts:  [Status_Rank]int,
-	needs:   int,
 }
 
 // What a window last told its taskbar button, and for which workspace, so only a change reaches
@@ -105,7 +104,6 @@ status_summary_add :: proc(app: ^App, summary: ^Status_Summary, entry: ^Session_
 		if !status_shown(app, record) {continue}
 		p := status_presentation(record)
 		summary.counts[p.rank] += 1
-		if p.attention {summary.needs += 1}
 		if !summary.found || status_before(record, summary.top) {
 			summary.top, summary.session, summary.found = record, entry.id, true
 		}
@@ -117,11 +115,29 @@ status_tab_summary :: proc(app: ^App, workspace: ^Workspace, tab: int) -> Status
 	if !app.settings.status.enabled || workspace == nil || tab < 0 || tab >= len(workspace.tabs) {
 		return summary
 	}
-	walk := tab_status_panes(app, &workspace.tabs[tab].tree, tab)
-	for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
-		status_summary_add(app, &summary, pane.status)
-	}
+	tree := &workspace.tabs[tab].tree
+	status_summary_tree(app, tree, tree.root, &summary)
 	return summary
+}
+
+// Adds the program status of every pane under `node` in `tree` to `summary`.
+status_summary_tree :: proc(
+	app: ^App,
+	tree: ^layout.Layout,
+	node: layout.Node_Id,
+	summary: ^Status_Summary,
+) {
+	switch n in tree.nodes[node] {
+	case layout.Vacant:
+	case layout.Pane:
+		status_summary_add(app, summary, content_status(app, n.content,
+			workspace_session_for_content(app, n.content)))
+	case layout.Place:
+		status_summary_tree(app, tree, n.child, summary)
+	case layout.Split:
+		status_summary_tree(app, tree, n.first, summary)
+		status_summary_tree(app, tree, n.second, summary)
+	}
 }
 
 status_workspace_summary :: proc(app: ^App, workspace: ^Workspace) -> Status_Summary {
@@ -202,7 +218,6 @@ status_read_stamp :: proc(app: ^App, entry: ^Session_Entry, mark := false) {
 	at := host.clock_wall(&app.clock)
 	term.program_status_read(entry.session, at, mark)
 	entry.status_read_at = at
-	if mark {entry.status_unread = false}
 	mark_all_dirty(app)
 }
 
@@ -253,7 +268,6 @@ status_mark :: proc(app: ^App, session: u32, read: bool) {
 	if entry == nil {return}
 	if !read {
 		term.program_status_mark_unread(entry.session)
-		entry.status_unread = true
 		mark_all_dirty(app)
 		return
 	}
@@ -452,18 +466,19 @@ status_pane_of :: proc(
 		crumb = session_location_at(workspace, tab, entry),
 		tab = tab_display_title(workspace.tabs[tab], tab + 1),
 		title = session_display_title(entry),
-		folder = status_folder_name(entry.header.directory),
+		folder = folder_name(entry.header.directory),
 		program = program,
 		read_at = entry.status_read_at,
 		watched = status_watched(app, entry),
 	}
 }
 
-// "AIODev" for `C:\Users\chale\Projects\AIODev\`; a drive root stays whole.
-status_folder_name :: proc(directory: string) -> string {
+// The last folder of a directory, or "" for none.
+@(require_results)
+folder_name :: proc(directory: string) -> string {
 	path := strings.trim_right(directory, `\/`)
 	if index := strings.last_index_any(path, `\/`); index >= 0 {return path[index + 1:]}
-	return path != "" ? path : directory
+	return path
 }
 
 // One pane's records that settings show, with what an overview names and places them by. The

@@ -196,7 +196,6 @@ program_status_summaries_respect_settings :: proc(t: ^testing.T) {
 	whole := app.status_workspace_summary(&f.state, f.workspace)
 	testing.expect_value(t, whole.counts[.Blocked], 1)
 	testing.expect_value(t, whole.counts[.Failed], 0)
-	testing.expect_value(t, whole.needs, 2)
 	testing.expect_value(t, whole.session, u32(2))
 	mark, shown := app.status_indicator(whole)
 	testing.expect(t, shown && mark.glyph == .Permission)

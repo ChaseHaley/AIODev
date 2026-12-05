@@ -109,14 +109,11 @@ tab_chip :: proc(app: ^App, w: ^Window, group: ^Tab_Group, folded: bool) -> view
 	if naming, _ := group_name_editing(w); naming == group {chip.name = ui.field_string(&w.rename)}
 	if !folded {return chip}
 	summary: Status_Summary
-	for tab, i in w.workspace.tabs {
+	for tab in w.workspace.tabs {
 		if tab.group != group.id {continue}
 		chip.count += 1
 		if !app.settings.status.enabled || .Tabs not_in app.settings.status.surfaces {continue}
-		walk := tab_status_panes(app, &tab.tree, i)
-		for pane, ok := workspace_pane_next(&walk); ok; pane, ok = workspace_pane_next(&walk) {
-			status_summary_add(app, &summary, pane.status)
-		}
+		status_summary_tree(app, &tab.tree, tab.tree.root, &summary)
 	}
 	chip.status, _ = status_indicator(summary)
 	return chip

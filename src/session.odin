@@ -41,10 +41,9 @@ Session_Entry :: struct {
 	// The program status records last copied from the session, and the last notice they raised.
 	statuses:            []term.Program_Status,
 	status_notified:     time.Tick,
-	// When the user last read the pane, zero if never, and whether they marked it unread since. The
-	// session holds the same; only status_read_stamp and status_mark write either.
+	// When the user last read the pane, zero if never. The session holds the same; only
+	// status_read_stamp writes it.
 	status_read_at:      time.Time,
-	status_unread:       bool,
 	// The program its icon names and a reopened pane remembers, as process polling sees it.
 	program:             Program,
 	documents:           Document_List,
