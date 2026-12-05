@@ -13,9 +13,9 @@ defaults :: proc(t: ^testing.T) {
 	testing.expect_value(t, instance.APP_NAME, "AIODev")
 }
 
-// Flags parse in any order and accept Unicode and spaces in their values.
+// Flags parse in any order, accept Unicode and spaces in their values, and borrow the values from args.
 @(test)
-flags_parse_in_any_order :: proc(t: ^testing.T) {
+flags_and_borrowing :: proc(t: ^testing.T) {
 	for args in ([][]string{
 		{"--instance", "Verify_123-x", "--data-dir", "C:\\test data\\漢字", "--no-activate"},
 		{"--no-activate", "--data-dir", "C:\\test data\\漢字", "--instance", "Verify_123-x"},
@@ -25,14 +25,24 @@ flags_parse_in_any_order :: proc(t: ^testing.T) {
 		testing.expect_value(t, err, instance.Parse_Error.None)
 		expected := instance.Options{name = "Verify_123-x", data_dir = "C:\\test data\\漢字", inactive = true}
 		testing.expect_value(t, options, expected)
+		for arg, i in args {
+			if arg == "--instance" {
+				testing.expect(t, raw_data(options.name) == raw_data(args[i+1]))
+			}
+			if arg == "--data-dir" {
+				testing.expect(t, raw_data(options.data_dir) == raw_data(args[i+1]))
+			}
+		}
 	}
 	for args in ([][]string{{"--no-activate"}, {"--data-dir", "."}, {"--instance", "a"}}) {
 		_, err := instance.parse(args)
 		testing.expect_value(t, err, instance.Parse_Error.None)
 	}
-	lua_options, lua_err := instance.parse({"--lua-types", "types\\aio.lua"})
+	lua_args := []string{"--lua-types", "types\\aio.lua"}
+	lua_options, lua_err := instance.parse(lua_args)
 	testing.expect_value(t, lua_err, instance.Parse_Error.None)
 	testing.expect_value(t, lua_options, instance.Options{lua_types = "types\\aio.lua"})
+	testing.expect(t, raw_data(lua_options.lua_types) == raw_data(lua_args[1]))
 }
 
 @(test)

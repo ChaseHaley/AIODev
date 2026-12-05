@@ -49,7 +49,8 @@ assert(aio.bind('Ctrl+E', 'edit.copy', {}))`)
 	testing.expect(t, !plain.repeats)
 	testing.expect_value(t, plain.line, 4)
 	testing.expect_value(t, decls.actions[2].args, `{"properties":{"x":{"type":"number"}},"type":"object"}`)
-	// The schema action runs hello's function, so it answers the same way.
+	// One function keeps one ref, so the schema action shares hello's and answers the same way.
+	testing.expect_value(t, decls.actions[2].ref, hello.ref)
 	schema := scripting.call(state, decls.actions[2].ref, `{}`, "")
 	testing.expect(t, schema.ok && schema.finished, schema.message)
 	testing.expect_value(t, schema.value, `"hi config"`)
@@ -74,6 +75,9 @@ assert(aio.bind('Ctrl+E', 'edit.copy', {}))`)
 		{.Bind, "Ctrl+E", "edit.copy", `{}`, 0, "test.lua", 14},
 	}
 	for key, i in decls.keys {testing.expect_value(t, key, expected[i])}
+	// Asking again without new declarations hands back the same storage.
+	again := scripting.declarations(state)
+	testing.expect_value(t, raw_data(again.keys), raw_data(decls.keys))
 }
 
 @(test)

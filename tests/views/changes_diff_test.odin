@@ -556,6 +556,39 @@ changes_side_by_side_cards_sit_under_the_lowest_selected_row :: proc(t: ^testing
 }
 
 @(test)
+changes_pairs_rebuild_only_for_a_new_diff_or_layout :: proc(t: ^testing.T) {
+	f: Diff_Fixture
+	view: views.Changes_View
+	if !diff_fixture_make(t, &f, &view) {return}
+	defer diff_fixture_destroy(&f)
+	side_by_side_use(&f, &view)
+	state: views.Changes_State
+	defer views.changes_state_destroy(&state)
+	lay_out(&f, &view, &state)
+	pairs := &state.rows.pairs
+	if !testing.expect(t, len(pairs.pairs) > 0) {return}
+	marked := views.Changes_Pair{42, 42}
+
+	// A comment or a new width lays the stream out again but keeps the table.
+	pairs.pairs[0] = marked
+	f.comments[0] = {file = 0, first = 0, last = 0, text = "x"}
+	view.comments = f.comments[:1]
+	lay_out(&f, &view, &state)
+	testing.expect_value(t, pairs.pairs[0], marked)
+	views.changes_layout(&state, &view, &f.text, &f.mono, 500, 1)
+	testing.expect_value(t, pairs.pairs[0], marked)
+
+	// A new revision or the other layout rebuilds it.
+	view.revision += 1
+	lay_out(&f, &view, &state)
+	testing.expect_value(t, pairs.pairs[0], views.Changes_Pair{0, 0})
+	pairs.pairs[0] = marked
+	view.side_by_side = false
+	lay_out(&f, &view, &state)
+	testing.expect_value(t, pairs.pairs[0], views.Changes_Pair{0, 0})
+}
+
+@(test)
 changes_sticky_header_pins_until_the_next_header_pushes_it_up :: proc(t: ^testing.T) {
 	f: Diff_Fixture
 	view: views.Changes_View
@@ -750,24 +783,23 @@ changes_code_text_keeps_the_minimum_contrast :: proc(t: ^testing.T) {
 
 	view.minimum_contrast = 4.5
 	draw(t, &list, &f, &theme, g, &view, &state)
-	_, column, _ := views.changes_line_code(g, &view, &state, &f.mono, 0, 2)
-	tab := ui.text_width(&f.mono, "    ")
-	comment := render.Color{}
-	found := false
-	for glyph in list.glyphs {
-		inside := glyph.rect.y >= added_row.y && glyph.rect.y < added_row.y + added_row.height
-		if inside && glyph.rect.x >= column.text_x + tab {comment, found = glyph.color, true; break}
-	}
-	if !testing.expect(t, found) {return}
+	comment := state.inks.table[.Added][8]
 	testing.expect(t, colour.contrast_ratio(comment, added) >= 4.45)
 	testing.expect_value(t, count_colour(&list, added_row, comment), 2)
 	testing.expect_value(t, count_colour(&list, added_row, theme.palette[8]), 0)
 	// A colour already past the ratio keeps the theme's value.
+	testing.expect_value(t, state.inks.table[.Context][2], theme.palette[2])
 	testing.expect_value(t, count_colour(&list, context_row, theme.palette[2]), 2)
+
+	// The same theme and ratio draw again without rebuilding the table.
+	builds := state.inks.builds
+	draw(t, &list, &f, &theme, g, &view, &state)
+	testing.expect_value(t, state.inks.builds, builds)
 
 	// A ratio of one keeps the theme's exact colours.
 	view.minimum_contrast = 1
 	draw(t, &list, &f, &theme, g, &view, &state)
+	testing.expect_value(t, state.inks.builds, builds + 1)
 	testing.expect_value(t, count_colour(&list, added_row, theme.palette[8]), 2)
 }
 
