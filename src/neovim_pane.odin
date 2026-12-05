@@ -300,9 +300,14 @@ neovim_deadline :: proc(app: ^App) -> (next: time.Tick, pending: bool) {
 }
 
 neovim_tick :: proc(app: ^App) {
+	status_changed := false
 	if host.signal_take(&app.neovim_signal) {
-		for i := 0; i < len(app.neovim_panes); i += 1 {neovim_pane_poll(app, app.neovim_panes[i])}
+		for i := 0; i < len(app.neovim_panes); i += 1 {
+			if neovim_pane_poll(app, app.neovim_panes[i]) {status_changed = true}
+		}
 	}
+	// One sweep for every pane that changed, as update_sessions makes one for every shell.
+	if status_changed {status_workspaces_changed(app)}
 	if app.neovim_deadline == {} {return}
 	now := host.clock_now(&app.clock)
 	if time.tick_diff(now, app.neovim_deadline) > 0 {return}
@@ -327,8 +332,8 @@ neovim_shown_anywhere :: proc(app: ^App, id: u32) -> bool {
 	return false
 }
 
-@(private = "file")
-neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
+@(private = "file", require_results)
+neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) -> (status_changed: bool) {
 	if !pane.started || pane.exited {return}
 	polled := neovim.poll(&pane.client)
 	if pane.pending {
@@ -359,7 +364,7 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if polled.status {
 		term.replay_write(pane.status.session, pane.client.status[:])
 		clear(&pane.client.status)
-		neovim_status_changed(app, pane)
+		if neovim_status_changed(app, pane) {status_changed = true}
 	}
 	// Events name a Neovim pane by its status id, as its status events do and session_pane_find resolves.
 	if polled.bell {
@@ -371,10 +376,11 @@ neovim_pane_poll :: proc(app: ^App, pane: ^Neovim_Pane) {
 		pane.message = "Neovim exited."
 		// Neovim's work ends with it, as a program's does when its shell's prompt returns.
 		term.program_status_program_ended(pane.status.session)
-		neovim_status_changed(app, pane)
+		if neovim_status_changed(app, pane) {status_changed = true}
 		mark_all_dirty(app)
 		neovim_exited(app, pane)
 	}
+	return
 }
 
 // The term.Options of a Neovim pane's status store: it only listens for reports, while Activity is on.
@@ -398,12 +404,13 @@ neovim_status_name :: proc(app: ^App, pane: ^Neovim_Pane) {
 	}
 }
 
-// Shows what changed in the pane's status store wherever program status shows, as a terminal pane's.
-@(private = "file")
-neovim_status_changed :: proc(app: ^App, pane: ^Neovim_Pane) {
-	if !term.take_program_status_change(pane.status.session) {return}
+// Shows what changed in the pane's status store wherever program status shows, as a terminal pane's;
+// neovim_tick sweeps the overviews once for every pane that changed.
+@(private = "file", require_results)
+neovim_status_changed :: proc(app: ^App, pane: ^Neovim_Pane) -> bool {
+	if !term.take_program_status_change(pane.status.session) {return false}
 	status_fanout(app, &pane.status)
-	status_workspaces_changed(app)
+	return true
 }
 
 // The name of the file Neovim is editing, or the one the pane opens before Neovim starts; else Neovim's
