@@ -563,7 +563,7 @@ place_tab_tile :: proc(
 
 // What a point on `point`'s strip does: the tabs a drag holds first, as they draw in front, then the others
 // from the last, each across its slot as it draws now, then +.
-place_strip_hit :: proc(app: ^App, w: ^Window, point: Place_Strip_Point, x, y: f32) -> Place_Strip_Target {
+place_strip_hit :: proc(w: ^Window, point: Place_Strip_Point, x, y: f32) -> Place_Strip_Target {
 	if !render.rect_contains(point.strip, x, y) {return nil}
 	if render.rect_contains(point.zoom, x, y) {return Place_Strip_Zoom{}}
 	bar := point.bar
@@ -588,7 +588,7 @@ place_strip_hit :: proc(app: ^App, w: ^Window, point: Place_Strip_Point, x, y: f
 place_strip_pointer :: proc(app: ^App, w: ^Window, x, y: f32, enabled: bool) -> bool {
 	hover: Maybe(Place_Strip_Hover)
 	if point, on_strip := place_strip_at(app, w, x, y); on_strip && enabled {
-		if target := place_strip_hit(app, w, point, x, y); target != nil {
+		if target := place_strip_hit(w, point, x, y); target != nil {
 			hover = Place_Strip_Hover{point.root, target}
 		}
 	}
@@ -618,7 +618,7 @@ place_strip_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) ->
 	if !on_strip {return false}
 	if selection_active(w) {return true}
 	gesture_swallow(w, e.button, .Pane_Header)
-	target := place_strip_hit(app, w, point, x, y)
+	target := place_strip_hit(w, point, x, y)
 	if _, zoom := target.(Place_Strip_Zoom); zoom && e.button == .Left {
 		w.place_strips.held = true
 		_ = pane_view_toggle_place(app, w, point.root)
@@ -715,7 +715,7 @@ place_strip_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event, 
 	released: Maybe(layout.Content)
 	released_root := layout.INVALID_NODE
 	if point, on_strip := place_strip_at(app, w, f32(e.x), f32(e.y)); on_strip {
-		hit := place_strip_hit(app, w, point, f32(e.x), f32(e.y))
+		hit := place_strip_hit(w, point, f32(e.x), f32(e.y))
 		if t, on_tab := hit.(Place_Strip_Tab); on_tab && t.close {released, released_root = t.key, point.root}
 	}
 	for &state in strips.states {
@@ -772,7 +772,7 @@ place_tabs_around :: proc(w: ^Window, place_id: u64, key: layout.Content) -> []l
 place_strip_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> (string, bool) {
 	point, on_strip := place_strip_at(app, w, x, y)
 	if !on_strip {return "", false}
-	hit := place_strip_hit(app, w, point, x, y)
+	hit := place_strip_hit(w, point, x, y)
 	if _, zoom := hit.(Place_Strip_Zoom); zoom {
 		return layout.pane_view_place_zoomed(window_tree(w), point.root) ? "Unzoom" : "Zoom tab area", true
 	}
@@ -871,7 +871,7 @@ place_drag_hover :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, x, y: f32, o
 	over_place: u64
 	over: Maybe(layout.Content)
 	if point, on_strip := place_strip_at(app, w, x, y); on_strip {
-		if t, on_tab := place_strip_hit(app, w, point, x, y).(Place_Strip_Tab); on_tab {
+		if t, on_tab := place_strip_hit(w, point, x, y).(Place_Strip_Tab); on_tab {
 			carried := own ? pane_span_root(tree, carry.node, carry.span, carry.place_id) : layout.INVALID_NODE
 			inside_carried := carried != layout.INVALID_NODE && layout.place_holds(tree, carried, point.root)
 			pid := layout.place_id(tree, point.root)

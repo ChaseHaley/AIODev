@@ -4,13 +4,12 @@ import "cosmos:render"
 import "aio:views"
 import "cosmos:ui"
 
-// Where a window's tabs are: the strip's bar, the rail's layout or a place strip's tabs. The one value names
-// the axis as well as its geometry, so drawing and hit testing take the space the window is in and never mix
-// the two. A place strip draws its own tabs and has no group chips or folding tray.
+// Where a window draws its tabs: the strip's bar or the rail's layout. The one value names the axis as well
+// as its geometry, so drawing takes the space the window is in and never mixes the two. A place strip draws
+// its own tabs, in place_strips.odin.
 Tab_Space :: union {
 	views.Tab_Bar,
 	views.Rail_Layout,
-	Place_Tab_Space,
 }
 
 // A place strip's tabs as they draw now, for the shared hit scan.
@@ -20,19 +19,36 @@ Place_Tab_Space :: struct {
 	lifted: bool,
 }
 
-// The space's rectangle: the strip's bar, the rail's rows or the place strip's.
+// Every space a hit scan walks: a window's tab strip or rail, or a place strip.
+Tab_Hit_Space :: union {
+	views.Tab_Bar,
+	views.Rail_Layout,
+	Place_Tab_Space,
+}
+
+// The space's rectangle: the strip's bar or the rail's rows.
 @(private)
 tab_space_bounds :: proc(space: Tab_Space) -> render.Rect {
 	switch s in space {
 	case views.Tab_Bar: return {s.x, 0, s.width, s.height}
 	case views.Rail_Layout: return s.list
+	}
+	return {}
+}
+
+// What a hit scan clips to: the bar, the rows or the place strip.
+@(private)
+tab_hit_bounds :: proc(space: Tab_Hit_Space) -> render.Rect {
+	switch s in space {
+	case views.Tab_Bar: return tab_space_bounds(s)
+	case views.Rail_Layout: return tab_space_bounds(s)
 	case Place_Tab_Space: return s.point.strip
 	}
 	return {}
 }
 
 @(private)
-tab_space_count :: proc(w: ^Window, space: Tab_Space) -> int {
+tab_hit_count :: proc(w: ^Window, space: Tab_Hit_Space) -> int {
 	switch s in space {
 	case views.Tab_Bar: return s.count
 	case views.Rail_Layout: return w.workspace == nil ? 0 : len(w.workspace.tabs)
@@ -42,7 +58,7 @@ tab_space_count :: proc(w: ^Window, space: Tab_Space) -> int {
 }
 
 @(private)
-tab_space_rect :: proc(w: ^Window, space: Tab_Space, index: int) -> render.Rect {
+tab_hit_rect :: proc(w: ^Window, space: Tab_Hit_Space, index: int) -> render.Rect {
 	switch s in space {
 	case views.Tab_Bar: return tab_strip_rect(w, s, index)
 	case views.Rail_Layout: return rail_tab_rect(w, s, index)
@@ -56,7 +72,7 @@ tab_space_rect :: proc(w: ^Window, space: Tab_Space, index: int) -> render.Rect 
 
 // Whether the tab at `index` rides above the rest, as the block of tabs a drag holds does.
 @(private)
-tab_space_held :: proc(w: ^Window, space: Tab_Space, index: int) -> bool {
+tab_hit_held :: proc(w: ^Window, space: Tab_Hit_Space, index: int) -> bool {
 	switch s in space {
 	case views.Tab_Bar, views.Rail_Layout:
 		return tab_drag_active(w) && w.workspace.tabs[index].marked
@@ -68,7 +84,7 @@ tab_space_held :: proc(w: ^Window, space: Tab_Space, index: int) -> bool {
 
 // Whether the space shows the tab at `index`: the strip and rail hide a folded group's tabs.
 @(private)
-tab_space_shows :: proc(w: ^Window, space: Tab_Space, index: int) -> bool {
+tab_hit_shows :: proc(w: ^Window, space: Tab_Hit_Space, index: int) -> bool {
 	switch _ in space {
 	case views.Tab_Bar, views.Rail_Layout:
 		return tab_shown(w.workspace, index)
@@ -79,14 +95,14 @@ tab_space_shows :: proc(w: ^Window, space: Tab_Space, index: int) -> bool {
 }
 
 // The tab whose room holds a point in `space`, dragged tabs above the rest: -1 for none or outside.
-tab_hit_scan :: proc(w: ^Window, space: Tab_Space, x, y: f32) -> int {
-	if !render.rect_contains(tab_space_bounds(space), x, y) {return -1}
-	count := tab_space_count(w, space)
+tab_hit_scan :: proc(w: ^Window, space: Tab_Hit_Space, x, y: f32) -> int {
+	if !render.rect_contains(tab_hit_bounds(space), x, y) {return -1}
+	count := tab_hit_count(w, space)
 	for pass in 0 ..< 2 {
 		for index := count - 1; index >= 0; index -= 1 {
-			held := tab_space_held(w, space, index)
-			if held != (pass == 0) || !tab_space_shows(w, space, index) {continue}
-			if render.rect_contains(tab_space_rect(w, space, index), x, y) {return index}
+			held := tab_hit_held(w, space, index)
+			if held != (pass == 0) || !tab_hit_shows(w, space, index) {continue}
+			if render.rect_contains(tab_hit_rect(w, space, index), x, y) {return index}
 		}
 	}
 	return -1
@@ -100,7 +116,6 @@ tab_space_chip_draw :: proc(app: ^App, w: ^Window, space: Tab_Space, run: Tab_Ru
 		return tab_chip_strip_draw(app, w, s, run, tab_chip_strip_rect(w, s, run))
 	case views.Rail_Layout:
 		return rail_chip_draw(app, w, s, run)
-	case Place_Tab_Space:
 	}
 	return .Ok
 }
@@ -137,7 +152,6 @@ tab_space_gap_tray_draw :: proc(
 			slice := render.Rect{row.x - inset, row.y, row.width + 2 * inset, row.height}
 			if views.tab_tray_draw(&w.list, slice, color, ends, .Rest, true, w.scale) != .None {return .Ok}
 		}
-	case Place_Tab_Space:
 	}
 	return .Ok
 }
@@ -165,7 +179,6 @@ tab_space_fold_clip :: proc(
 		right := min(clip.x + clip.width, shape.x + shape.width)
 		bottom := min(clip.y + clip.height, shape.y + shape.height)
 		return {left, top, max(0, right - left), max(0, bottom - top)}
-	case Place_Tab_Space:
 	}
 	return clip
 }
@@ -199,7 +212,6 @@ tab_space_tab_draw :: proc(
 		)
 	case views.Rail_Layout:
 		return rail_row_draw(app, w, s, index, moving)
-	case Place_Tab_Space:
 	}
 	return .Ok
 }
@@ -242,7 +254,6 @@ tab_space_folding_chip_draw :: proc(
 		return tab_chip_draw(app, w, run, strip_chip_rest_rect(w, s, layout, run), bare = true)
 	case views.Rail_Layout:
 		return rail_chip_draw(app, w, s, run)
-	case Place_Tab_Space:
 	}
 	return .Ok
 }
