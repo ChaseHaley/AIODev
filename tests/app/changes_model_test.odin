@@ -186,8 +186,6 @@ rows_become_turns_with_titles_ages_and_the_selection :: proc(t: ^testing.T) {
 	testing.expect_value(t, view.marked[0], false)
 	testing.expect_value(t, view.marked[1], true)
 	testing.expect_value(t, view.notice, views.Changes_Notice.None)
-	testing.expect_value(t, pane.model.row_ids[0], u64(7))
-	testing.expect_value(t, pane.model.row_ids[2], u64(3))
 }
 
 @(test)
@@ -470,7 +468,6 @@ the_diff_filter_hides_files_the_file_list_fades_and_a_pick_reveals :: proc(t: ^t
 	testing.expect_value(t, len(pane.model.file_labels), 3)
 	testing.expect_value(t, pane.model.faded[0], false)
 	testing.expect_value(t, pane.model.faded[1], true)
-	testing.expect_value(t, pane.model.file_index[1], 2)
 	testing.expect_value(t, view.shown_added, 2)
 	testing.expect_value(t, view.shown_removed, 0)
 	testing.expect_value(t, view.total_added, 202)

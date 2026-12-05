@@ -121,6 +121,7 @@ copy_availability_follows_terminal_selection_or_find_keyboard :: proc(t: ^testin
 	term.select_all(f.session)
 	testing.expect(t, app.action_available(&f.state, &f.window, .Copy))
 	term.clear_selection(f.session)
+	testing.expect(t, !app.action_available(&f.state, &f.window, .Copy))
 	ui.find_open(&f.window.find)
 	testing.expect(t, app.action_available(&f.state, &f.window, .Copy))
 }

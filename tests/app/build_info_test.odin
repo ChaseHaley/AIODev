@@ -3,7 +3,6 @@ package app_test
 import app "../../src"
 import "aio:cli_protocol"
 import "aio:commands"
-import "core:strings"
 import "core:testing"
 import "core:time"
 import "cosmos:ui"
@@ -25,7 +24,6 @@ build_info_registry_dispatch_refreshes_one_owned_notice_without_a_session :: pro
 	testing.expect_value(t, notice.kind, ui.Notice_Kind.Info)
 	testing.expect_value(t, notice.text, cli_protocol.APP_NAME + " | Revision: " +
 		cli_protocol.BUILD_ID + " | Build: " + cli_protocol.BUILD_KIND)
-	testing.expect(t, strings.contains(notice.text, cli_protocol.BUILD_ID))
 	expires, timed := ui.notice_expiry(notice).?
 	testing.expect(t, timed && time.tick_diff(time.tick_now(), expires) > 0)
 	app.run_action(&state, &w, app.Action(command.id))

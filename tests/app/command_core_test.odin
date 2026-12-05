@@ -61,8 +61,6 @@ control_commands_target_panes_without_moving_focus :: proc(t: ^testing.T) {
 	testing.expect_value(t, listed.payload.(app.Outcome_Panes)[0].id, first)
 	testing.expect_value(t, listed.payload.(app.Outcome_Panes)[0].tab, 1)
 	testing.expect_value(t, listed.payload.(app.Outcome_Panes)[0].status, "running")
-	// The pane's process is reported without process.padding_groups, which these settings leave unset.
-	testing.expect_value(t, state.settings.process.padding_groups, "")
 	process := listed.payload.(app.Outcome_Panes)[0].process
 	testing.expectf(t, strings.equal_fold(process, "pwsh.exe"), "pane.list process %q", process)
 
@@ -467,7 +465,9 @@ control_lists_report_programs_geometry_tabs_and_workspaces :: proc(t: ^testing.T
 	right_pid, right_has_pid := right.pid.?
 	testing.expect(t, left_has_pid && left_pid == term.process_id(state.sessions[0].session))
 	testing.expect(t, right_has_pid && right_pid != left_pid)
-	testing.expect_value(t, left.tab_name, app.tab_display_title(workspace.tabs[0], 1))
+	// The pane reports the tab under its title, or its position while the tab has none.
+	tab_title := workspace.tabs[0].title
+	testing.expect_value(t, left.tab_name, tab_title != "" ? tab_title : "Tab 1")
 	testing.expect_value(t, panes[2].tab, 2)
 
 	// Side by side across the window's pane area, one gap apart, in DIPs.

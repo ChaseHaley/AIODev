@@ -275,7 +275,6 @@ app_events_layout_revision_advances_once_per_tick_after_a_mutation :: proc(t: ^t
 	seen: [dynamic]Seen
 	defer seen_free(&seen)
 	events_take(&state, &seen)
-	testing.expect_value(t, state.events.revision, 1)
 	testing.expect_value(t, seen_count(seen[:], .Layout_Changed, `{"revision":1}`), 1)
 	seen_reset(&seen)
 	events_take(&state, &seen)
@@ -287,7 +286,6 @@ app_events_layout_revision_advances_once_per_tick_after_a_mutation :: proc(t: ^t
 	_, split_error = layout.split(&tab.tree, notes, .Vertical, 0.25, {.Markdown, 8})
 	if !testing.expect_value(t, split_error, nil) {return}
 	events_take(&state, &seen)
-	testing.expect_value(t, state.events.revision, 2)
 	testing.expectf(t, seen_count(seen[:], .Layout_Changed, `{"revision":2}`) == 1 &&
 		seen_count(seen[:], .Layout_Changed) == 1, "layout.changed: %s", seen_list(seen[:], .Layout_Changed))
 

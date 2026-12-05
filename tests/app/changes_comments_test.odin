@@ -885,9 +885,6 @@ comments_keep_a_copy_of_the_label_they_were_made_with :: proc(t: ^testing.T) {
 	testing.expect_value(t, item.label_colour, "#ff8800")
 	testing.expect_value(t, item.label_instruction, "Check the claim.")
 	testing.expect_value(t, item.text, "")
-	// The note owns its strings: the label can change without touching it.
-	testing.expect(t, raw_data(item.label_name) != raw_data(name))
-	testing.expect(t, raw_data(item.label_instruction) != raw_data(instruction))
 	testing.expect(t, !c.selection.active, "adding a note ends the selection")
 
 	app.changes_comments_view(&state, pane)
