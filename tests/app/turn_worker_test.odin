@@ -306,7 +306,6 @@ worker_file :: proc(t: ^testing.T, diff: turns.Diff, path: string) -> (int, bool
 	return -1, false
 }
 
-// How many segment files a store holds.
 @(private = "file")
 worker_segment_files :: proc(f: ^Worker_Fixture, key: string) -> int {
 	directory := fmt.tprintf("%s/%s/segments", f.turns_dir, key)

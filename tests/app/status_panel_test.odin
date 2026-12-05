@@ -106,7 +106,6 @@ activity_sections_follow_urgency_and_keep_trees_whole :: proc(t: ^testing.T) {
 	testing.expect_value(t, rows[3].height, 28)
 	testing.expect_value(t, rows[0].height, 28)
 	testing.expect_value(t, rows[0].y, 4)
-	// Later sections stand 8 DIPs from the row above them.
 	testing.expect_value(t, rows[5].y, rows[4].y + rows[4].height + 8)
 }
 
@@ -317,7 +316,6 @@ activity_menus_save_row_names_terms_and_grouping :: proc(t: ^testing.T) {
 	// Tab names the rows, so it cannot also follow the name.
 	if !menu_click(t, s, w, "Tab", after = "Also show") {return}
 	testing.expect_value(t, s.settings.status.row_terms, settings.Status_Row_Terms{.Workspace})
-	// The button that opened the menu closes it.
 	click_at(s, w, show.x + show.width / 2, show.y + show.height / 2)
 	testing.expect(t, !app.activity_menu_shown(w))
 	click_at(s, w, group.x + group.width / 2, group.y + group.height / 2)
@@ -581,7 +579,6 @@ activity_working_rows_stay_unread_out_of_view :: proc(t: ^testing.T) {
 	testing.expect(t, !entry.session.program_status_unread && entry.status_read_at == read_at)
 }
 
-// The settings file holds `line`.
 @(private = "file")
 settings_file_has :: proc(t: ^testing.T, path, line: string, loc := #caller_location) {
 	text, err := os.read_entire_file(path, context.temp_allocator)

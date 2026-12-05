@@ -530,7 +530,6 @@ header_hold :: proc(s: ^app.App, w: ^app.Window, content: layout.Content) {
 	}
 }
 
-// Where a pane drag would land now.
 @(private = "file")
 drop_now :: proc(w: ^app.Window) -> app.Pane_Drop {
 	drop, _ := app.pane_drag_destination(w).(app.Pane_Drop)
@@ -639,7 +638,6 @@ strip_of_root :: proc(
 	return {}
 }
 
-// Presses or releases a key during a drag, with no pointer move.
 @(private = "file")
 drag_key :: proc(s: ^app.App, w: ^app.Window, key: input.Key, pressed: bool, held: input.Modifiers = {}) {
 	app.handle_event(s, input.Key_Event{window = w.id, key = key, pressed = pressed, modifiers = held})
@@ -908,7 +906,6 @@ nested_places_stay_nested_promote_and_strip_drag_merge :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.stack_count(tree, outer), 3)
 }
 
-// The middle of `r`.
 @(private = "file")
 rect_middle :: proc(r: render.Rect) -> (x, y: f32) {
 	return r.x + r.width / 2, r.y + r.height / 2
