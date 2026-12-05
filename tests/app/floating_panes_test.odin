@@ -187,10 +187,10 @@ floating_header_hover_ends_when_the_pointer_leaves_the_window :: proc(t: ^testin
 	if !ok {return}
 	float_move(s, w, frame.x + 40, frame.y + 10, held = false)
 	app.update_motion(s)
-	testing.expect(t, app.floating_header_animating(w), "the hover shows")
+	testing.expect_value(t, w.float_header_motion.hover.value, f32(1))
 	app.handle_event(s, platform.Mouse_Leave_Event{window = w.id})
 	app.update_motion(s)
-	testing.expect(t, !app.floating_header_animating(w), "the header stops drawing its hover")
+	testing.expect_value(t, w.float_header_motion.hover.value, f32(0))
 }
 
 // Defect: a move cut short by capture loss left the float where it stood without scheduling the layout

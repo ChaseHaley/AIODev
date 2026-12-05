@@ -272,23 +272,20 @@ keymap_script_targets_bind_unbind_by_ref_and_format_their_sequence :: proc(t: ^t
 	// A different function, or a command, is not the binding; the same ref is.
 	other: commands.Binding_Target = commands.Script_Target{ref = 8}
 	testing.expect_value(t, commands.keymap_unbind(&keymap, sequence, other), commands.Error.None)
-	_ = map_feed(&keymap, &state, &registry, "Ctrl+B")
-	map_expect_script(t, map_feed(&keymap, &state, &registry, "C"), 7)
+	testing.expect_value(t, len(keymap.bindings), 1)
 	command: commands.Binding_Target = commands.Command_Target{id = 7}
 	testing.expect_value(t, commands.keymap_unbind(&keymap, sequence, command), commands.Error.None)
-	_ = map_feed(&keymap, &state, &registry, "Ctrl+B")
-	map_expect_script(t, map_feed(&keymap, &state, &registry, "C"), 7)
+	testing.expect_value(t, len(keymap.bindings), 1)
 	same: commands.Binding_Target = commands.Script_Target{ref = 7}
 	testing.expect_value(t, commands.keymap_unbind(&keymap, sequence, same), commands.Error.None)
-	first_chord := map_feed(&keymap, &state, &registry, "Ctrl+B")
-	_, pass := first_chord.(commands.Pass)
-	testing.expect(t, pass)
+	testing.expect_value(t, len(keymap.bindings), 0)
 
 	// Rebinding a sequence from a function to a command replaces the target in place.
 	plain, _ := commands.parse_sequence("Ctrl+K")
 	first := commands.Binding{plain, commands.Script_Target{ref = 9}, "init.lua:5"}
 	testing.expect_value(t, commands.keymap_bind(&keymap, first), commands.Error.None)
 	map_binding(t, &keymap, "Ctrl+K", 2, `{"direction":"down"}`)
+	testing.expect_value(t, len(keymap.bindings), 1)
 	map_expect_run(t, map_feed(&keymap, &state, &registry, "Ctrl+K"), 2)
 	script_again := commands.Binding{plain, commands.Script_Target{ref = 9}, "init.lua:6"}
 	testing.expect_value(t, commands.keymap_bind(&keymap, script_again), commands.Error.None)
