@@ -32,17 +32,17 @@ harness_named :: proc(name: string) -> Harness {
 	return .None
 }
 
-// The option that names the session a harness resumes, written just before the session; Codex takes
-// its session after a resume subcommand instead, so it has none.
+// What a resume line says between the harness and the session id: Codex takes a `resume` subcommand
+// before its own arguments, the others an option naming the session.
 @(private)
-resume_flag :: proc(harness: Harness) -> string {
+resume_head :: proc(harness: Harness) -> (subcommand, flag: string) {
 	#partial switch harness {
 	case .Codex:
-		return ""
+		return "resume", ""
 	case .Agy:
-		return "--conversation"
+		return "", "--conversation"
 	}
-	return "--resume"
+	return "", "--resume"
 }
 
 SESSION_ID_LIMIT :: 128
@@ -68,18 +68,22 @@ session_id_valid :: proc(id: string) -> bool {
 
 resume_line :: proc(launch: Launch, session: string, allocator := context.allocator) -> string {
 	names := HARNESS_NAMES
+	subcommand, option := resume_head(launch.harness)
 	b := strings.builder_make(allocator)
 	for flags in ([2][]string{launch.flags, nil}) {
 		strings.builder_reset(&b)
 		strings.write_string(&b, names[launch.harness])
-		if launch.harness == .Codex {strings.write_string(&b, " resume")}
+		if subcommand != "" {
+			strings.write_byte(&b, ' ')
+			strings.write_string(&b, subcommand)
+		}
 		for flag in flags {
 			strings.write_byte(&b, ' ')
 			token_write(&b, flag)
 		}
 		strings.write_byte(&b, ' ')
-		if flag := resume_flag(launch.harness); flag != "" {
-			strings.write_string(&b, flag)
+		if option != "" {
+			strings.write_string(&b, option)
 			strings.write_byte(&b, ' ')
 		}
 		strings.write_string(&b, session)
@@ -106,8 +110,9 @@ resume_line_valid :: proc(line: string) -> bool {
 	names := HARNESS_NAMES
 	harness := harness_named(tokens[0])
 	if harness == .None || tokens[0] != names[harness] {return false}
-	if harness == .Codex && tokens[1] != "resume" {return false}
-	if flag := resume_flag(harness); flag != "" && tokens[len(tokens) - 2] != flag {return false}
+	subcommand, option := resume_head(harness)
+	if subcommand != "" && tokens[1] != subcommand {return false}
+	if option != "" && tokens[len(tokens) - 2] != option {return false}
 	for token in tokens[1:len(tokens) - 1] {
 		if !token_safe(token) {return false}
 	}

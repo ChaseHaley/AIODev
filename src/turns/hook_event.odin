@@ -95,12 +95,15 @@ Hook_Harness :: enum u8 {
 
 // The word each hooked harness names on the wire and in `turn-hook`; the agent package writes and
 // validates against this table, so the installed hooks and the accepted events cannot drift apart.
+HOOK_CLAUDE_WORD :: "claude"
+HOOK_CODEX_WORD :: "codex"
+HOOK_AGY_WORD :: "agy"
 @(rodata)
 HOOK_HARNESS_NAMES := [Hook_Harness]string {
 	.None   = "",
-	.Claude = "claude",
-	.Codex  = "codex",
-	.Agy    = "agy",
+	.Claude = HOOK_CLAUDE_WORD,
+	.Codex  = HOOK_CODEX_WORD,
+	.Agy    = HOOK_AGY_WORD,
 }
 
 // The harness a word names; None, false for another word.

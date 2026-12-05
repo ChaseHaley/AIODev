@@ -80,6 +80,17 @@ HARNESS_HOOKS :: [Harness]Harness_Hooks {
 TURN_HOOK_COUNT :: 5
 #assert(TURN_HOOK_COUNT == len(turns.Hook_Kind))
 
+// The words the installers write are the words `turn-hook` accepts, and a harness is hooked exactly
+// when it has a hooks file to install them in.
+#assert(HARNESS_NAMES[.Claude] == turns.HOOK_CLAUDE_WORD)
+#assert(HARNESS_NAMES[.Codex] == turns.HOOK_CODEX_WORD)
+#assert(HARNESS_NAMES[.Agy] == turns.HOOK_AGY_WORD)
+#assert((HARNESS_HOOKS[.None].hook != .None) == (HARNESS_HOOKS[.None].file != ""))
+#assert((HARNESS_HOOKS[.Omp].hook != .None) == (HARNESS_HOOKS[.Omp].file != ""))
+#assert((HARNESS_HOOKS[.Claude].hook != .None) == (HARNESS_HOOKS[.Claude].file != ""))
+#assert((HARNESS_HOOKS[.Codex].hook != .None) == (HARNESS_HOOKS[.Codex].file != ""))
+#assert((HARNESS_HOOKS[.Agy].hook != .None) == (HARNESS_HOOKS[.Agy].file != ""))
+
 // The turn hooks of each harness, in the order they are installed.
 TURN_HOOKS :: [Harness][TURN_HOOK_COUNT]Turn_Hook {
 	.None = {},
