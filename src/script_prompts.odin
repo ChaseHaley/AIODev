@@ -14,20 +14,26 @@ Script_Prompt :: struct {
 }
 
 @(private, require_results)
-script_prompt_window :: proc(app: ^App, ctx: Command_Context, invocation: commands.Invocation) -> ^Window {
+script_prompt_window :: proc(
+	app: ^App,
+	ctx: Command_Context,
+	invocation: commands.Invocation,
+) -> (
+	^Window,
+	Outcome,
+) {
 	switch caller in ctx {
 	case Window_Context:
-		return caller.window
+		return caller.window, {}
 	case Control_Request:
 		if caller.caller != 0 || invocation.pane != "" {
 			target, failure := pane_target_resolve(app, invocation.pane, caller.caller)
-			if failure.status == .Ok {
-				if linked := pane_link_window_of(app, target.pane.content); linked != nil {return linked}
-				if shown := window_for_workspace(app, target.workspace); shown != nil {return shown}
-			}
+			if failure.status != .Ok {return nil, failure}
+			if linked := pane_link_window_of(app, target.pane.content); linked != nil {return linked, {}}
+			if shown := window_for_workspace(app, target.workspace); shown != nil {return shown, {}}
 		}
 	}
-	return window_focused_or_primary(app)
+	return window_focused_or_primary(app), {}
 }
 
 // Parsed strings live on the current command's temporary allocator; the UI copies what it keeps.
@@ -61,7 +67,8 @@ script_prompt_select :: proc(app: ^App, ctx: Command_Context, invocation: comman
 		}
 		details = parsed
 	}
-	w := script_prompt_window(app, ctx, invocation)
+	w, failure := script_prompt_window(app, ctx, invocation)
+	if failure.status != .Ok {return failure}
 	if w == nil {return outcome_failure(.Failed, "no window is open")}
 	allocator := app.palette.results.allocator
 	owned, allocation_error := make([]views.Palette_Item, len(items), allocator)
@@ -96,7 +103,8 @@ script_prompt_select :: proc(app: ^App, ctx: Command_Context, invocation: comman
 
 @(require_results)
 script_prompt_input :: proc(app: ^App, ctx: Command_Context, invocation: commands.Invocation) -> Outcome {
-	w := script_prompt_window(app, ctx, invocation)
+	w, failure := script_prompt_window(app, ctx, invocation)
+	if failure.status != .Ok {return failure}
 	if w == nil {return outcome_failure(.Failed, "no window is open")}
 	if !utf8.valid_string(invocation.text) || strings.contains_any(invocation.text, "\r\n") {
 		return outcome_failure(.Usage, "the default must be one line of UTF-8 text")

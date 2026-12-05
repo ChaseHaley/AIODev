@@ -4,17 +4,27 @@ import "aio:commands"
 import "aio:scripting"
 import "aio:settings"
 import "core:fmt"
-import "core:strconv"
-import "core:strings"
 
 // Rebuilds the keymap from what init.lua declared, so a reload never keeps a key the new file dropped.
 // The host registers the runtime commands first, so action names resolve like built-in commands. Each
 // rejected declaration is one diagnostic at its own line; the declarations that remain still apply.
 lua_keys_apply :: proc(app: ^App, decls: scripting.Declarations, diagnostics: ^[dynamic]settings.Diagnostic) {
 	commands.keymap_clear(&app.keymap)
+	lua_keys_declare(&app.registry, &app.keymap, decls, diagnostics)
+}
+
+// Validates each declaration and installs the ones that pass into keymap. settings.check_lua passes a
+// scratch keymap, so it reports exactly what a load would.
+@(private)
+lua_keys_declare :: proc(
+	registry: ^commands.Registry,
+	keymap: ^commands.Keymap,
+	decls: scripting.Declarations,
+	diagnostics: ^[dynamic]settings.Diagnostic,
+) {
 	for mode in decls.modes {
 		declared := commands.Mode{mode.name, mode.exclusive}
-		if err := commands.mode_declare(&app.keymap, declared); err != .None {
+		if err := commands.mode_declare(keymap, declared); err != .None {
 			reason := err == .Invalid_Shortcut ? "use lowercase letters, digits, _ and -" : lua_keys_error_text(err)
 			lua_keys_problem(diagnostics, mode.file, mode.line, fmt.tprintf(
 				"cannot declare mode \"%s\": %s", mode.name, reason))
@@ -28,23 +38,23 @@ lua_keys_apply :: proc(app: ^App, decls: scripting.Declarations, diagnostics: ^[
 		}
 		target: commands.Binding_Target
 		if decl.command != "" {
-			command := commands.find(&app.registry, decl.command)
-			if command == nil {
+			id, runtime, known := lua_keys_command(registry, decls, decl.command)
+			if !known {
 				lua_keys_problem(diagnostics, decl.file, decl.line, fmt.tprintf(
 					"unknown command \"%s\" for key \"%s\"", decl.command, decl.key))
 				continue
 			}
-			if decl.fields != "" {
-				_, field_error := commands.parse_fields(&app.registry, command.name, decl.fields,
+			if decl.fields != "" && !runtime {
+				_, field_error := commands.parse_fields(registry, decl.command, decl.fields,
 					context.temp_allocator)
 				if field_error.advice != "" {
 					lua_keys_problem(diagnostics, decl.file, decl.line, fmt.tprintf(
-						"key \"%s\" runs %s: %s: %s", decl.key, command.name, field_error.argument,
+						"key \"%s\" runs %s: %s: %s", decl.key, decl.command, field_error.argument,
 						field_error.advice))
 					continue
 				}
 			}
-			target = commands.Command_Target{command.id, decl.fields}
+			target = commands.Command_Target{id, decl.fields}
 		} else if decl.ref != 0 {
 			target = commands.Script_Target{decl.ref}
 		}
@@ -55,25 +65,26 @@ lua_keys_apply :: proc(app: ^App, decls: scripting.Declarations, diagnostics: ^[
 				lua_keys_problem(diagnostics, decl.file, decl.line, fmt.tprintf("key \"%s\" has no target", decl.key))
 				continue
 			}
-			binding := commands.Binding{sequence, target, fmt.tprintf("%s:%d", lua_keys_file(decl.file), decl.line)}
-			err = commands.keymap_bind(&app.keymap, binding)
+			binding := commands.Binding{sequence, target,
+				commands.binding_source_text(lua_keys_file(decl.file), decl.line)}
+			err = commands.keymap_bind(keymap, binding)
 		case .Unbind:
-			err = commands.keymap_unbind(&app.keymap, sequence, lua_keys_unbind_target(&app.keymap, sequence, target))
+			err = commands.keymap_unbind(keymap, sequence, lua_keys_unbind_target(keymap, sequence, target))
 		}
 		if err != .None {
 			lua_keys_problem(diagnostics, decl.file, decl.line, fmt.tprintf(
 				"cannot %s key \"%s\": %s", decl.op == .Bind ? "bind" : "unbind", decl.key, lua_keys_error_text(err)))
 		}
 	}
-	conflicts := commands.keymap_conflicts(&app.keymap, &app.registry, context.temp_allocator)
+	conflicts := commands.keymap_conflicts(keymap, registry, context.temp_allocator)
 	for conflict in conflicts {
 		label: [commands.SEQUENCE_TEXT_CAP]u8
 		key := commands.sequence_text(conflict.sequence, label[:])
-		keymap_wins := conflict.loser_source == "defaults"
+		keymap_wins := conflict.loser_source == commands.BINDING_SOURCE_DEFAULTS
 		ours := keymap_wins ? conflict.winner_source : conflict.loser_source
-		file, line := lua_keys_source(ours)
-		winner := lua_keys_target_text(app, conflict.winner)
-		loser := lua_keys_target_text(app, conflict.loser)
+		file, line := commands.binding_source_file(ours)
+		winner := lua_keys_target_text(registry, conflict.winner)
+		loser := lua_keys_target_text(registry, conflict.loser)
 		message := fmt.tprintf("key \"%s\": %s (%s) wins over %s (%s)", key, winner, conflict.winner_source,
 			loser, conflict.loser_source)
 		// The identity leaves out the line, so moving the binding in init.lua keeps it the same warning.
@@ -109,23 +120,29 @@ lua_keys_file :: proc(file: string) -> string {
 	return file != "" ? file : "init.lua"
 }
 
-// Undoes the "file:line" source lua_keys_apply gave the binding, so its warning lands on that line.
+// The command a key names: a registry command, or an action this same file declares, which a load
+// registers before it applies keys (a check registers nothing). An action takes free-form fields.
 @(private = "file", require_results)
-lua_keys_source :: proc(source: string) -> (string, int) {
-	colon := strings.last_index_byte(source, ':')
-	if colon < 0 {return source, 0}
-	line, ok := strconv.parse_int(source[colon + 1:], 10)
-	if !ok {return source, 0}
-	return source[:colon], line
+lua_keys_command :: proc(
+	registry: ^commands.Registry,
+	decls: scripting.Declarations,
+	name: string,
+) -> (id: commands.Command_Id, runtime, known: bool) {
+	if command := commands.find(registry, name); command != nil {return command.id, command.runtime, true}
+	if !commands.runtime_name_valid(name) {return 0, false, false}
+	for action in decls.actions {
+		if action.name == name {return 0, true, true}
+	}
+	return 0, false, false
 }
 
 @(private = "file", require_results)
-lua_keys_target_text :: proc(app: ^App, target: commands.Binding_Target) -> string {
+lua_keys_target_text :: proc(registry: ^commands.Registry, target: commands.Binding_Target) -> string {
 	switch value in target {
 	case nil:
 		return "nothing"
 	case commands.Command_Target:
-		command := commands.find(&app.registry, value.id)
+		command := commands.find(registry, value.id)
 		return command != nil ? command.name : "an unknown command"
 	case commands.Script_Target:
 		return "a Lua function"

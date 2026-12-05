@@ -1,6 +1,8 @@
 package commands
 
 import "cosmos:input"
+import "core:fmt"
+import "core:strconv"
 import "core:strings"
 
 Key_Sequence :: struct {
@@ -59,6 +61,26 @@ Keymap_Conflict :: struct {
 	sequence: Key_Sequence,
 	winner, loser: Binding_Target,
 	winner_source, loser_source: string,
+}
+
+// What a binding's source names instead of a file line: built-in defaults, or the settings file.
+BINDING_SOURCE_DEFAULTS :: "defaults"
+BINDING_SOURCE_SETTINGS :: "settings"
+
+// The source text for a binding: "file:line", or BINDING_SOURCE_DEFAULTS when line is 0.
+@(require_results)
+binding_source_text :: proc(file: string, line: int) -> string {
+	return line > 0 ? fmt.tprintf("%s:%d", file, line) : BINDING_SOURCE_DEFAULTS
+}
+
+// The file and line binding_source_text wrote; a name without a line comes back whole with 0.
+@(require_results)
+binding_source_file :: proc(source: string) -> (file: string, line: int) {
+	colon := strings.last_index_byte(source, ':')
+	if colon < 0 {return source, 0}
+	parsed, ok := strconv.parse_int(source[colon + 1:], 10)
+	if !ok {return source, 0}
+	return source[:colon], parsed
 }
 
 @(private)
@@ -444,10 +466,10 @@ keymap_conflicts :: proc(
 			conflict := Keymap_Conflict{sequence = binding.sequence}
 			if shortcut_set_equal(command.shortcuts, command.defaults) {
 				conflict.winner, conflict.loser = binding.target, registry_target
-				conflict.winner_source, conflict.loser_source = binding.source, "defaults"
+				conflict.winner_source, conflict.loser_source = binding.source, BINDING_SOURCE_DEFAULTS
 			} else {
 				conflict.winner, conflict.loser = registry_target, binding.target
-				conflict.winner_source, conflict.loser_source = "settings", binding.source
+				conflict.winner_source, conflict.loser_source = BINDING_SOURCE_SETTINGS, binding.source
 			}
 			append(&result, conflict)
 		}

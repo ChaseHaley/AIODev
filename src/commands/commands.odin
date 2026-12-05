@@ -268,13 +268,17 @@ register :: proc(registry: ^Registry, command: Command) -> Error {
 	return .None
 }
 
+// A runtime command's name is one unqualified word, so it cannot take a built-in's dotted name.
+@(require_results)
+runtime_name_valid :: proc(name: string) -> bool {
+	return len(name) != 0 && strings.index_byte(name, '.') < 0
+}
+
 // Runtime names are unqualified. IDs start at `first`, the first id the caller never gives a built-in,
 // and remain unchanged until the runtime catalogue is cleared.
 @(require_results)
 register_runtime :: proc(registry: ^Registry, command: Command, first: Command_Id) -> (Command_Id, Error) {
-	if len(command.name) == 0 || strings.index_byte(command.name, '.') >= 0 {
-		return 0, .Invalid_Name
-	}
+	if !runtime_name_valid(command.name) {return 0, .Invalid_Name}
 	next := u64(first)
 	for item in registry.items {
 		next = max(next, u64(item.id) + 1)

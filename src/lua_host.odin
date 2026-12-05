@@ -631,10 +631,15 @@ lua_check :: proc(app: ^App, file: string) -> Outcome {
 		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, err.file, err.line, err.message))
 		problems += 1
 	}
-	for key in decls.keys {
-		if _, valid := commands.parse_sequence(key.key); valid {continue}
-		message := fmt.tprintf("key %q is not a valid key sequence", key.key)
-		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, key.file, key.line, message))
+	// The load's own declaration checks run against a scratch keymap, so nothing here is installed.
+	keymap: commands.Keymap
+	commands.keymap_init(&keymap, context.temp_allocator)
+	defer commands.keymap_destroy(&keymap)
+	diagnostics := make([dynamic]settings.Diagnostic, context.temp_allocator)
+	defer settings.diagnostics_destroy(&diagnostics)
+	lua_keys_declare(&app.registry, &keymap, decls, &diagnostics)
+	for d in diagnostics {
+		fmt.sbprintf(&b, "\n%s", lua_problem_text(instance.root, d.key, d.line, d.message))
 		problems += 1
 	}
 	text := strings.to_string(b)

@@ -216,7 +216,7 @@ lua_host_actions_events_timers_budget_and_reload_without_processes :: proc(t: ^t
 	checked = lua_host_run(&state, "settings.check_lua", other_fields)
 	testing.expect(t, strings.contains(checked, `"ok":false`), checked)
 	testing.expect(t, strings.contains(checked, `actions 1\nkeys 2\nmodes 1`), checked)
-	invalid_key := `other.lua:3: key \"Ctrl+Nope\" is not a valid key sequence`
+	invalid_key := `other.lua:3: cannot parse key \"Ctrl+Nope\"`
 	testing.expect(t, strings.contains(checked, invalid_key), checked)
 	testing.expect(t, commands.find(&state.registry, "one") == nil, "a check registers nothing")
 	clean := "aio.action{name = 'one', title = 'One', run = function() end}\n"

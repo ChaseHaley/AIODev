@@ -294,8 +294,7 @@ binding_issue_identity :: proc(issue: Binding_Issue, path: string) -> string {
 // A source line, or "defaults" when the effective shortcut is built in.
 @(require_results)
 binding_origin :: proc(path: string, line: int) -> string {
-	if line > 0 {return fmt.tprintf("%s:%d", binding_file_name(path), line)}
-	return "defaults"
+	return commands.binding_source_text(binding_file_name(path), line)
 }
 
 @(private)
