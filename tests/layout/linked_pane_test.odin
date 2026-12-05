@@ -274,7 +274,9 @@ one_pane_returning_takes_the_slots_area :: proc(t: ^testing.T) {
 	_ = linked_split(t, &home, &view)
 	returned, ok := layout.link_return_pane(&home, layout.find_content(&home, pane_of(3)))
 	testing.expect(t, ok)
-	testing.expect_value(t, home.nodes[returned].(layout.Pane).content, pane_of(3))
+	returned_content, returned_ok := layout.pane_content(&home, returned)
+	testing.expect(t, returned_ok)
+	testing.expect_value(t, returned_content, pane_of(3))
 	testing.expect_value(t, layout.link_root(&home, returned), layout.INVALID_NODE)
 	rects := shown(&home)
 	testing.expect_value(t, len(rects), 2)
@@ -290,8 +292,12 @@ storing_a_view_keeps_the_focus_order_of_panes_the_tab_knew :: proc(t: ^testing.T
 	defer layout.destroy(&home)
 	defer layout.destroy(&view)
 	slot := linked_split(t, &home, &view)
-	before := home.nodes[layout.find_content(&home, pane_of(2))].(layout.Pane).order
-	testing.expect(t, layout.swap(&view, layout.find_content(&view, pane_of(2)), layout.find_content(&view, pane_of(3))))
+	tab_node := layout.find_content(&home, pane_of(2))
+	before := home.nodes[tab_node].(layout.Pane).order
+	testing.expect(
+		t,
+		layout.swap(&view, layout.find_content(&view, pane_of(2)), layout.find_content(&view, pane_of(3))),
+	)
 	testing.expect(t, !layout.same_arrangement(&home, slot, &view, view.root))
 	testing.expect(t, layout.same_panes(&home, slot, &view, view.root))
 	stored, ok := layout.link_view_store(&home, slot, &view)

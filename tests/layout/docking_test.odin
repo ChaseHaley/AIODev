@@ -24,17 +24,17 @@ separating_a_pane_preserves_the_remaining_tree_and_content :: proc(t: ^testing.T
 	destination, ok := layout.separate_pane(&source, bottom)
 	testing.expect(t, ok)
 	defer layout.destroy(&destination)
-	testing.expect_value(t, destination.nodes[destination.root].(layout.Pane).content, terminal(3))
+	separated_content, separated_ok := layout.pane_content(&destination, destination.root)
+	testing.expect(t, separated_ok)
+	testing.expect_value(t, separated_content, terminal(3))
 	testing.expect(t, source.zoom == .None)
-	testing.expect_value(t, source.nodes[source.focus].(layout.Pane).content, terminal(2))
-	count := 0
-	for n in source.nodes {
-		if pane, is_pane := n.(layout.Pane); is_pane {
-			count += 1
-			testing.expect(t, pane.content.id == 1 || pane.content.id == 2)
-		}
-	}
-	testing.expect_value(t, count, 2)
+	focused, focused_ok := layout.focused_content(&source)
+	testing.expect(t, focused_ok)
+	testing.expect_value(t, focused, terminal(2))
+	testing.expect_value(t, layout.pane_count(&source), 2)
+	testing.expect(t, layout.find_content(&source, terminal(1)) != layout.INVALID_NODE)
+	testing.expect(t, layout.find_content(&source, terminal(2)) != layout.INVALID_NODE)
+	testing.expect_value(t, layout.find_content(&source, terminal(3)), layout.INVALID_NODE)
 }
 
 @(test)
@@ -49,8 +49,7 @@ root_docking_gives_each_pane_a_full_half :: proc(t: ^testing.T) {
 						defer layout.destroy(&l)
 						right, _ := layout.split_direction(&l, 0, .Right, 0.5, terminal(2))
 						_, _ = layout.split_direction(&l, mirrored ? right : 0, .Down, 0.5, terminal(3))
-						node := layout.INVALID_NODE
-						for n, i in l.nodes { if p, ok := n.(layout.Pane); ok && p.content.id == u32(source) { node = layout.Node_Id(i) } }
+						node := layout.find_content(&l, terminal(u32(source)))
 						l.focus = node
 						order := l.nodes[node].(layout.Pane).order
 						moved, ok := layout.dock_pane(&l, node, direction)
@@ -99,8 +98,12 @@ failed_transfer_preserves_both_layouts :: proc(t: ^testing.T) {
 	testing.expect(t, !moved)
 	testing.expect_value(t, a.root, layout.Node_Id(0))
 	testing.expect_value(t, b.root, layout.Node_Id(0))
-	testing.expect_value(t, a.nodes[0].(layout.Pane).content, terminal(1))
-	testing.expect_value(t, b.nodes[0].(layout.Pane).content, terminal(2))
+	a_content, a_ok := layout.pane_content(&a, a.root)
+	testing.expect(t, a_ok)
+	testing.expect_value(t, a_content, terminal(1))
+	b_content, b_ok := layout.pane_content(&b, b.root)
+	testing.expect(t, b_ok)
+	testing.expect_value(t, b_content, terminal(2))
 }
 
 @(test)
@@ -118,10 +121,21 @@ transfer_preserves_content_and_handles_sole_source :: proc(t: ^testing.T) {
 				moved, ok := layout.transfer_pane(&a, &b, 0, 0, direction, root)
 				testing.expect(t, ok)
 				testing.expect_value(t, b.focus, moved)
-				testing.expect_value(t, b.nodes[moved].(layout.Pane).content, terminal(1))
+				moved_content, moved_ok := layout.pane_content(&b, moved)
+				testing.expect(t, moved_ok)
+				testing.expect_value(t, moved_content, terminal(1))
 				testing.expect_value(t, a.root == layout.INVALID_NODE, sole)
-				for n in a.nodes { if p, is_pane := n.(layout.Pane); is_pane { testing.expect_value(t, p.content, terminal(3)) } }
-				for n in b.nodes { if p, is_pane := n.(layout.Pane); is_pane { testing.expect(t, p.content.id == 1 || p.content.id == 2 || p.content.id == 4) } }
+				testing.expect_value(t, layout.pane_count(&a), sole ? 0 : 1)
+				testing.expect_value(
+					t,
+					layout.find_content(&a, terminal(3)) != layout.INVALID_NODE,
+					!sole,
+				)
+				testing.expect_value(t, layout.pane_count(&b), 3)
+				for id in ([?]u32{1, 2, 4}) {
+					testing.expect(t, layout.find_content(&b, terminal(id)) != layout.INVALID_NODE)
+				}
+				testing.expect_value(t, layout.find_content(&b, terminal(3)), layout.INVALID_NODE)
 			}
 		}
 	}
@@ -135,7 +149,9 @@ transfer_preserves_content_and_handles_sole_source :: proc(t: ^testing.T) {
 	defer layout.destroy(&settings)
 	moved, transferred := layout.transfer_pane(&l, &settings, 0, 0, .Down, true)
 	testing.expect(t, transferred)
-	testing.expect_value(t, settings.nodes[moved].(layout.Pane).content, terminal(1))
+	settings_content, settings_ok := layout.pane_content(&settings, moved)
+	testing.expect(t, settings_ok)
+	testing.expect_value(t, settings_content, terminal(1))
 	testing.expect_value(t, l.root, layout.INVALID_NODE)
 	duplicate: layout.Layout
 	testing.expect_value(t, layout.init(&duplicate, {.Settings, 0}), nil)

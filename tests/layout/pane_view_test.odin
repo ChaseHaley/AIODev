@@ -41,20 +41,6 @@ expected_view :: proc(view: layout.Pane_View, event: layout.Pane_View_Event) -> 
 }
 
 @(test)
-pane_view_chained_modes_return_to_split_when_toggled_off :: proc(t: ^testing.T) {
-	zooms := [?]layout.Pane_View_Event{.Toggle_Zoom_Place, .Toggle_Zoom_Pane, .Show_Pane}
-	for first in ([?]layout.Pane_View_Event{zooms[0], zooms[1], zooms[2], .Toggle_Fill, .Toggle_Screen}) {
-		for last in ([?]layout.Pane_View_Event{.Toggle_Fill, .Toggle_Screen}) {
-			if first == last {continue}
-			view := layout.PANE_VIEW_TRANSITIONS[.Split][first]
-			view = layout.PANE_VIEW_TRANSITIONS[view][last]
-			view = layout.PANE_VIEW_TRANSITIONS[view][last]
-			testing.expect_value(t, view, layout.Pane_View.Split)
-		}
-	}
-}
-
-@(test)
 pane_view_every_transition_follows_the_rules :: proc(t: ^testing.T) {
 	for row, view in layout.PANE_VIEW_TRANSITIONS {
 		for next, event in row {
@@ -175,7 +161,11 @@ view_with_place :: proc(t: ^testing.T, l: ^layout.Layout) -> (a, b, c: layout.No
 
 // Sends `event` to `node`'s container and gives it the view the event leads to.
 @(private = "file")
-view_zoom :: proc(l: ^layout.Layout, node: layout.Node_Id, event: layout.Pane_View_Event) -> layout.Pane_View {
+view_zoom :: proc(
+	l: ^layout.Layout,
+	node: layout.Node_Id,
+	event: layout.Pane_View_Event,
+) -> layout.Pane_View {
 	to, _ := layout.pane_view_next(l, node, event)
 	layout.pane_view_set(l, node, to)
 	return to

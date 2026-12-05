@@ -86,8 +86,12 @@ swap_moves_content_while_focus_follows :: proc(t: ^testing.T) {
 	l.zoom = .Pane
 	testing.expect(t, layout.swap(&l, 0, right))
 	testing.expect_value(t, l.focus, right)
-	testing.expect_value(t, l.nodes[right].(layout.Pane).content.id, u32(1))
-	testing.expect_value(t, l.nodes[0].(layout.Pane).content.id, u32(2))
+	right_content, right_ok := layout.pane_content(&l, right)
+	testing.expect(t, right_ok)
+	testing.expect_value(t, right_content.id, u32(1))
+	left_content, left_ok := layout.pane_content(&l, 0)
+	testing.expect(t, left_ok)
+	testing.expect_value(t, left_content.id, u32(2))
 	testing.expect_value(t, l.nodes[0].(layout.Pane).order, u64(1))
 	testing.expect_value(t, l.nodes[l.root].(layout.Split).ratio, f32(0.7))
 	testing.expect(t, l.zoom == .Pane)
@@ -113,7 +117,9 @@ balance_resets_nested_ratios_without_changing_panes :: proc(t: ^testing.T) {
 		if split, ok := node.(layout.Split); ok { testing.expect_value(t, split.ratio, f32(0.5)) }
 	}
 	testing.expect_value(t, l.focus, bottom)
-	testing.expect_value(t, l.nodes[bottom].(layout.Pane).content.id, u32(3))
+	bottom_content, bottom_ok := layout.pane_content(&l, bottom)
+	testing.expect(t, bottom_ok)
+	testing.expect_value(t, bottom_content.id, u32(3))
 	testing.expect(t, layout.remove(&l, bottom))
 	layout.balance(&l)
 }

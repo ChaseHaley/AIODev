@@ -318,7 +318,13 @@ step_focused :: proc(t: ^testing.T, l: ^layout.Layout, id: u32, direction: layou
 
 // Rects of A, B and C, in that order, along `axis` in a 400 square: each given as its start and length.
 @(private = "file")
-expect_row :: proc(t: ^testing.T, l: ^layout.Layout, axis: layout.Axis, a, b, c: [2]f32, loc := #caller_location) {
+expect_row :: proc(
+	t: ^testing.T,
+	l: ^layout.Layout,
+	axis: layout.Axis,
+	a, b, c: [2]f32,
+	loc := #caller_location,
+) {
 	want :: proc(axis: layout.Axis, span: [2]f32) -> layout.Rect {
 		if axis == .Horizontal {return {span[0], 0, span[1], 400}}
 		return {0, span[0], 400, span[1]}

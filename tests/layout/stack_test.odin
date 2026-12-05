@@ -34,7 +34,10 @@ tabs :: proc(l: ^layout.Layout, node: layout.Node_Id) -> [dynamic]layout.Content
 	nodes: [16]layout.Node_Id
 	count := layout.stack_tabs(l, node, nodes[:])
 	out := make([dynamic]layout.Content, context.temp_allocator)
-	for tab in nodes[:count] {append(&out, l.nodes[layout.tab_pane(l, tab)].(layout.Pane).content)}
+	for tab in nodes[:count] {
+		content, _ := layout.pane_content(l, layout.tab_pane(l, tab))
+		append(&out, content)
+	}
 	return out
 }
 
@@ -408,7 +411,9 @@ a_tab_from_another_tree_keeps_its_panes_together :: proc(t: ^testing.T) {
 	testing.expect_value(t, layout.pane_count(&source), 2)
 	testing.expect_value(t, layout.stack_count(&source, b), 1)
 	testing.expect(t, !layout.pane_hidden(&source, b))
-	testing.expect_value(t, destination.nodes[destination.focus].(layout.Pane).content, terminal(3))
+	transferred_content, transferred_ok := layout.focused_content(&destination)
+	testing.expect(t, transferred_ok)
+	testing.expect_value(t, transferred_content, terminal(3))
 	testing.expect_value(t, layout.stack_tab(&destination, destination.focus), copied)
 	testing.expect_value(t, layout.stack_count(&destination, copied), 2)
 	rects := placed(&destination)
@@ -428,8 +433,12 @@ a_tab_taken_into_a_tree_of_its_own_keeps_its_split :: proc(t: ^testing.T) {
 	testing.expect(t, ok)
 	testing.expect_value(t, layout.pane_count(&source), 2)
 	testing.expect_value(t, layout.stack_count(&source, b), 1)
-	testing.expect_value(t, source.nodes[source.focus].(layout.Pane).content, terminal(1))
-	testing.expect_value(t, separated.nodes[separated.focus].(layout.Pane).content, terminal(4))
+	source_focus, source_ok := layout.focused_content(&source)
+	testing.expect(t, source_ok)
+	testing.expect_value(t, source_focus, terminal(1))
+	separated_focus, separated_ok := layout.focused_content(&separated)
+	testing.expect(t, separated_ok)
+	testing.expect_value(t, separated_focus, terminal(4))
 	rects := placed(&separated)
 	testing.expect_value(t, len(rects), 2)
 	testing.expect_value(t, rects[0].rect, layout.Rect{0, 0, 404, 100})
@@ -465,7 +474,9 @@ the_shown_tab_of_a_place_filling_its_tree_can_leave :: proc(t: ^testing.T) {
 		testing.expect(t, ok)
 		testing.expect_value(t, layout.pane_count(&source), 1)
 		testing.expect_value(t, layout.shown_pane_count(&source), 1)
-		testing.expect_value(t, source.nodes[source.focus].(layout.Pane).content, terminal(1))
+		source_focus, source_ok := layout.focused_content(&source)
+		testing.expect(t, source_ok)
+		testing.expect_value(t, source_focus, terminal(1))
 		testing.expect_value(t, layout.pane_count(&destination), separate ? 2 : 3)
 		layout.destroy(&source)
 		layout.destroy(&destination)

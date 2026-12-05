@@ -320,8 +320,12 @@ swapping_with_a_floating_pane_trades_contents_not_slots :: proc(t: ^testing.T) {
 	a, _ := two_tiled(t, &l)
 	f, _ := layout.float_new(&l, pane_of(3), {0.2, 0.2, 0.6, 0.6})
 	testing.expect(t, layout.swap(&l, a, f))
-	testing.expect_value(t, l.nodes[f].(layout.Pane).content, pane_of(1))
-	testing.expect_value(t, l.nodes[a].(layout.Pane).content, pane_of(3))
+	content, content_ok := layout.pane_content(&l, f)
+	testing.expect(t, content_ok)
+	testing.expect_value(t, content, pane_of(1))
+	content, content_ok = layout.pane_content(&l, a)
+	testing.expect(t, content_ok)
+	testing.expect_value(t, content, pane_of(3))
 	testing.expect(t, layout.is_floating(&l, f) && !layout.is_floating(&l, a))
 }
 
