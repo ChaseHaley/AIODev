@@ -202,6 +202,16 @@ Saved_Filter_Problem :: enum u8 {
 	Too_Long,
 }
 
+// What the user is told when a filter field cannot be stored, wherever filters are edited.
+@(rodata)
+SAVED_FILTER_PROBLEM_TEXT := [Saved_Filter_Problem]string {
+	.Id        = "The filter has an id that is not valid.",
+	.Name      = "Use a name of up to 32 characters without ; | or quotes, or leave it empty.",
+	.Duplicate = "Another filter already has that name.",
+	.Pattern   = "Enter a pattern of up to 120 characters without ; or quotes.",
+	.Too_Long  = "The filters are too long to store.",
+}
+
 // One edited filter; each field is the raw text typed for it.
 Saved_Filter_Draft :: struct {
 	id, name, pattern: string,

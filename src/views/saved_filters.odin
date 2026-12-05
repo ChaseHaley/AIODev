@@ -144,24 +144,6 @@ editor_has_filter_row :: proc(p: ^Editor, id: int) -> bool {
 	return false
 }
 
-// What the user is told when a filter field cannot be stored.
-@(private)
-saved_filter_problem_text :: proc(problem: settings.Saved_Filter_Problem) -> string {
-	switch problem {
-	case .Id:
-		return "The filter has an id that is not valid."
-	case .Name:
-		return "Use a name of up to 32 characters without ; | or quotes, or leave it empty."
-	case .Duplicate:
-		return "Another filter already has that name."
-	case .Pattern:
-		return "Enter a pattern of up to 120 characters without ; or quotes."
-	case .Too_Long:
-		return "The filters are too long to store."
-	}
-	return ""
-}
-
 // The first "New filter", "New filter 2", ... that no draft holds, compared without case.
 @(private)
 filter_new_name :: proc(drafts: []settings.Saved_Filter_Draft) -> string {
@@ -255,7 +237,9 @@ editor_saved_filters_value :: proc(
 	}
 	text, refusal, err := settings.saved_filters_text(drafts[:], context.temp_allocator)
 	if err != nil {return "", "", "Could not keep the filter edit."}
-	if refused, has_problem := refusal.?; has_problem {return "", "", saved_filter_problem_text(refused)}
+	if refused, has_problem := refusal.?; has_problem {
+		return "", "", settings.SAVED_FILTER_PROBLEM_TEXT[refused]
+	}
 	return text, select_key, ""
 }
 

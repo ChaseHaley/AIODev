@@ -409,23 +409,6 @@ changes_filter_ids_resolve :: proc(pane: ^Changes_Pane) {
 	f.cursor, f.anchor = cursor, anchor
 }
 
-@(private = "file")
-changes_filter_problem_text :: proc(problem: settings.Saved_Filter_Problem) -> string {
-	switch problem {
-	case .Id:
-		return "A saved filter has an id that is not valid."
-	case .Name:
-		return "A saved filter's name cannot hold ; | or quotes."
-	case .Duplicate:
-		return "A saved filter already has that name."
-	case .Pattern:
-		return "A saved filter holds up to 120 characters without ; or quotes."
-	case .Too_Long:
-		return "The saved filters are too long to store."
-	}
-	return ""
-}
-
 // Saves the field's plain terms as a saved filter and replaces them in the field with the filter as a token
 // that is on. The filter has no name, so its token shows the terms; a filter already saved with these terms
 // is reused. A refusal says why under the field and keeps the text as it was.
@@ -452,7 +435,7 @@ changes_filter_save :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 			return
 		}
 		if refused, has_problem := problem.?; has_problem {
-			changes_filter_refuse(pane, w, changes_filter_problem_text(refused))
+			changes_filter_refuse(pane, w, settings.SAVED_FILTER_PROBLEM_TEXT[refused])
 			return
 		}
 		result := settings_change(app, Setting_Value{settings.SAVED_FILTERS_KEY, value}, Settings_Current{})
