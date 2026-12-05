@@ -1659,7 +1659,7 @@ document_order_move :: proc(w: ^Window, y: f32) {
 	lift, lifted := &menu.order.(Document_Order_Lift)
 	if !lifted {return}
 	slot := ui.menu_row_rect(&menu.menu, lift.row, f32(w.width), f32(w.height), w.scale)
-	top := clamp(f32(lift.row) + (y - slot.y) / slot.height - lift.grab, f32(lift.first), f32(lift.last))
+	top := reorder_follow(y, slot.y, slot.height, lift.grab, lift.row, lift.first, lift.last)
 	lift.to = int(math.round(top))
 	ui.motion_target(&menu.order_positions[lift.row], top, 0, .Linear, false)
 }
@@ -1673,9 +1673,7 @@ document_order_animate :: proc(menu: ^Document_Menu, enabled: bool, frame: ui.Fr
 	for i in 0 ..< len(menu.menu.items) {
 		position := &menu.order_positions[i]
 		if !lifted || i != lift.row {
-			target := i
-			if lifted && lift.row < lift.to && i > lift.row && i <= lift.to {target -= 1}
-			if lifted && lift.to < lift.row && i >= lift.to && i < lift.row {target += 1}
+			target := reorder_slot(i, lift.row, lift.to, lifted)
 			ui.motion_target(position, f32(target), ui.REORDER_DURATION, .Decelerate, enabled)
 		}
 		changed = ui.motion_update(position, frame) || changed

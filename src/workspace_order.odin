@@ -139,7 +139,7 @@ workspace_order_move :: proc(w: ^Window, x, y: f32) {
 	if d == nil {return}
 	d.pointer_x, d.pointer_y = x, y
 	origin := workspace_picker_slot_rect(w, 0)
-	top := clamp((y - origin.y) / origin.height - d.grab, 0, f32(len(p.rows) - 1))
+	top := reorder_follow(y, origin.y, origin.height, d.grab, 0, 0, len(p.rows) - 1)
 	d.to = int(math.round(top))
 	if entry := workspace_order_position(p, d.id); entry != nil {
 		ui.motion_target(&entry.position, top, 0, .Linear, false)
@@ -151,16 +151,14 @@ workspace_order_animate :: proc(w: ^Window, enabled: bool, frame: ui.Frame_Time)
 	if len(p.order_positions) == 0 {return false}
 	lift := workspace_order_lift(p)
 	from := lift != nil ? workspace_row_index(w, lift.id) : -1
+	lifted := lift != nil && from >= 0
+	to := lift != nil ? lift.to : 0
 	changed, moving := false, false
 	for &entry in p.order_positions {
 		index := workspace_row_index(w, entry.id)
 		if index < 0 {continue}
 		if lift == nil || entry.id != lift.id {
-			target := index
-			if lift != nil && from >= 0 {
-				if from < lift.to && index > from && index <= lift.to {target -= 1}
-				if lift.to < from && index >= lift.to && index < from {target += 1}
-			}
+			target := reorder_slot(index, from, to, lifted)
 			ui.motion_target(&entry.position, f32(target), ui.REORDER_DURATION, .Decelerate, enabled)
 		}
 		changed = ui.motion_update(&entry.position, frame) || changed
