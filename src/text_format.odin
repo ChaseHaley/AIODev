@@ -22,10 +22,10 @@ status_age :: proc(at, now: time.Time) -> string {
 	return fmt.tprintf("%dd", seconds / 86400)
 }
 
-// The last folder of a directory, or "" for none.
+// The last folder of a directory, or "" for none; a bare root such as "/" stays whole.
 @(private, require_results)
 folder_name :: proc(directory: string) -> string {
 	path := strings.trim_right(directory, `\/`)
 	if index := strings.last_index_any(path, `\/`); index >= 0 {return path[index + 1:]}
-	return path
+	return path != "" ? path : directory
 }

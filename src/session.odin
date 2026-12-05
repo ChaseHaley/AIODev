@@ -370,6 +370,7 @@ update_sessions :: proc(app: ^App) {
 			pane_titles_changed(app, {.Terminal, entry.id})
 		}
 		if term.take_program_status_change(s) {
+			workspace_status_changed = true
 			status_fanout(app, entry)
 		}
 		program_resume_reports(app, entry)
@@ -574,7 +575,7 @@ when AIO_CONTROL {
 		executable_icon := Program_Icon_Want{source = .Executable, path = executable}
 		if image != nil {
 			icon = image.path
-		} else if program_icon_find(&app.program_icons, executable_icon, 0, {.Ready}) != nil {
+		} else if program_icon_ready(app, executable_icon) {
 			icon = executable
 		}
 		state_text(r, "session.header.icon", icon)

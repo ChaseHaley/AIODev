@@ -64,14 +64,12 @@ status_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 	term.destroy_program_status(previous)
 }
 
-// The fanout of a program status change in one pane, a session's or a Neovim pane's status store,
-// with the overviews that follow it.
+// The fanout of a program status change in one pane, a session's or a Neovim pane's status store.
 @(private)
 status_fanout :: proc(app: ^App, entry: ^Session_Entry) {
 	status_refresh(app, entry)
 	status_settle(app, entry)
 	mark_all_dirty(app)
-	status_workspaces_changed(app)
 }
 
 // The overviews that show what the panes report: a program status change's, and a shell status's.

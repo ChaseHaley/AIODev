@@ -136,8 +136,7 @@ program_icon_request :: proc(app: ^App, want: Program_Icon_Want, size: int) {
 	process_icon_request(&app.processes, {index = index, want = icon.want, size = size, pixels = pixels})
 }
 
-// Source identity belongs to the cache. A zero size is an observer's ready-at-any-size query,
-// which deliberately ignores paint too: session.program.icon has always reported any ready icon.
+// Source identity belongs to the cache.
 @(private)
 program_icon_find :: proc(
 	cache: ^Program_Icon_Cache,
@@ -147,7 +146,7 @@ program_icon_find :: proc(
 ) -> ^Program_Icon {
 	for &icon in cache.icons {
 		if icon.state not_in states || icon.source != want.source || icon.path != want.path {continue}
-		if size != 0 && (icon.size != size || icon.paint != want.paint) {continue}
+		if icon.size != size || icon.paint != want.paint {continue}
 		return &icon
 	}
 	return nil
@@ -272,10 +271,56 @@ program_icon_source :: proc(
 	want: Program_Icon_Want,
 	found: bool,
 ) {
-	want, found = program_named_source(app, program.name, program.art, program.has_art, size)
-	if found {return}
-	executable := Program_Icon_Want{source = .Executable, path = program.path}
-	if program.path != "" && !program_icon_missing(app, executable, size) {return executable, true}
+	wants, count := program_icon_ladder(app, program.name, program.art, program.has_art, program.path)
+	return program_icon_present(app, wants[:count], size)
+}
+
+// A program's icon sources in precedence order: the user's PNG, its bundled artwork, then its
+// executable. `path` names the executable when that source applies.
+@(private)
+program_icon_ladder :: proc(
+	app: ^App,
+	name: string,
+	art: program_art.Art,
+	has_art: bool,
+	path: string,
+) -> (
+	wants: [3]Program_Icon_Want,
+	count: int,
+) {
+	if file, ok := program_named_file(app, name, art, has_art); ok {
+		wants[count] = {source = .File, path = file}
+		count += 1
+	}
+	if has_art {
+		wants[count] = {
+			source = .Artwork,
+			path   = program_art.canonical(art),
+			art    = art,
+			paint  = program_art_paint(app),
+		}
+		count += 1
+	}
+	if path != "" {
+		wants[count] = {source = .Executable, path = path}
+		count += 1
+	}
+	return
+}
+
+// The first ladder source that has not turned out to be missing at this size.
+@(private)
+program_icon_present :: proc(
+	app: ^App,
+	wants: []Program_Icon_Want,
+	size: int,
+) -> (
+	want: Program_Icon_Want,
+	found: bool,
+) {
+	for source in wants {
+		if !program_icon_missing(app, source, size) {return source, true}
+	}
 	return {}, false
 }
 
@@ -291,20 +336,8 @@ program_named_source :: proc(
 	want: Program_Icon_Want,
 	found: bool,
 ) {
-	if file, ok := program_named_file(app, name, art, has_art); ok {
-		want = {source = .File, path = file}
-		if !program_icon_missing(app, want, size) {return want, true}
-	}
-	if has_art {
-		want = {
-			source = .Artwork,
-			path   = program_art.canonical(art),
-			art    = art,
-			paint  = program_art_paint(app),
-		}
-		if !program_icon_missing(app, want, size) {return want, true}
-	}
-	return {}, false
+	wants, count := program_icon_ladder(app, name, art, has_art, "")
+	return program_icon_present(app, wants[:count], size)
 }
 
 @(private)
@@ -363,26 +396,29 @@ when AIO_CONTROL {
 		state_value(r, "session.program.icon", ready)
 	}
 
-	// Any source the program draws from with an icon ready at any size and paint, which is what
-	// session.program.icon has always reported.
+	// An observer's ready query: any size and paint, which is what session.program.icon has always
+	// reported.
+	program_icon_ready :: proc(app: ^App, want: Program_Icon_Want) -> bool {
+		for &icon in app.program_icons.icons {
+			if icon.state != .Ready || icon.source != want.source || icon.path != want.path {continue}
+			return true
+		}
+		return false
+	}
+
+	// Any source the program draws from with an icon ready at any size and paint.
 	program_icon_any_ready :: proc(app: ^App, program: ^Program_Adopted) -> bool {
-		cache := &app.program_icons
-		if file, ok := program_named_file(app, program.name, program.art, program.has_art); ok {
-			if program_icon_find(cache, {source = .File, path = file}, 0, {.Ready}) != nil {
-				return true
-			}
+		wants, count := program_icon_ladder(
+			app,
+			program.name,
+			program.art,
+			program.has_art,
+			program.path,
+		)
+		for i in 0 ..< count {
+			if program_icon_ready(app, wants[i]) {return true}
 		}
-		if program.has_art {
-			artwork := Program_Icon_Want {
-				source = .Artwork,
-				path   = program_art.canonical(program.art),
-				art    = program.art,
-				paint  = program_art_paint(app),
-			}
-			if program_icon_find(cache, artwork, 0, {.Ready}) != nil {return true}
-		}
-		executable := Program_Icon_Want{source = .Executable, path = program.path}
-		return program.path != "" && program_icon_find(cache, executable, 0, {.Ready}) != nil
+		return false
 	}
 }
 
