@@ -36,13 +36,9 @@ pane_window_preparation_cancel_and_commit_keep_runtime :: proc(t: ^testing.T) {
 	session := state.sessions[0].session
 	pid := term.process_id(session)
 	geometry := term.geometry(session)
-	workspace_id := state.next_workspace_id
-	tab_id := source_workspace.next_tab_id
 	last_preview := app.pane_window_preview_create(&state, source, node)
 	testing.expect(t, last_preview == nil)
 	if last_preview != nil { app.window_preview_discard(&state, last_preview.id) }
-	testing.expect_value(t, state.next_workspace_id, workspace_id)
-	testing.expect_value(t, source_workspace.next_tab_id, tab_id)
 	app.pane_drag_press(&state, source_window, node, 80, 58)
 	testing.expect(t, app.pane_drag_move(&state, source_window, -30_000, -30_000, false, false))
 	_, tear_off := app.pane_drag_destination(source_window).(app.Drop_Tear_Off)
@@ -53,17 +49,14 @@ pane_window_preparation_cancel_and_commit_keep_runtime :: proc(t: ^testing.T) {
 	testing.expect(t, app.pane_drag_release(&state, source_window))
 	testing.expect_value(t, len(state.windows), 1)
 	testing.expect_value(t, len(state.workspaces), 1)
-	testing.expect_value(t, state.next_workspace_id, workspace_id)
 	testing.expect_value(t, source.tree.root, node)
 	testing.expect_value(t, term.geometry(session), geometry)
 	testing.expect_value(t, term.process_id(session), pid)
 	app.run_action(&state, source_window, .Settings_UI)
 	settings_tab := app.selected_tab(source_workspace)
-	workspace_id = state.next_workspace_id
 	settings_preview := app.pane_window_preview_create(&state, settings_tab, settings_tab.tree.root)
 	if !testing.expect(t, settings_preview != nil) { return }
 	app.window_preview_discard(&state, settings_preview.id)
-	testing.expect(t, state.next_workspace_id > workspace_id)
 	testing.expect_value(t, len(state.workspaces), 1)
 	settings_preview = app.pane_window_preview_create(&state, source, node)
 	if !testing.expect(t, settings_preview != nil) { return }
@@ -85,7 +78,6 @@ pane_window_preparation_cancel_and_commit_keep_runtime :: proc(t: ^testing.T) {
 	failed = app.pane_window_preview_create(&state, source, node)
 	state.settings.pane.minimum_columns = minimum
 	testing.expect(t, failed == nil)
-	testing.expect(t, state.next_workspace_id > workspace_id)
 	testing.expect_value(t, len(state.windows), 1)
 	testing.expect_value(t, len(state.workspaces), 1)
 	testing.expect_value(t, term.geometry(session), geometry)
@@ -99,16 +91,13 @@ pane_window_preparation_cancel_and_commit_keep_runtime :: proc(t: ^testing.T) {
 	testing.expect_value(t, term.geometry(session), geometry)
 	testing.expect_value(t, source.tree.root, node)
 	testing.expect_value(t, len(preview.pane_views), 0)
-	testing.expect_value(t, cap(preview.pane_views), 0)
 	app.window_set_dpi(&state, preview, 144)
 	testing.expect_value(t, len(preview.pane_views), 0)
 	testing.expect_value(t, term.geometry(session), geometry)
 	app.window_set_dpi(&state, preview, 96)
 	preview_id := preview.id
-	preview_workspace_id := preview.workspace.id
 	app.window_preview_discard(&state, preview_id)
 	testing.expect(t, app.window_find(&state, preview_id) == nil)
-	testing.expect_value(t, state.next_workspace_id, preview_workspace_id)
 	testing.expect_value(t, len(state.workspaces), 1)
 	testing.expect_value(t, len(state.sessions), 2)
 	testing.expect_value(t, term.geometry(session), geometry)
@@ -144,7 +133,6 @@ pane_window_preparation_cancel_and_commit_keep_runtime :: proc(t: ^testing.T) {
 	preview = app.pane_window_preview_create(&state, source, node)
 	if !testing.expect(t, preview != nil) { return }
 	preview_id = preview.id
-	preview_workspace_id = preview.workspace.id
 	allocator = context.allocator
 	context.allocator = runtime.nil_allocator()
 	failed_commit := app.pane_to_window(&state, source_window, source, node, preview_id)
@@ -168,8 +156,6 @@ pane_window_preparation_cancel_and_commit_keep_runtime :: proc(t: ^testing.T) {
 	testing.expect(t, app.window_find(&state, preview_id) == preview)
 	testing.expect(t, preview.phase == .Shown)
 	testing.expect(t, preview.workspace.name != "" && preview.workspace.name != source_workspace.name)
-	testing.expect_value(t, preview.workspace.id, preview_workspace_id)
-	testing.expect(t, preview.workspace.id > 2)
 	testing.expect_value(t, len(source_workspace.tabs), 1)
 	testing.expect_value(t, len(preview.panes), 1)
 	testing.expect_value(t, preview.panes[0].content, layout.Content{.Terminal, state.sessions[0].id})

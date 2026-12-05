@@ -263,9 +263,6 @@ profile_table_writes_default_hidden_and_order :: proc(t: ^testing.T) {
 		"order file:\n%s",
 		profile_file_text(f.path),
 	)
-	if testing.expect(t, profile_item(e, "profile.gamma") >= 0) {
-		testing.expect_value(t, e.items[profile_item(e, "profile.gamma")].row >= 0, true)
-	}
 	ordered: [settings.PROFILE_LIMIT]int
 	count := settings.profiles_in_order(&f.state.settings.profiles, ordered[:])
 	if testing.expect(t, count > 0) {

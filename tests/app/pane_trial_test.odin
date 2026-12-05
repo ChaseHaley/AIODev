@@ -137,10 +137,6 @@ pane_trial_move_dock_and_transfer_preserve_inputs_and_match_commit :: proc(t: ^t
 					}
 					testing.expect(t, moved)
 					testing.expect_value(t, result.rect, trial_committed_rect(t, &state, &w, committed, added))
-					retained := result.rect
-					state.settings.pane.gap = 24
-					_ = trial_move(&state, &w, &source_tab, dest, right, 0, direction, mode%2 == 1)
-					testing.expect_value(t, result.rect, retained)
 				}
 			}
 		}

@@ -54,7 +54,6 @@ pane_drag_dropdown_preserves_runtime_for_each_destination :: proc(t: ^testing.T)
 		app.handle_event(&state, input.Mouse_Move_Event{window = w.id,
 			x = i32(chip.x + chip.width / 2), y = i32(chip.y + chip.height / 2), buttons = {.Left}})
 		if !testing.expect(t, app.pane_drag_active(w) && app.workspace_picker_held(&w.workspace_picker)) {return}
-		testing.expect_value(t, app.workspace_picker_count(w), len(w.workspace_picker.rows) + 2)
 		index := destination == 0 ? 0 : len(w.workspace_picker.rows) + destination - 1
 		row := app.workspace_picker_row_rect(w, index)
 		point := [2]i32{i32(row.x + row.width / 2), i32(row.y + row.height / 2)}

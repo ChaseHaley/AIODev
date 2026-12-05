@@ -87,8 +87,6 @@ rail_adaptive_threshold_toggle_and_crossing_restore_automatic_behaviour :: proc(
 	app.rail_toggle(&state, &w)
 	testing.expect(t, app.rail_overlay(&w))
 	testing.expect(t, !app.rail_docked(&w))
-	_, overlay := w.rail.(app.Rail_Overlay)
-	testing.expect(t, overlay)
 	w.width = 660
 	app.rail_adaptive_update(&w)
 	testing.expect(t, app.rail_overlay(&w))
@@ -96,8 +94,6 @@ rail_adaptive_threshold_toggle_and_crossing_restore_automatic_behaviour :: proc(
 	// Crossing the threshold drops the override, so widening docks the rail again.
 	w.width = 1300
 	app.rail_adaptive_update(&w)
-	_, docked := w.rail.(app.Rail_Docked)
-	testing.expect(t, docked)
 	testing.expect(t, app.rail_docked(&w))
 }
 

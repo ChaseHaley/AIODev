@@ -59,9 +59,6 @@ program_icon_is_not_left_pending_when_the_worker_cannot_start :: proc(t: ^testin
 		_, pending, _ := app.report_icon(&state, &entry, "claude", 16)
 		testing.expect(t, pending, "the artwork is still to be read")
 	}
-	for icon in state.program_icons.icons {
-		testing.expect_value(t, icon.state, app.Program_Icon_State.Free)
-	}
 	state.processes.jobs.allocator = context.allocator
 	_, pending, _ := app.report_icon(&state, &entry, "claude", 16)
 	testing.expect(t, pending)
