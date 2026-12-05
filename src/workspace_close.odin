@@ -23,7 +23,11 @@ workspace_retire :: proc(app: ^App, workspace: ^Workspace, actor: ^Window = nil)
 		app_event_push(app, .Workspace_Deleted, Event_Workspace{workspace.id})
 	}
 	workspace_destroy(workspace)
-	workspace_mutation_finish(app, nil, {.Names})
+	if listed {
+		workspace_mutation_finish(app, nil, {.Names})
+	} else {
+		workspace_pickers_refresh(app)
+	}
 }
 
 // Group closes and pane transfers finish using the source before retiring its last tab's workspace.
