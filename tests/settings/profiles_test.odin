@@ -226,14 +226,17 @@ detected_profiles_are_visible_by_default_and_can_be_hidden :: proc(t: ^testing.T
 @(test)
 migration_rewrites_legacy_shell_keys :: proc(t: ^testing.T) {
 	source := "# keep\r\nshell.command = cmd.exe /k echo hi\r\n" +
-		`shell.directory = D:\work` + "\r\nfont.size = 12\r\n"
+		"# above the directory\r\n" +
+		`shell.directory = D:\work` + "\r\n# above font size\r\nfont.size = 12\r\n"
 	updated, migrated, err := settings.migrate_text(source)
 	defer delete(updated)
 	testing.expect_value(t, err, nil)
 	testing.expect(t, migrated)
 	testing.expect(t, strings.has_prefix(updated, "# keep\r\n"))
 	testing.expect(t, strings.contains(updated, `profile.default.command = "cmd.exe /k echo hi"`))
+	testing.expect(t, strings.contains(updated, "# above the directory\r\nprofile.default.directory"))
 	testing.expect(t, strings.contains(updated, `profile.default.directory = "D:\work"`))
+	testing.expect(t, strings.contains(updated, "# above font size\r\nfont.size = 12"))
 	testing.expect(t, strings.contains(updated, "shell.default_profile = default\r\n"))
 	testing.expect(t, strings.contains(updated, "profile.order = default\r\n"))
 	testing.expect(t, !strings.contains(updated, "shell.command = cmd.exe"))
@@ -256,6 +259,16 @@ migration_rewrites_legacy_shell_keys :: proc(t: ^testing.T) {
 	testing.expect_value(t, again_error, nil)
 	testing.expect_value(t, again_migrated, false)
 	testing.expect_value(t, again, "")
+}
+
+@(test)
+migration_keeps_the_comment_above_a_retired_shell_key :: proc(t: ^testing.T) {
+	source := "profile.default.command = \"pwsh.exe\"\n# my note\nshell.command = cmd.exe\n"
+	updated, migrated, err := settings.migrate_text(source)
+	defer delete(updated)
+	testing.expect_value(t, err, nil)
+	testing.expect(t, migrated)
+	testing.expect(t, strings.contains(updated, "# my note\nshell.default_profile"))
 }
 
 @(test)

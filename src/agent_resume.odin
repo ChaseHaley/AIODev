@@ -1,6 +1,7 @@
 package main
 
 import "aio:agent"
+import "aio:atomicfile"
 import "aio:procinfo"
 import "aio:program_art"
 import "aio:pty"
@@ -489,7 +490,7 @@ hook_install_file :: proc(
 		}
 	}
 	if !added {return .Present}
-	if !file_replace(path, text) {return .Failed}
+	if !atomicfile.replace_logged(path, text) {return .Failed}
 	return .Added
 }
 

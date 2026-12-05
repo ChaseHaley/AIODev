@@ -1,5 +1,6 @@
 package main
 
+import "aio:atomicfile"
 import "aio:procinfo"
 import "aio:resume"
 import "aio:term"
@@ -209,7 +210,7 @@ resume_file_write :: proc(app: ^App, command: resume.Command) -> string {
 	name := fmt.tprintf("%x.json", random[:])
 	path, join_error := filepath.join({app.paths.resume, name})
 	if join_error != nil {return ""}
-	if !file_replace(path, text) {
+	if !atomicfile.replace_logged(path, text) {
 		delete(path)
 		return ""
 	}

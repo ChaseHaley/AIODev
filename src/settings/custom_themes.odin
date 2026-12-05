@@ -421,6 +421,15 @@ theme_display_name :: proc(s: ^Settings, id: string) -> string {
 	return id
 }
 
+// Whether a theme is a custom one, and for a custom theme the theme it was copied from (temporary,
+// empty when it has none). The Theme row's strip and the color board place the two differently.
+@(require_results)
+theme_kind_lineage :: proc(s: ^Settings, layer: ^theme_api.Layer) -> (custom: bool, base: string) {
+	if layer == nil || layer.external {return false, ""}
+	if layer.base == "" {return true, ""}
+	return true, theme_display_name(s, layer.base)
+}
+
 // Resolves the active theme once per load, so the number of themes costs nothing per frame. An
 // unknown name or base falls back to the default theme, and colors that follow each other in a loop
 // to the default theme's colors; both are reported when the caller collects diagnostics.

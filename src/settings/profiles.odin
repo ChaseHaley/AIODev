@@ -29,12 +29,6 @@ Profiles :: struct {
 	allocator:  runtime.Allocator,
 }
 
-profiles_init :: proc(p: ^Profiles, allocator: runtime.Allocator) {
-	p.allocator = allocator
-	p.items.allocator = allocator
-	p.order.allocator = allocator
-}
-
 profiles_destroy :: proc(p: ^Profiles) {
 	for &profile in p.items {profile_destroy(&profile, p.allocator)}
 	delete(p.items)
@@ -386,9 +380,16 @@ profile_detect :: proc(s: ^Settings, detected: Detected_Profile) -> runtime.Allo
 // ID. Hidden and commandless profiles are skipped when `visible_only` is set.
 // Returns the number written; `out` must hold at least len(p.items) entries.
 profiles_in_order :: proc(p: ^Profiles, out: []int, visible_only := false) -> int {
-	keep: proc(profile: ^Profile) -> bool
-	if visible_only {keep = profile_visible}
-	return items_in_order(p.items[:], p.order[:], out, keep)
+	count := list_in_order(p, out)
+	if !visible_only {return count}
+	kept := 0
+	for i in 0 ..< count {
+		index := out[i]
+		if !profile_visible(&p.items[index]) {continue}
+		out[kept] = index
+		kept += 1
+	}
+	return kept
 }
 
 // Whether `id` already has an explicit place in profile.order. Unlisted machine profiles use
@@ -448,9 +449,10 @@ migrate_text :: proc(
 		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		if !inserted && line.number == insert_after + 1 {
+			line_rewrite_flush(&rewrite) or_return
 			if err = write_selection_keys(
-				&rewrite.builder,
-				rewrite.scanner.eol,
+				&rewrite,
+				line_rewrite_eol(&rewrite),
 				has_default_profile,
 				has_order,
 			); err != nil {return}
@@ -459,11 +461,12 @@ migrate_text :: proc(
 		if line.split {
 			if field, matches := legacy_shell_field(line.key); matches {
 				if field in has_default || field in default_written {
-					line_rewrite_drop(&rewrite, false) or_return
+					line_rewrite_drop(&rewrite, true) or_return
 					continue
 				}
 				default_written += {field}
 				name := profile_field_names[legacy_shell_profile_fields[field]]
+				line_rewrite_flush(&rewrite) or_return
 				line_rewrite_write(
 					&rewrite,
 					PROFILE_PREFIX,
@@ -472,20 +475,25 @@ migrate_text :: proc(
 					name,
 					" = ",
 				) or_return
-				if err = write_migrated_value(&rewrite.builder, line.value); err != nil {return}
-				if err = write_parts(&rewrite.builder, line.eol); err != nil {return}
+				write_migrated_value(&rewrite, line.value) or_return
+				line_rewrite_write(&rewrite, line.eol) or_return
 				continue
 			}
 		}
-		line_rewrite_keep(&rewrite, line) or_return
+		if strings.has_prefix(line.text, "#") {
+			line_rewrite_hold(&rewrite, line) or_return
+		} else {
+			line_rewrite_keep(&rewrite, line) or_return
+		}
 	}
 	if !inserted {
+		line_rewrite_flush(&rewrite) or_return
 		if len(text) > 0 && text[len(text) - 1] != '\n' {
-			if err = write_parts(&rewrite.builder, rewrite.scanner.eol); err != nil {return}
+			line_rewrite_write(&rewrite, line_rewrite_eol(&rewrite)) or_return
 		}
 		if err = write_selection_keys(
-			&rewrite.builder,
-			rewrite.scanner.eol,
+			&rewrite,
+			line_rewrite_eol(&rewrite),
 			has_default_profile,
 			has_order,
 		); err != nil {return}
@@ -497,28 +505,30 @@ migrate_text :: proc(
 
 @(private)
 write_selection_keys :: proc(
-	b: ^strings.Builder,
+	rewrite: ^Line_Rewrite,
 	eol: string,
 	has_default_profile, has_order: bool,
 ) -> runtime.Allocator_Error {
 	if !has_default_profile {
-		if err := write_parts(b, "shell.default_profile = default", eol); err != nil {
+		if err := line_rewrite_write(rewrite, "shell.default_profile = default", eol); err != nil {
 			return err
 		}
 	}
 	if !has_order {
-		if err := write_parts(b, PROFILE_ORDER_KEY, " = default", eol); err != nil {return err}
+		if err := line_rewrite_write(rewrite, PROFILE_ORDER_KEY, " = default", eol); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 @(private)
-write_migrated_value :: proc(b: ^strings.Builder, raw: string) -> runtime.Allocator_Error {
+write_migrated_value :: proc(rewrite: ^Line_Rewrite, raw: string) -> runtime.Allocator_Error {
 	trimmed := strings.trim_space(raw)
 	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed) - 1] == '"' {
-		return write_parts(b, trimmed)
+		return line_rewrite_write(rewrite, trimmed)
 	}
-	return write_parts(b, "\"", raw, "\"")
+	return line_rewrite_write(rewrite, "\"", raw, "\"")
 }
 
 // Serializes one profile row from the settings editor. The returned text is temporary and is

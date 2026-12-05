@@ -2269,6 +2269,13 @@ SCHEMA :: [?]Schema_Entry {
 			"on this computer.",
 	},
 }
+
+// One SCHEMA row follows each Motion_Context, from Panes through Chrome. The assert makes adding a
+// context fail here until its row is added and this count follows.
+@(private)
+MOTION_CONTEXT_SCHEMA_ROWS :: 11
+#assert(MOTION_CONTEXT_SCHEMA_ROWS == len(Motion_Context))
+
 Diagnostic_Kind :: enum {
 	Unknown_Key,
 	Malformed_Line,
@@ -2590,9 +2597,9 @@ defaults :: proc(allocator := context.allocator) -> (Settings, runtime.Allocator
 	}
 	s.keys.allocator = allocator
 	s.themes.allocator = allocator
-	profiles_init(&s.profiles, allocator)
-	openers_init(&s.openers, allocator)
-	saved_commands_init(&s.saved_commands, allocator)
+	list_init(&s.profiles, allocator)
+	list_init(&s.openers, allocator)
+	list_init(&s.saved_commands, allocator)
 	motion_init(&s.motion, allocator)
 	for entry in SCHEMA {
 		issue, err := assign(&s, entry, entry.default_value)
@@ -2731,6 +2738,43 @@ parse_key_binding :: proc(
 	return nil
 }
 
+// The settings namespace a key belongs to. `Plain` is a schema key or a key no family owns; the two
+// callers word an unknown Plain key differently.
+@(private)
+Key_Family :: enum u8 {
+	Plain,
+	Key_Binding,
+	Profile,
+	Opener,
+	Saved_Command,
+	Custom_Theme,
+	Motion_Curve,
+	Motion_Preset,
+	Legacy_Shell,
+}
+
+@(private, require_results)
+key_family :: proc(key: string) -> Key_Family {
+	if _, legacy := legacy_shell_field(key); legacy {return .Legacy_Shell}
+	switch {
+	case strings.has_prefix(key, KEY_BINDING_PREFIX):
+		return .Key_Binding
+	case strings.has_prefix(key, PROFILE_PREFIX):
+		return .Profile
+	case strings.has_prefix(key, OPENER_PREFIX):
+		return .Opener
+	case strings.has_prefix(key, SAVED_COMMAND_PREFIX):
+		return .Saved_Command
+	case strings.has_prefix(key, CUSTOM_THEME_PREFIX):
+		return .Custom_Theme
+	case strings.has_prefix(key, MOTION_CURVE_PREFIX):
+		return .Motion_Curve
+	case strings.has_prefix(key, MOTION_PRESET_PREFIX):
+		return .Motion_Preset
+	}
+	return .Plain
+}
+
 // Parses settings text. With `inputs`, the revision also gets that snapshot's detected shells and
 // theme files; the result owns its own copies.
 @(require_results)
@@ -2770,42 +2814,30 @@ parse :: proc(
 		// Retired keys must not make an existing settings file invalid. Pane headers are always shown
 		// (WORK-456), so pane.show_headers no longer has an effect.
 		if key == "tabs.vertical_scope" || key == "theme.mode" || key == "pane.show_headers" {continue}
-		if strings.has_prefix(key, KEY_BINDING_PREFIX) {
+		switch key_family(key) {
+		case .Key_Binding:
 			binding_error := parse_key_binding(&s, &diagnostics, key, value, line.number)
 			if binding_error != nil {return {}, {}, binding_error}
-			continue
-		}
-		if strings.has_prefix(key, PROFILE_PREFIX) {
+		case .Profile:
 			profile_error := parse_profile_key(&s, &diagnostics, key, value, line.number)
 			if profile_error != nil {return {}, {}, profile_error}
-			continue
-		}
-		if strings.has_prefix(key, OPENER_PREFIX) {
+		case .Opener:
 			opener_error := parse_opener_key(&s, &diagnostics, key, value, line.number)
 			if opener_error != nil {return {}, {}, opener_error}
-			continue
-		}
-		if strings.has_prefix(key, SAVED_COMMAND_PREFIX) {
+		case .Saved_Command:
 			command_error := parse_saved_command_key(&s, &diagnostics, key, value, line.number)
 			if command_error != nil {return {}, {}, command_error}
-			continue
-		}
-		if strings.has_prefix(key, CUSTOM_THEME_PREFIX) {
+		case .Custom_Theme:
 			theme_error := parse_custom_theme_key(&s, &diagnostics, key, value, line.number)
 			if theme_error != nil {return {}, {}, theme_error}
-			continue
-		}
-		if strings.has_prefix(key, MOTION_CURVE_PREFIX) {
+		case .Motion_Curve:
 			curve_error := parse_motion_curve_key(&s, &diagnostics, key, value, line.number)
 			if curve_error != nil {return {}, {}, curve_error}
-			continue
-		}
-		if strings.has_prefix(key, MOTION_PRESET_PREFIX) {
+		case .Motion_Preset:
 			preset_error := parse_motion_preset_key(&s, &diagnostics, key, value, line.number)
 			if preset_error != nil {return {}, {}, preset_error}
-			continue
-		}
-		if field, is_legacy := legacy_shell_field(key); is_legacy {
+		case .Legacy_Shell:
+			field, _ := legacy_shell_field(key)
 			if legacy[field] != nil {
 				err = duplicate_key_diagnostic(&diagnostics, key, line.number)
 				if err != nil {return {}, {}, err}
@@ -2821,35 +2853,35 @@ parse :: proc(
 				legacy_value = parsed.(string)
 			}
 			legacy[field] = legacy_value
-			continue
-		}
-		index := schema_index(key)
-		if index < 0 {
-			issue, issue_error := problem(
-				.Unknown_Key,
-				allocator,
-				"unknown key \"",
-				key,
-				"\"; expected a key from the settings schema",
-			)
-			if issue_error != nil {return {}, {}, issue_error}
-			err = add_diagnostic(&diagnostics, line.number, key, issue.(Problem))
-			if err != nil {return {}, {}, err}
-			continue
-		}
-		if s.lines[index] > 0 {
-			err = duplicate_key_diagnostic(&diagnostics, key, line.number)
-			if err != nil {return {}, {}, err}
-		}
-		s.lines[index] = line.number
-		issue, assign_error := assign(&s, schema[index], value)
-		if assign_error != nil {return {}, {}, assign_error}
-		if p, present := issue.?; present {
-			err = add_diagnostic(&diagnostics, line.number, key, p)
-			if err != nil {return {}, {}, err}
-			default_issue, default_error := assign(&s, schema[index], schema[index].default_value)
-			if default_error != nil {return {}, {}, default_error}
-			assert(default_issue == nil)
+		case .Plain:
+			index := schema_index(key)
+			if index < 0 {
+				issue, issue_error := problem(
+					.Unknown_Key,
+					allocator,
+					"unknown key \"",
+					key,
+					"\"; expected a key from the settings schema",
+				)
+				if issue_error != nil {return {}, {}, issue_error}
+				err = add_diagnostic(&diagnostics, line.number, key, issue.(Problem))
+				if err != nil {return {}, {}, err}
+				continue
+			}
+			if s.lines[index] > 0 {
+				err = duplicate_key_diagnostic(&diagnostics, key, line.number)
+				if err != nil {return {}, {}, err}
+			}
+			s.lines[index] = line.number
+			issue, assign_error := assign(&s, schema[index], value)
+			if assign_error != nil {return {}, {}, assign_error}
+			if p, present := issue.?; present {
+				err = add_diagnostic(&diagnostics, line.number, key, p)
+				if err != nil {return {}, {}, err}
+				default_issue, default_error := assign(&s, schema[index], schema[index].default_value)
+				if default_error != nil {return {}, {}, default_error}
+				assert(default_issue == nil)
+			}
 		}
 	}
 	if legacy_error := profiles_resolve_legacy(&s.profiles, legacy); legacy_error != nil {

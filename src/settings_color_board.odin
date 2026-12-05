@@ -237,7 +237,9 @@ settings_add_color_rows :: proc(p: ^views.Editor, s: ^settings.Settings) -> bool
 @(private)
 settings_color_card :: proc(s: ^settings.Settings) -> views.Board_Card {
 	name := settings.theme_display_name(s, s.theme.name)
-	if !settings.theme_custom(s) {
+	layer := theme.find(s.themes[:], s.theme.name)
+	custom, lineage := settings.theme_kind_lineage(s, layer)
+	if !custom {
 		return {
 			title = name,
 			badge = "Theme file",
@@ -246,14 +248,12 @@ settings_color_card :: proc(s: ^settings.Settings) -> views.Board_Card {
 			base = fmt.tprintf("Theme file · %s", name),
 		}
 	}
-	custom := theme.find(s.themes[:], s.theme.name)
-	base_id := custom.base != "" ? custom.base : theme.DEFAULT_ID
-	base := settings.theme_display_name(s, base_id)
+	if lineage == "" {lineage = settings.theme_display_name(s, theme.DEFAULT_ID)}
 	return {
 		title = name,
 		badge = "Custom",
-		detail = fmt.tprintf("%s · based on %s", custom.id, base),
-		base = fmt.tprintf("Base · %s", base),
+		detail = fmt.tprintf("%s · based on %s", s.theme.name, lineage),
+		base = fmt.tprintf("Base · %s", lineage),
 		custom = true,
 	}
 }

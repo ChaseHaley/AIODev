@@ -3,6 +3,7 @@
 package atomicfile
 
 import "core:io"
+import "core:log"
 import "core:os"
 import "core:strings"
 import "core:time"
@@ -60,4 +61,15 @@ replace :: proc(path, text: string, expected: Maybe(string) = nil) -> (Replace_R
 		time.sleep(REPLACE_WAIT)
 	}
 	return .Failed, io.Error.Unknown
+}
+
+// `replace`, reporting a failure only in the log: the callers are saves on a path nothing else
+// reports, where losing the file costs state the app rebuilds anyway.
+@(require_results)
+replace_logged :: proc(path, text: string) -> bool {
+	if _, err := replace(path, text); err != nil {
+		log.errorf("replacing %s failed: %v", path, err)
+		return false
+	}
+	return true
 }

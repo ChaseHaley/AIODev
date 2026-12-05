@@ -215,18 +215,16 @@ theme_rename :: proc(
 	}
 	old_prefix := fmt.tprintf("%s%s.", CUSTOM_THEME_PREFIX, s.theme.name)
 	new_prefix := fmt.tprintf("%s%s.", CUSTOM_THEME_PREFIX, new_id)
-	builder, build_error := strings.builder_make(allocator)
-	if build_error != nil {return "", "", .Allocation}
-	defer strings.builder_destroy(&builder)
-	scanner := line_scanner_init(source)
-	if scanner.bom && write_parts(&builder, UTF8_BOM) != nil {return "", "", .Allocation}
+	rewrite, init_error := line_rewrite_init(source, allocator)
+	if init_error != nil {return "", "", .Allocation}
+	defer line_rewrite_destroy(&rewrite)
 	for {
-		line, ok := line_next(&scanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		written: runtime.Allocator_Error
 		if line.split && strings.has_prefix(line.key, old_prefix) {
-			written = write_parts(
-				&builder,
+			written = line_rewrite_write(
+				&rewrite,
 				new_prefix,
 				line.key[len(old_prefix):],
 				" = ",
@@ -234,11 +232,11 @@ theme_rename :: proc(
 				line.eol,
 			)
 		} else {
-			written = write_parts(&builder, line.raw)
+			written = line_rewrite_keep(&rewrite, line)
 		}
 		if written != nil {return "", "", .Allocation}
 	}
-	revision, clone_error := strings.clone(strings.to_string(builder), allocator)
+	revision, clone_error := line_rewrite_finish(&rewrite, allocator)
 	if clone_error != nil {return "", "", .Allocation}
 	defer delete(revision, allocator)
 	if issue, error = theme_edit_line(&revision, "theme.name", new_id, allocator); error != .None {return}
@@ -416,7 +414,7 @@ migrate_theme_text :: proc(
 			legacy = known && theme.token_terminal(token)
 		}
 		if legacy {
-			keep_comment := !legacy_color_comment(strings.trim_space(rewrite.held))
+			keep_comment := !legacy_color_comment(line_rewrite_held(&rewrite))
 			line_rewrite_drop(&rewrite, keep_comment) or_return
 			continue
 		}
@@ -503,7 +501,7 @@ migrate_theme_variant_text :: proc(
 		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		if line.split && line.key == "theme.mode" {
-			keep_comment := strings.trim_space(rewrite.held) != LEGACY_THEME_MODE_COMMENT
+			keep_comment := line_rewrite_held(&rewrite) != LEGACY_THEME_MODE_COMMENT
 			line_rewrite_drop(&rewrite, keep_comment) or_return
 			continue
 		}
@@ -512,7 +510,7 @@ migrate_theme_variant_text :: proc(
 			line_rewrite_write(
 				&rewrite,
 				"# ",
-				schema_find("theme.name").description,
+				schema_description("theme.name"),
 				line.eol,
 			) or_return
 			continue

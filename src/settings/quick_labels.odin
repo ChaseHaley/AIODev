@@ -124,6 +124,13 @@ Quick_Label_Problem :: enum u8 {
 	Too_Long,
 }
 
+QUICK_LABEL_PROBLEM_TEXT := [Quick_Label_Problem]string {
+	.Name        = "Enter a label name without ; or |.",
+	.Colour      = "Use a preset color name or a hex color such as #2ea043.",
+	.Instruction = "The instruction cannot contain ; or |.",
+	.Too_Long    = "The labels are too long to store.",
+}
+
 // One edited label; each field is the raw text typed for it.
 Quick_Label_Draft :: struct {
 	name, colour, instruction: string,

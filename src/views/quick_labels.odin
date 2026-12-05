@@ -163,22 +163,6 @@ editor_has_label_row :: proc(p: ^Editor, id: int) -> bool {
 	return false
 }
 
-// What the user is told when a label field cannot be stored.
-@(private)
-quick_label_problem_text :: proc(problem: settings.Quick_Label_Problem) -> string {
-	switch problem {
-	case .Name:
-		return "Enter a label name without ; or |."
-	case .Colour:
-		return "Use a preset color name or a hex color such as #2ea043."
-	case .Instruction:
-		return "The instruction cannot contain ; or |."
-	case .Too_Long:
-		return "The labels are too long to store."
-	}
-	return ""
-}
-
 // The setting text after `edit`, read from the page's rows, and the row to show afterwards. Moving,
 // adding and removing also move the open label with its block, since a reload numbers labels by
 // position. A problem is the message for a field the setting cannot hold; nothing is saved then.
@@ -260,7 +244,9 @@ editor_quick_labels_value :: proc(
 	}
 	text, refusal, err := settings.quick_labels_text(drafts[:], context.temp_allocator)
 	if err != nil {return "", "", "Could not keep the label edit."}
-	if refused, has_problem := refusal.?; has_problem {return "", "", quick_label_problem_text(refused)}
+	if refused, has_problem := refusal.?; has_problem {
+		return "", "", settings.QUICK_LABEL_PROBLEM_TEXT[refused]
+	}
 	return text, select_key, ""
 }
 

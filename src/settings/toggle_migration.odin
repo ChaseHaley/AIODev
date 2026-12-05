@@ -173,7 +173,7 @@ migrate_toggle_sets_text :: proc(
 		family := toggle_families[f]
 		line_rewrite_replacement_comment(
 			&rewrite,
-			schema_find(family.key).description,
+			schema_description(family.key),
 			line.eol,
 		) or_return
 		line_rewrite_write(&rewrite, family.key, " = ", family.text(bits[f]), line.eol) or_return

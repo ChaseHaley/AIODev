@@ -106,8 +106,8 @@ write_parts :: proc(b: ^strings.Builder, parts: ..string) -> runtime.Allocator_E
 	return nil
 }
 
-// Rebuilds a settings text line by line. `held` is the comment directly above the line being
-// decided, kept back so a migration can drop it with its line or write it with a replacement.
+// Rebuilds a settings text line by line. The comment directly above the line being decided is held
+// back so a migration can drop it with its line or write it with a replacement.
 Line_Rewrite :: struct {
 	builder: strings.Builder,
 	scanner: Line_Scanner,
@@ -143,6 +143,18 @@ line_rewrite_destroy :: proc(rewrite: ^Line_Rewrite) {
 @(require_results)
 line_rewrite_next :: proc(rewrite: ^Line_Rewrite) -> (Line, bool) {
 	return line_next(&rewrite.scanner)
+}
+
+// The line ending the text uses, for a line this rewrite inserts.
+@(require_results)
+line_rewrite_eol :: proc(rewrite: ^Line_Rewrite) -> string {
+	return rewrite.scanner.eol
+}
+
+// The comment held above the line being decided, trimmed; empty when none is held.
+@(require_results)
+line_rewrite_held :: proc(rewrite: ^Line_Rewrite) -> string {
+	return strings.trim_space(rewrite.held)
 }
 
 // Writes the comment held above the line being decided.

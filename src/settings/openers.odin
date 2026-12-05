@@ -54,12 +54,6 @@ Openers :: struct {
 	allocator:  runtime.Allocator,
 }
 
-openers_init :: proc(o: ^Openers, allocator: runtime.Allocator) {
-	o.allocator = allocator
-	o.items.allocator = allocator
-	o.order.allocator = allocator
-}
-
 openers_destroy :: proc(o: ^Openers) {
 	for &opener in o.items {opener_destroy(&opener, o.allocator)}
 	delete(o.items)
@@ -87,7 +81,7 @@ opener_find :: proc(o: ^Openers, id: string) -> ^Opener {
 // sorted by ID. Returns the number written; `out` must hold at least len(o.items) entries, which
 // OPENER_LIMIT bounds.
 openers_in_order :: proc(o: ^Openers, out: []int) -> int {
-	return items_in_order(o.items[:], o.order[:], out, nil)
+	return list_in_order(o, out)
 }
 
 // Splits "opener.ID.field"; `opener.order` is handled before this is called.

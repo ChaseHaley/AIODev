@@ -62,12 +62,6 @@ Saved_Commands :: struct {
 	allocator:  runtime.Allocator,
 }
 
-saved_commands_init :: proc(c: ^Saved_Commands, allocator: runtime.Allocator) {
-	c.allocator = allocator
-	c.items.allocator = allocator
-	c.order.allocator = allocator
-}
-
 saved_commands_destroy :: proc(c: ^Saved_Commands) {
 	for &command in c.items {saved_command_destroy(&command, c.allocator)}
 	delete(c.items)
@@ -95,7 +89,7 @@ saved_command_find :: proc(c: ^Saved_Commands, id: string) -> ^Saved_Command {
 // Fills `out` with indices into c.items in saved order: saved_command.order first, then unlisted IDs
 // sorted by ID. Returns the number written; `out` must hold SAVED_COMMAND_LIMIT entries.
 saved_commands_in_order :: proc(c: ^Saved_Commands, out: []int) -> int {
-	return items_in_order(c.items[:], c.order[:], out, nil)
+	return list_in_order(c, out)
 }
 
 // "saved_command.ID.field". Temporary.

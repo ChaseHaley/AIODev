@@ -25,6 +25,15 @@ schema_index :: proc(key: string) -> int {
 	return -1
 }
 
+// The description of the SCHEMA row named `key`, or "" when no row names it. Migrations write it as
+// the comment above the key they replace; a missing row leaves that comment empty instead of
+// failing the load.
+@(require_results)
+schema_description :: proc(key: string) -> string {
+	entry := schema_find(key)
+	return entry != nil ? entry.description : ""
+}
+
 // The file line that set a schema key, or zero when the file leaves it at its default.
 setting_line :: proc(s: ^Settings, key: string) -> int {
 	index := schema_index(key)
@@ -85,13 +94,20 @@ edit_text :: proc(
 	if encoded_error != nil {err = encoded_error; return}
 	defer strings.builder_destroy(&encoded)
 	serialized := value
-	if entry := schema_find(key); entry != nil {
+	switch key_family(key) {
+	case .Plain:
+		entry := schema_find(key)
+		if entry == nil {
+			message, err = strings.clone("Unknown setting.", allocator)
+			return
+		}
 		if err = encode_value(&encoded, entry^, value); err != nil {return}
 		serialized = strings.to_string(encoded)
 		_, issue, parse_error := value_parse(entry^, serialized, allocator)
 		if parse_error != nil {err = parse_error; return}
 		if p, ok := issue.?; ok {message = p.message; return}
-	} else if field, legacy := legacy_shell_field(key); legacy {
+	case .Legacy_Shell:
+		field, _ := legacy_shell_field(key)
 		entry := legacy_shell_entries[field]
 		if value == "" && entry.valid.minimum > 0 {
 			message, err = strings.clone("Shell command and starting directory cannot be empty.", allocator)
@@ -99,71 +115,68 @@ edit_text :: proc(
 		}
 		if err = encode_value(&encoded, entry, value); err != nil {return}
 		serialized = strings.to_string(encoded)
-	} else if strings.has_prefix(key, CUSTOM_THEME_PREFIX) {
+	case .Custom_Theme:
 		theme_serialized, issue := custom_theme_value(key, value, .Permissive)
 		if issue != "" {
 			message, err = strings.clone(issue, allocator)
 			return
 		}
 		serialized = theme_serialized
-	} else if strings.has_prefix(key, PROFILE_PREFIX) {
+	case .Profile:
 		profile_serialized, issue := profile_edit_text(key, value)
 		if issue != "" {
 			message, err = strings.clone(issue, allocator)
 			return
 		}
 		serialized = profile_serialized
-	} else if strings.has_prefix(key, OPENER_PREFIX) {
+	case .Opener:
 		opener_serialized, issue := opener_edit_text(key, value)
 		if issue != "" {
 			message, err = strings.clone(issue, allocator)
 			return
 		}
 		serialized = opener_serialized
-	} else if strings.has_prefix(key, SAVED_COMMAND_PREFIX) {
+	case .Saved_Command:
 		command_serialized, issue := saved_command_edit_text(key, value)
 		if issue != "" {
 			message, err = strings.clone(issue, allocator)
 			return
 		}
 		serialized = command_serialized
-	} else if strings.has_prefix(key, MOTION_CURVE_PREFIX) || strings.has_prefix(key, MOTION_PRESET_PREFIX) {
+	case .Motion_Curve, .Motion_Preset:
 		motion_serialized, issue := motion_line_value(key, value)
 		if issue != "" {
 			message, err = strings.clone(issue, allocator)
 			return
 		}
 		serialized = motion_serialized
-	} else if !strings.has_prefix(key, KEY_BINDING_PREFIX) {
-		message, err = strings.clone("Unknown setting.", allocator)
-		return
+	case .Key_Binding:
 	}
-	b, build_error := strings.builder_make(allocator)
-	if build_error != nil {err = build_error; return}
-	defer strings.builder_destroy(&b)
-	scanner := line_scanner_init(text)
-	if scanner.bom {
-		if err = write_parts(&b, UTF8_BOM); err != nil {return}
-	}
+	rewrite, init_error := line_rewrite_init(text, allocator)
+	if init_error != nil {err = init_error; return}
+	defer line_rewrite_destroy(&rewrite)
 	written := false
 	for {
-		line, ok := line_next(&scanner)
+		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
 		if line.split && line.key == key {
-			if written {continue}
-			if err = write_parts(&b, key, " = ", serialized, scanner.eol); err != nil {return}
+			if written {
+				line_rewrite_drop(&rewrite, true) or_return
+				continue
+			}
+			line_rewrite_write(&rewrite, key, " = ", serialized, line_rewrite_eol(&rewrite)) or_return
 			written = true
 			continue
 		}
-		if err = write_parts(&b, line.raw); err != nil {return}
+		line_rewrite_keep(&rewrite, line) or_return
 	}
 	if !written {
 		if len(text) > 0 && text[len(text) - 1] != '\n' {
-			if err = write_parts(&b, scanner.eol); err != nil {return}
+			line_rewrite_write(&rewrite, line_rewrite_eol(&rewrite)) or_return
 		}
-		if err = write_parts(&b, key, " = ", serialized, scanner.eol); err != nil {return}
+		line_rewrite_write(&rewrite, key, " = ", serialized, line_rewrite_eol(&rewrite)) or_return
 	}
-	updated, err = strings.clone(strings.to_string(b), allocator)
+	updated, err = line_rewrite_finish(&rewrite, allocator)
 	return
 }
 

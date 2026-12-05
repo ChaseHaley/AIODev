@@ -230,7 +230,7 @@ layout_state_save :: proc(app: ^App, fresh := false) {
 	text, ok := layout_state_encode(app, context.temp_allocator, fresh ? pane_processes(app) : nil)
 	if !ok {log.error("encoding the workspace layout failed"); return}
 	if text == app.layout_saved {return}
-	if !file_replace(path, text) {return}
+	if !atomicfile.replace_logged(path, text) {return}
 	owned, err := strings.clone(text)
 	if err != nil {return}
 	delete(app.layout_saved)
@@ -392,15 +392,6 @@ layout_pane_encode :: proc(
 	}
 	saved.documents = entry.documents[:]
 	return saved
-}
-
-@(private, require_results)
-file_replace :: proc(path, text: string) -> bool {
-	if _, err := atomicfile.replace(path, text); err != nil {
-		log.errorf("replacing %s failed: %v", path, err)
-		return false
-	}
-	return true
 }
 
 // What layout_state_restore_workspaces rebuilt, in saved order, for layout_state_restore_windows.

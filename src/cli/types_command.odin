@@ -120,22 +120,17 @@ types_write :: proc(
 	if err := os.make_directory_all(types_folder); err != nil {
 		return {}, fmt.aprintf("could not create %s", types_folder, allocator = allocator)
 	}
-	if !file_replace(path, text) {return {}, fmt.aprintf("could not write %s", path, allocator = allocator)}
+	if _, replace_error := atomicfile.replace(path, text); replace_error != nil {
+		return {}, fmt.aprintf("could not write %s", path, allocator = allocator)
+	}
 	exists := os.exists(luarc)
 	if exists && !force {
 		written.state = .Kept
 		return
 	}
-	if !file_replace(luarc, LUARC_TEXT) {
+	if _, replace_error := atomicfile.replace(luarc, LUARC_TEXT); replace_error != nil {
 		return {}, fmt.aprintf("could not write %s", luarc, allocator = allocator)
 	}
 	written.state = exists ? .Replaced : .Created
 	return
-}
-
-// Writes `text` over `path` whole, so a reader never sees half a file.
-@(private, require_results)
-file_replace :: proc(path, text: string) -> bool {
-	_, replace_error := atomicfile.replace(path, text)
-	return replace_error == nil
 }

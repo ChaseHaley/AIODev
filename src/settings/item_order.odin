@@ -103,18 +103,27 @@ parse_order :: proc(
 	return nil
 }
 
-// Fills `out` with indices into `items`: the IDs `order` lists first, then unlisted IDs sorted by
-// ID. Items `keep` rejects are skipped. Returns the number written; `out` must hold at least
-// len(items) entries.
+// Prepares an ordered list: `items` and `order` allocate from the list's allocator and it remembers
+// the allocator for the strings the list clones.
 @(private)
-items_in_order :: proc(items: []$T, order: []string, out: []int, keep: proc(item: ^T) -> bool) -> int {
+list_init :: proc(list: ^$L, allocator: runtime.Allocator) {
+	list.allocator = allocator
+	list.items.allocator = allocator
+	list.order.allocator = allocator
+}
+
+// Fills `out` with indices into `list.items`: the IDs `list.order` lists first, then unlisted IDs
+// sorted by ID. Returns the number written; `out` must hold at least len(list.items) entries.
+@(private)
+list_in_order :: proc(list: ^$L, out: []int) -> int {
+	items := list.items[:]
+	order := list.order[:]
 	count := 0
 	used: [ORDER_LIMIT]bool
 	for id in order {
 		for &item, index in items {
 			if item.id != id || used[index] {continue}
 			used[index] = true
-			if keep != nil && !keep(&item) {continue}
 			if count < len(out) {
 				out[count] = index
 				count += 1
@@ -125,7 +134,6 @@ items_in_order :: proc(items: []$T, order: []string, out: []int, keep: proc(item
 	pending_count := 0
 	for &item, index in items {
 		if used[index] {continue}
-		if keep != nil && !keep(&item) {continue}
 		insert := pending_count
 		for insert > 0 && text_less(item.id, items[pending[insert - 1]].id) {
 			pending[insert] = pending[insert - 1]

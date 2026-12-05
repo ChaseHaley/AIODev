@@ -116,7 +116,7 @@ migrate_saved_filters_text :: proc(
 			if write_library && !has_library && !written {
 				line_rewrite_replacement_comment(
 					&rewrite,
-					schema_find(SAVED_FILTERS_KEY).description,
+					schema_description(SAVED_FILTERS_KEY),
 					line.eol,
 				) or_return
 				line_rewrite_write(

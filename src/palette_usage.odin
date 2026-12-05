@@ -1,5 +1,6 @@
 package main
 
+import "aio:atomicfile"
 import "aio:frecency"
 import "aio:views"
 import "core:encoding/json"
@@ -23,9 +24,13 @@ Palette_Usage_State :: struct {
 	settings: []Saved_Usage,
 }
 
+// The saved form of one entry. It repeats frecency.Usage's fields rather than embedding it, so the
+// file format does not change when the scoring record does.
 Saved_Usage :: struct {
-	key: string,
-	using _: frecency.Usage,
+	key:    string,
+	count:  int,
+	last:   i64,
+	weight: f64,
 }
 
 // Saving palette usage. An empty path saves nothing, as in tests; only the real launch sets one. `due` is
@@ -104,7 +109,7 @@ palette_usage_save :: proc(app: ^App) {
 	if path == "" {return}
 	text, ok := palette_usage_encode(&app.palette.usage, context.temp_allocator)
 	if !ok {log.error("encoding the palette usage failed"); return}
-	if text == app.palette_store.saved || !file_replace(path, text) {return}
+	if text == app.palette_store.saved || !atomicfile.replace_logged(path, text) {return}
 	owned, err := strings.clone(text)
 	if err != nil {return}
 	delete(app.palette_store.saved)
@@ -127,7 +132,14 @@ palette_usage_encode :: proc(usage: ^views.Palette_Usage, allocator := context.a
 @(private = "file")
 palette_usage_list :: proc(t: ^frecency.Table(string)) -> []Saved_Usage {
 	list := make([dynamic]Saved_Usage, 0, len(t.entries), context.temp_allocator)
-	for key, u in t.entries {append(&list, Saved_Usage{key, u})}
+	for key, u in t.entries {
+		append(&list, Saved_Usage {
+			key    = key,
+			count  = u.count,
+			last   = u.last,
+			weight = u.weight,
+		})
+	}
 	slice.sort_by(list[:], proc(a, b: Saved_Usage) -> bool {return a.key < b.key})
 	return list[:]
 }

@@ -379,7 +379,7 @@ settings_edit_build :: proc(app: ^App, edit: Settings_Edit, source: string) -> (
 	case settings.Motion_Mutation:
 		return settings_motion_edit(&model, source, e)
 	}
-	return
+	return {result = {status = .Unprepared}}
 }
 
 @(private, require_results)
