@@ -837,12 +837,14 @@ when AIO_CONTROL {
 		}
 		w := verify_window(app)
 		if tray, ok := request.(verify_protocol.Tray); ok {
-			// A tray quit is answered by verify_accept, so a drive never carries one.
-			#partial switch tray.action {
+			switch tray.action {
 			case .Open:
 				handle_event(app, platform.Tray_Event{})
 			case .Hide:
 				if w != nil {handle_event(app, platform.Close_Request_Event{w.id})}
+			case .Quit:
+				// verify_accept answers a tray quit, so a drive never carries one.
+				unreachable()
 			}
 			return .None
 		}
