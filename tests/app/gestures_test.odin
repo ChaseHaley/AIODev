@@ -41,9 +41,11 @@ gestures_header_multiple_buttons_release_outside_over_caption :: proc(t: ^testin
 	s, w := &f.state, f.state.windows[0]
 	app.pane_split(s, w, .Right)
 	h := gesture_header(w)
-	for button in ([?]input.Mouse_Button{.Left, .Right, .Middle}) {
-		gesture_button(s, w, button, true, h.title.x+4, h.title.y+4)
-	}
+	// The title's Right press opens the group menu now (D-116), whose modal cancel drops the presses held,
+	// so the Right one lands on a header button; every header press is swallowed all the same.
+	gesture_button(s, w, .Left, true, h.title.x+4, h.title.y+4)
+	gesture_button(s, w, .Right, true, h.buttons[.Fill_Window].x+4, h.buttons[.Fill_Window].y+4)
+	gesture_button(s, w, .Middle, true, h.title.x+4, h.title.y+4)
 	testing.expect(t, app.gesture_buttons(w, app.Gesture_Swallowed) == {.Left, .Right, .Middle})
 	gesture_button(s, w, .Left, false, f32(w.width)-20, 10)
 	testing.expect(t, !app.drag_held(w))
