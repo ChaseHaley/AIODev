@@ -68,7 +68,6 @@ markdown_page_outline_under :: proc(page: Markdown_Page, x, y: f32) -> (heading:
 	return views.markdown_outline_row_at(page.outline, panel, x, y, page.scale)
 }
 
-// What the pointer is over: the outline first, then a link, a task checkbox, or a fold's chevron.
 @(require_results)
 markdown_page_hit :: proc(page: Markdown_Page, control: bool, x, y: f32) -> Markdown_Page_Hit {
 	hit := Markdown_Page_Hit {

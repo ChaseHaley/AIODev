@@ -83,7 +83,6 @@ markdown_folds_sync :: proc(pane: ^Markdown_Pane) {
 	markdown_folds_sync_doc(&pane.folds, markdown_document(pane), pane.revision)
 }
 
-// Folds or unfolds heading block `heading` of `document`. Returns true when toggled.
 markdown_fold_toggle_doc :: proc(f: ^Markdown_Folds, document: ^markdown.Document, heading: int) -> bool {
 	if document == nil || heading < 0 || heading >= len(document.blocks) {return false}
 	key := heading_keys(document)[heading]
@@ -102,7 +101,6 @@ markdown_fold_toggle_doc :: proc(f: ^Markdown_Folds, document: ^markdown.Documen
 	return true
 }
 
-// Folds or unfolds heading block `heading` of the shown document.
 markdown_fold_toggle :: proc(pane: ^Markdown_Pane, heading: int) {
 	if markdown_fold_toggle_doc(&pane.folds, markdown_document(pane), heading) {
 		pane.revision += 1

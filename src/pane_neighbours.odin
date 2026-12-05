@@ -36,7 +36,6 @@ pane_neighbour_toward :: proc(
 	x, y, origin_error := platform.window_to_screen(&app.platform, w.id, 0, 0)
 	if origin_error != .None {return w, start}
 
-	// The pane being left, then every pane of the other windows, on the desktop with the window each is in.
 	rects := make([dynamic]layout.Pane_Rect, context.temp_allocator)
 	windows := make([dynamic]^Window, context.temp_allocator)
 	for pane in own {

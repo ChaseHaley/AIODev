@@ -378,13 +378,11 @@ markdown_pane_load :: proc(pane: ^Markdown_Pane) -> bool {
 	return changed
 }
 
-// Reads the file now if it changed, as the next poll would.
 @(private, require_results)
 markdown_pane_reload :: proc(pane: ^Markdown_Pane) -> bool {
 	return pane.load != nil && markdown_pane_load(pane)
 }
 
-// Has the poll read the panes' files at the next tick.
 @(private)
 markdown_poll_soon :: proc(app: ^App) {
 	if app.markdown_deadline != {} {app.markdown_deadline = host.clock_now(&app.clock)}
@@ -626,14 +624,12 @@ markdown_geometry_of :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect) -> 
 	return views.markdown_geometry(pane_body_rect(w, shown), w.scale, app.markdown_style.column)
 }
 
-// The link the pointer is over in pane `id`, or -1.
 @(private, require_results)
 markdown_link_hovered :: proc(w: ^Window, id: u32) -> int {
 	if hover, over := w.markdown_hover.(Markdown_Link_Hover); over && hover.pane == id {return hover.link}
 	return -1
 }
 
-// Whether pane `id` shows its outline's panel.
 @(private = "file", require_results)
 markdown_outline_open :: proc(w: ^Window, id: u32) -> bool {
 	hover, over := w.markdown_hover.(Markdown_Outline_Hover)
@@ -673,7 +669,6 @@ markdown_page_view :: proc(
 	return page, true
 }
 
-// The wheel over an open panel whose rows overflow scrolls them rather than the page.
 @(private = "file", require_results)
 markdown_outline_wheel :: proc(
 	app: ^App,
@@ -688,7 +683,6 @@ markdown_outline_wheel :: proc(
 	handled, moved, row := markdown_page_outline_wheel(page, x, y, rows)
 	if !handled {return false}
 	if moved {
-		// The rows moved under the pointer.
 		markdown_hover_set(w, Markdown_Outline_Hover{pane.id, row})
 		w.dirty = true
 	}
@@ -813,7 +807,6 @@ markdown_page :: proc(app: ^App, w: ^Window, pages: f64) {
 	markdown_scroll(w, pane, shown, int(pages * f64(page)))
 }
 
-// The focused document's selected text, empty when nothing is selected or no document is focused.
 @(require_results)
 markdown_selected :: proc(app: ^App, w: ^Window) -> string {
 	pane := markdown_focused(app, w)
@@ -925,8 +918,6 @@ markdown_text_at :: proc(
 	_, over := markdown_page_outline_under(page, x, y)
 	return !over
 }
-
-// Pointer surface
 
 markdown_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	shown, found := layout.hit_test(w.panes[:], x, y)
@@ -1146,7 +1137,6 @@ markdown_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> 
 	return true
 }
 
-// Ends whatever the pointer holds on a Markdown pane: a selection or a scrollbar thumb.
 markdown_gesture_clear :: proc(app: ^App, w: ^Window) {
 	thumb := pane_scrollbar_end(w, .Markdown)
 	if w.markdown_gesture == nil && !thumb {return}

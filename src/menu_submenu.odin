@@ -50,8 +50,8 @@ submenu_settle :: proc(
 	return true
 }
 
-// A row the pointer has rested on long enough shows its submenu. True when an aim at the submenu stopped
-// short of it, which closed it: the owner gives the row under the pointer its turn.
+// True when an aim at the submenu stopped short of it, which closed it: the owner gives the row under the
+// pointer its turn.
 submenu_tick :: proc(
 	app: ^App,
 	w: ^Window,

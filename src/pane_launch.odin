@@ -99,7 +99,6 @@ pane_placement_window :: proc(
 	return acting, window_tree(acting).focus, true
 }
 
-// Whether `placement` splits the pane it opens beside.
 @(require_results)
 placement_splits :: proc(placement: Pane_Placement) -> bool {
 	return placement == .Split_Auto || placement == .Split_Right || placement == .Split_Down
@@ -367,7 +366,6 @@ content_launch_directory :: proc(app: ^App, content: layout.Content) -> (directo
 	return "", false
 }
 
-// content_launch_directory for w's focused pane.
 @(require_results)
 focused_launch_directory :: proc(app: ^App, w: ^Window) -> (directory: string, refused: bool) {
 	content, is_pane := window_focused_content(w)
@@ -384,7 +382,6 @@ pane_directory :: proc(app: ^App, entry: ^Session_Entry) -> (directory: string, 
 	return pane_directory_of(entry, pane_program(app, entry))
 }
 
-// pane_directory for a pane whose running program, if any, is already known.
 @(require_results)
 pane_directory_of :: proc(entry: ^Session_Entry, program: u32) -> (directory: string, refused: bool) {
 	root := term.process_id(entry.session)

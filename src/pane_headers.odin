@@ -639,8 +639,6 @@ pane_header_pointer :: proc(w: ^Window, x, y: f32, enabled: bool) -> (bool, Pane
 	return true, target
 }
 
-// Pane header pointer surface: the header row on every pane.
-
 @(private)
 header_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	_, _, hit := pane_header_hit(w, x, y)

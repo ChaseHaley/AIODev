@@ -467,7 +467,6 @@ pane_hints_in_place :: proc(places, targets: []ui.Layout_Place) -> []ui.Layout_H
 	return hints[:]
 }
 
-// What the window shows now; see Pane_Stage.
 @(private = "file")
 pane_stage :: proc(w: ^Window) -> Pane_Stage {
 	tab := selected_tab(w.workspace)

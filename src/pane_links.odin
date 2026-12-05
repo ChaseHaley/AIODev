@@ -32,7 +32,6 @@ Pane_Link_Route :: enum u8 {
 	Refuse,
 }
 
-// The pane a command in this window acts on.
 @(private)
 pane_link_content :: proc(w: ^Window) -> layout.Content {
 	content, _ := window_focused_content(w)

@@ -13,7 +13,6 @@ Pane_Insets :: struct {
 	footer:  f32,
 }
 
-// One pane's grid geometry: rectangle, insets, fitting grid and draw origin.
 Pane_Box :: struct {
 	rect:    layout.Rect,
 	padding: f32,
@@ -30,7 +29,6 @@ pane_header_height :: proc(scale: f32) -> f32 {
 	return math.round(views.HEADER_HEIGHT * scale)
 }
 
-// A shown pane's padding, header and optional shell-mode footer strip.
 pane_insets :: proc(app: ^App, w: ^Window, entry: ^Session_Entry) -> Pane_Insets {
 	return {
 		padding = pane_padding(app, w.scale, entry),
@@ -39,7 +37,6 @@ pane_insets :: proc(app: ^App, w: ^Window, entry: ^Session_Entry) -> Pane_Insets
 	}
 }
 
-// The pane below its header; a pane shorter than its header has no body.
 pane_body_rect :: proc(w: ^Window, pane: layout.Pane_Rect) -> render.Rect {
 	r, header := pane.rect, pane_header_height(w.scale)
 	return {r.x, r.y + header, r.width, max(0, r.height - header)}
@@ -94,7 +91,6 @@ pane_surface_for_grid :: proc(
 	}
 }
 
-// How many sizes pane_box_for_grid tries before giving up.
 @(private = "file")
 PANE_BOX_SOLVE_STEPS :: 32
 

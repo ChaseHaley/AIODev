@@ -36,7 +36,6 @@ Window_Motion :: enum u8 {
 	Neovim_Move,
 }
 
-// Advances one part to `frame`; true when the window must draw again.
 @(private = "file")
 window_motion_advance :: proc(app: ^App, w: ^Window, part: Window_Motion, frame: ui.Frame_Time) -> bool {
 	switch part {

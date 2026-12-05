@@ -49,13 +49,11 @@ markdown_editor_destroy :: proc(e: ^Markdown_Editor) {
 	free(e)
 }
 
-// Whether the pane is editing its file.
 @(require_results)
 markdown_editing :: proc(pane: ^Markdown_Pane) -> bool {
 	return pane != nil && pane.editor != nil
 }
 
-// Edit Markdown: turns the focused pane's edit mode on or off.
 markdown_edit_toggle :: proc(app: ^App, w: ^Window) {
 	pane := markdown_focused(app, w)
 	if pane == nil {return}
@@ -227,7 +225,6 @@ markdown_edit_write :: proc(app: ^App, pane: ^Markdown_Pane) -> (saved: bool, fi
 	return true, false
 }
 
-// Writes the edits to the file, reporting a failure once.
 @(private, require_results)
 markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane) -> bool {
 	saved, first_failure := markdown_edit_write(app, pane)
@@ -235,7 +232,6 @@ markdown_edit_save :: proc(app: ^App, pane: ^Markdown_Pane) -> bool {
 	return saved
 }
 
-// What a reading pane shows of an editor's text: the editing pane and the buffer's revision.
 Markdown_Followed :: struct {
 	editor:   u32,
 	revision: u64,
@@ -273,7 +269,6 @@ markdown_follow_edits :: proc(app: ^App, pane: ^Markdown_Pane) {
 	}
 }
 
-// Saves the panes whose edits have waited long enough.
 @(private)
 markdown_saves_due :: proc(app: ^App, now: time.Tick) {
 	for pane in app.markdown_panes {
@@ -340,7 +335,6 @@ markdown_task_toggle :: proc(app: ^App, pane: ^Markdown_Pane, mark: int) {
 	if markdown_pane_reload(pane) {mark_all_dirty(app)}
 }
 
-// Moves the caret to the text under a point, or extends the selection to it. Returns where the caret is.
 @(private)
 markdown_edit_point :: proc(
 	w: ^Window,
@@ -517,7 +511,6 @@ markdown_edit_menu_open :: proc(
 	edit_menu_open(app, w, pane.id, &e.buffer, x, y)
 }
 
-// A choice from the edit menu, applied to the text of the pane it was opened for.
 @(private)
 markdown_edit_command :: proc(app: ^App, w: ^Window, id: u32, command: Text_Edit_Command) {
 	pane := markdown_find(app, id)

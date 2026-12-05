@@ -618,8 +618,6 @@ neovim_md_hook_draw :: proc(
 	return true, result
 }
 
-// --- gj / gk visual-row stepping ---
-
 // Processes pending gj/gk visual-row step requests from Neovim for `pane`.
 @(private)
 neovim_md_process_visual_moves :: proc(app: ^App, pane: ^Neovim_Pane) {
@@ -648,8 +646,6 @@ neovim_md_process_visual_moves :: proc(app: ^App, pane: ^Neovim_Pane) {
 		}
 	}
 }
-
-// --- zt / zz / zb ---
 
 // Where each of zt, zz and zb puts the cursor's line, as views.markdown_scroll_align's `place`.
 @(private = "file")
@@ -689,8 +685,6 @@ neovim_md_process_aligns :: proc(app: ^App, pane: ^Neovim_Pane) {
 		win.revealed_line, win.revealed_col = request.line, request.column
 	}
 }
-
-// --- Smooth scrolling ---
 
 // Lets the page's drawing glide from scroll `before` to where it is now, as a Neovim window's text glides
 // when Neovim scrolls it; at most a viewport `visible` high of it, so a long jump glides only its end. With
@@ -747,8 +741,6 @@ neovim_md_gliding :: proc(pane: ^Neovim_Pane) -> bool {
 neovim_md_reset_goal :: proc(pane: ^Neovim_Pane) {
 	for win in pane.markdown.windows {win.goal_x = -1}
 }
-
-// --- Mouse hit-testing & interaction ---
 
 // The page a rich-Markdown window shows, or nil while Neovim draws the window itself.
 @(private)
@@ -1070,8 +1062,6 @@ neovim_md_wheel :: proc(
 	}
 	return true
 }
-
-// --- Settings sync, palette toggle, and opening Markdown files in Neovim ---
 
 // Propagates neovim.rich_markdown setting changes to every running Neovim pane.
 @(private)

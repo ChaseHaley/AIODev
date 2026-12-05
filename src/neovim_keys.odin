@@ -57,7 +57,6 @@ neovim_char_name :: proc(r: rune, buffer: []u8) -> string {
 	return string(buffer[:width])
 }
 
-// Writes "<mods-name>" into `out`.
 @(private = "file")
 neovim_chord :: proc(out: ^strings.Builder, shift, ctrl, alt, super: bool, name: string) {
 	strings.write_byte(out, '<')

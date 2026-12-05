@@ -32,7 +32,6 @@ neovim_scroll_extent :: proc(
 	return {grid.line_count, min(grid.botline, grid.line_count) - grid.topline, grid.topline}, true
 }
 
-// The bar of a window whose viewport is at `viewport`, when it shows one.
 @(private = "file")
 neovim_scrollbar_place :: proc(
 	app: ^App,

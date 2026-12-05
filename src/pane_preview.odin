@@ -107,7 +107,6 @@ pane_header_card :: proc(
 	return {}
 }
 
-// The window as it shows `trial`, with `fill` and `shows` as its view, and `node` as the button's pane.
 @(private = "file")
 pane_preview_of :: proc(
 	app: ^App,

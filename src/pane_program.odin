@@ -293,7 +293,6 @@ program_release :: proc(program: ^Program_Adopted) {
 	delete(program.rollout)
 }
 
-// Drops the pane's program; reports whether it had one.
 program_forget :: proc(entry: ^Session_Entry) -> bool {
 	if entry.program == nil {return false}
 	if program := program_adopted(entry); program != nil {program_release(program)}

@@ -194,8 +194,6 @@ neovim_shell_take :: proc(app: ^App, pane: ^Neovim_Pane) -> u32 {
 	return shell
 }
 
-// --- Unsaved buffers ---
-
 // The changed buffers a running Neovim would ask about before quitting.
 @(require_results)
 neovim_unsaved_buffers :: proc(pane: ^Neovim_Pane) -> int {
@@ -203,14 +201,12 @@ neovim_unsaved_buffers :: proc(pane: ^Neovim_Pane) -> int {
 	return pane.client.unsaved
 }
 
-// A running Neovim with buffers it would ask about before quitting.
 @(private, require_results)
 neovim_unsaved :: proc(app: ^App, content: layout.Content) -> bool {
 	if content.kind != .Neovim {return false}
 	return neovim_unsaved_buffers(neovim_find(app, content.id)) > 0
 }
 
-// Whether a pane of `tree` shows a Neovim with unsaved buffers.
 @(private, require_results)
 neovim_unsaved_in :: proc(app: ^App, tree: ^layout.Layout) -> bool {
 	for i in 0 ..< len(tree.nodes) {
@@ -255,7 +251,6 @@ neovim_close_deferred :: proc(
 	return true
 }
 
-// Running Neovims with unsaved buffers, in every workspace.
 @(private, require_results)
 neovim_unsaved_count :: proc(app: ^App) -> int {
 	count := 0
@@ -302,8 +297,6 @@ quit_unsaved_finish :: proc(app: ^App, subject: Quit_Unsaved, accepted: bool) {
 	if !accepted {return}
 	if subject.restart {host.restart(&app.run)} else {host.quit(&app.run)}
 }
-
-// --- Pointer ---
 
 // Typing into Neovim hides the pointer, as Neovim's 'mousehide' asks, until the mouse next moves.
 @(private)

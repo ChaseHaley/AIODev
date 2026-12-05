@@ -5,7 +5,6 @@ import "aio:views"
 import "core:fmt"
 import "cosmos:ui"
 
-// Saves the selected Motion row: one context's text, or a curve or preset change.
 editor_motion_save :: proc(app: ^App, w: ^Window, reset: bool) {
 	p := &w.editor
 	change, problem := views.editor_motion_change(p, reset)

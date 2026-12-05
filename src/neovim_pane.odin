@@ -142,7 +142,6 @@ neovim_pane_destroy :: proc(pane: ^Neovim_Pane) {
 	free(pane)
 }
 
-// Ends the pane's Neovim and the shell it opened over.
 @(private = "file")
 neovim_pane_release :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if pane.shell != 0 {session_close(app, pane.shell)}
@@ -269,7 +268,6 @@ neovim_insets :: proc(app: ^App, w: ^Window) -> Pane_Insets {
 	return {padding = math.round(f32(padding) * w.scale), header = pane_header_height(w.scale)}
 }
 
-// The grid a shown Neovim pane lays out in.
 @(private)
 neovim_box :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect) -> Pane_Box {
 	return pane_box(w.metrics, shown.rect, neovim_insets(app, w))
@@ -443,8 +441,6 @@ neovim_badge_atlas :: proc(app: ^App, size: f32) -> (atlas: render.Rect, result:
 	return
 }
 
-// --- Drawing ---
-
 // Draws the pane's screen, or why there is none, laid out at the pane's layout rectangle.
 @(private)
 neovim_pane_draw :: proc(
@@ -512,8 +508,6 @@ neovim_pane_draw :: proc(
 	if moving && !w.frame.resuming {w.frame_moved = true}
 	return
 }
-
-// --- Opening ---
 
 // The folder of the focused pane, for a Neovim opened beside it.
 @(private)
@@ -649,8 +643,6 @@ control_neovim_open :: proc(
 	return {}
 }
 
-// --- Focus ---
-
 neovim_focus_changed :: proc(app: ^App, content: layout.Content, focused: bool) {
 	if content.kind != .Neovim {return}
 	pane := neovim_find(app, content.id)
@@ -671,8 +663,6 @@ neovim_focused :: proc(app: ^App, w: ^Window) -> ^Neovim_Pane {
 	if pane == nil || !pane.started || pane.exited {return nil}
 	return pane
 }
-
-// --- Keyboard ---
 
 // Keys for the focused Neovim pane. As in a terminal, the app's shortcuts come first and the leader
 // pressed twice passes a key past them.
@@ -715,8 +705,6 @@ neovim_paste :: proc(app: ^App, w: ^Window) {
 	if !ok || len(text) == 0 {return}
 	if neovim.paste(&pane.client, text) != .None {neovim_lost(app)}
 }
-
-// --- Pointer ---
 
 // The topmost grid of `pane` that takes the mouse at (x, y), and where it is drawn: a float that takes no
 // input, or that rich Markdown hides, lets the point through, and the base grid is never the one. Respects

@@ -8,7 +8,7 @@ import "core:fmt"
 PANE_MINIMUM_HINT :: "Change \"Minimum pane width\" and \"Minimum pane height\" in Settings."
 
 // Whether every pane in `rects` keeps the minimum pane size, measured with the header each pane is drawn
-// with, as pane fitting measures it. A pane no smaller than it was in `before` keeps what it had.
+// with, as pane fitting measures it.
 pane_minimum_allows :: proc(
 	app: ^App,
 	w: ^Window,

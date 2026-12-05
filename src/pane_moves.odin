@@ -9,8 +9,7 @@ import "cosmos:host"
 // out, so the outline a drag shows is the move its drop makes. Membership changes only in tabs' own trees:
 // a pane in a linked window resolves to its slot in its tab, and a linked destination to the slot it shows.
 // Only moves within the tree a window shows, a linked window's copy included, stay in that tree as
-// arrangement changes (pane_rearrange). pane_move_finish completes every move that crosses trees. See
-// src/pane_links.odin.
+// arrangement changes (pane_rearrange). pane_move_finish completes every move that crosses trees.
 
 // A pane operation resolved to the trees that own the panes: `source` holds the pane at `node` and
 // `destination` receives it, the same tab for a move within one tree. A linked destination names the `slot`
