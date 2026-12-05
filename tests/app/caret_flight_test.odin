@@ -48,7 +48,6 @@ caret_start :: proc(t: ^testing.T, f: ^Palette_Fixture, name: string) -> (s: ^ap
 	return s, w, testing.expect(t, app.window_build_frame(s, w))
 }
 
-// Builds the frame `ms` milliseconds after the test's start.
 @(private = "file")
 caret_step :: proc(t: ^testing.T, s: ^app.App, w: ^app.Window, ms: int) -> bool {
 	frame := render.frame_time_at(time.tick_add(time.tick_add({}, time.Second), time.Duration(ms) * time.Millisecond))
@@ -57,7 +56,6 @@ caret_step :: proc(t: ^testing.T, s: ^app.App, w: ^app.Window, ms: int) -> bool 
 	return testing.expect(t, app.window_build_frame(s, w))
 }
 
-// A flight has started and not yet handed the caret back to its surface.
 @(private = "file")
 caret_flying :: proc(w: ^app.Window) -> bool {
 	#partial switch w.cursor_crossing.phase {
@@ -66,7 +64,6 @@ caret_flying :: proc(w: ^app.Window) -> bool {
 	return false
 }
 
-// The cursor the window last drew for the pane, which the keyboard's pane draws only as the caret.
 @(private = "file")
 caret_pane_cursor :: proc(w: ^app.Window, pane: int) -> bool {
 	for &view in w.pane_views {
@@ -75,7 +72,6 @@ caret_pane_cursor :: proc(w: ^app.Window, pane: int) -> bool {
 	return false
 }
 
-// Steps until the caret has landed and its surface draws it again; returns the time reached.
 @(private = "file")
 caret_land :: proc(t: ^testing.T, s: ^app.App, w: ^app.Window, from: int) -> (ms: int, ok: bool) {
 	ms = from

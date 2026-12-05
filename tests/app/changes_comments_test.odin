@@ -83,20 +83,16 @@ comments_key :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Changes_Pane, k
 	return app.changes_comments_key(state, w, pane, {key = key, pressed = true})
 }
 
-// Ctrl+Enter, which saves the note being written.
 @(private = "file")
 comments_save :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Changes_Pane) -> bool {
 	return app.changes_comments_key(state, w, pane, {key = .Enter, modifiers = {.Control}, pressed = true})
 }
 
-// What the editor holds.
 @(private = "file")
 comments_held :: proc(pane: ^app.Changes_Pane) -> string {
 	return textedit.to_string(&pane.comments.buffer)
 }
 
-// Selects flat lines 2 and 3 (+c, +d) by a press and a Shift press, opens the editor with Enter, then writes
-// `text` and saves it with Ctrl+Enter.
 @(private = "file")
 comments_write :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Changes_Pane, text: string) {
 	comments_press(state, w, pane, {part = .Gutter, index = 0, line = 2})
@@ -126,7 +122,6 @@ comments_message_names_each_comment_lines_and_side_and_fences_its_quote :: proc(
 	testing.expect_value(t, empty, "Review comments on your changes:")
 }
 
-// Selects flat lines `first` through `last` by presses on the numbers, then opens the editor with Enter.
 @(private = "file")
 comments_open :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Changes_Pane, first, last: int) {
 	comments_press(state, w, pane, {part = .Gutter, index = 0, line = first})
@@ -699,7 +694,6 @@ comments_text_files :: proc(text: string, lead := false) -> []turns.Diff_File {
 	return files
 }
 
-// Saves a note on the context line with the editor, after `select` is set as the selection.
 @(private = "file")
 comments_save_selected :: proc(
 	state: ^app.App, w: ^app.Window, pane: ^app.Changes_Pane, select: views.Changes_Selection, text: string,

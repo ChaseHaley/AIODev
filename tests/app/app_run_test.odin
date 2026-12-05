@@ -105,8 +105,6 @@ when app.AIO_CONTROL {
 		c.response, c.error = control.call(&client, c.args, 5000)
 	}
 
-	// Sends one request to the harness, ticking it until the reply is delivered and the app has
-	// stopped. Returns each run state seen, in order.
 	@(private = "file")
 	request_through_harness :: proc(
 		t: ^testing.T,

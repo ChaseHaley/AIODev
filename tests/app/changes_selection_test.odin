@@ -102,7 +102,6 @@ selecting_geometry :: proc(f: ^Selecting, w: ^app.Window, pane: ^app.Changes_Pan
 	return {}
 }
 
-// Where byte `offset` of flat line `line` is on screen, and the middle of its row, as a point.
 @(private = "file")
 selecting_at :: proc(
 	f: ^Selecting, w: ^app.Window, pane: ^app.Changes_Pane, line, offset: int, right := false,
@@ -164,7 +163,6 @@ selecting_click :: proc(f: ^Selecting, w: ^app.Window, rect: render.Rect) {
 	mouse_button(f, w, at, false)
 }
 
-// Drags from byte `from` of line `first` to byte `to` of line `last`.
 @(private = "file")
 selecting_drag :: proc(
 	f: ^Selecting, w: ^app.Window, pane: ^app.Changes_Pane, first, from, last, to: int,

@@ -6,7 +6,6 @@ import "aio:layout"
 import "aio:term"
 import "cosmos:ui"
 
-// The window has entered exactly the pane it shows focused.
 @(private)
 focus_holds_shown :: proc(w: ^app.Window) -> bool {
 	entered, ok := w.focus_bracket.(app.Focus_Entered)

@@ -90,7 +90,6 @@ Side :: enum {
 	Down,
 }
 
-// A point in `rect` nearest its `side`, away from the window's edge bands and the corners.
 @(private = "file")
 zone :: proc(rect: layout.Rect, side: Side) -> [2]f32 {
 	x, y := rect.x + rect.width / 2, rect.y + rect.height / 2
@@ -548,7 +547,6 @@ program_stub_files_record :: proc(command_line, directory: string) -> bool {
 	return true
 }
 
-// Appends settings lines to the fixture's file and reloads it.
 @(private = "file", require_results)
 drop_settings :: proc(t: ^testing.T, f: ^Drop_Fixture, extra: string) -> bool {
 	existing, read_error := os.read_entire_file(f.palette.path, context.allocator)

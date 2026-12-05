@@ -177,7 +177,6 @@ focus_jumps_cross_a_tab_with_a_linked_window :: proc(t: ^testing.T) {
 	jumps_expect(t, s, {first, second, third}, 2)
 }
 
-// Places `content` at `placement` beside w's focused pane and focuses it.
 @(private = "file")
 jumps_place :: proc(
 	t: ^testing.T, s: ^app.App, w: ^app.Window, content: layout.Content, placement: app.Pane_Placement,

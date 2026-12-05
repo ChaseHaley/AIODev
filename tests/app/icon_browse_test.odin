@@ -12,8 +12,6 @@ package app_test
 @(require) import "cosmos:ui"
 
 when platform.HEADLESS {
-	// Presses the Browse button of row `key`, answers its file dialog with `answer` (empty cancels)
-	// and lets the app collect the answer, as the event loop's tick does.
 	@(private = "file")
 	icon_browse :: proc(t: ^testing.T, f: ^Profile_Fixture, key, answer: string) -> bool {
 		w := f.state.windows[0]
@@ -32,7 +30,6 @@ when platform.HEADLESS {
 		return testing.expect(t, !app.file_dialog_shown(&f.state, .Icon), "the icon dialog closed")
 	}
 
-	// The last file dialog the app opened, as the headless platform recorded it.
 	@(private = "file")
 	icon_browse_last :: proc(f: ^Profile_Fixture) -> platform.File_Pick_Record {
 		picks := f.state.platform.record.file_picks

@@ -62,14 +62,12 @@ open :: proc(state: ^app.App, path: string, focus := false) -> app.Outcome {
 	return app.command_execute(state, app.Control_Request{caller = state.sessions[0].id, origin = .Cli}, invocation)
 }
 
-// Runs the poll now rather than waiting for its interval.
 @(private = "file")
 poll :: proc(state: ^app.App) {
 	state.markdown_deadline = time.tick_now()
 	app.markdown_tick(state)
 }
 
-// The pane's load variant by name, so a failed expectation says which it was.
 @(private = "file")
 load_name :: proc(pane: ^app.Markdown_Pane) -> string {
 	switch _ in pane.load {
@@ -129,7 +127,6 @@ press :: proc(state: ^app.App, w: ^app.Window, key: input.Key, modifiers: input.
 	app.handle_event(state, input.Key_Event{window = w.id, key = key, modifiers = modifiers})
 }
 
-// The axis of the split holding Markdown pane `index` directly.
 @(private = "file")
 markdown_holder_axis :: proc(state: ^app.App, tree: ^layout.Layout, index: int) -> (layout.Axis, bool) {
 	node := layout.find_content(tree, {.Markdown, state.markdown_panes[index].id})
@@ -657,7 +654,6 @@ a_markdown_link_offers_the_link_menu_and_opens_its_file_in_a_linked_window :: pr
 	testing.expect_value(t, opened.title, "other.md")
 }
 
-// Where w shows `pane`, laid out as its draw lays it out.
 @(private = "file")
 fitted :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane) -> (g: views.Markdown_Geometry, found: bool) {
 	for shown in w.panes {
@@ -670,7 +666,6 @@ fitted :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane) -> (g:
 	return {}, false
 }
 
-// Clicks link `link` of the pane, wherever its text shows.
 @(private = "file")
 link_click :: proc(t: ^testing.T, state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane, link: int) {
 	g, found := fitted(state, w, pane)
@@ -688,7 +683,6 @@ link_click :: proc(t: ^testing.T, state: ^app.App, w: ^app.Window, pane: ^app.Ma
 	testing.expect(t, false, "the link is not on screen")
 }
 
-// The view scrolled so the heading's line is at the top.
 @(private = "file")
 expect_heading_at_top :: proc(t: ^testing.T, pane: ^app.Markdown_Pane, heading: string) {
 	document := app.markdown_document(pane)

@@ -227,7 +227,6 @@ actions_shown :: proc(w: ^app.Window) -> bool {
 	return shown
 }
 
-// The right-click menu's row running `action`, or -1.
 @(private = "file")
 action_row :: proc(w: ^app.Window, action: app.Link_Action) -> int {
 	actions := &w.document_menu.actions
@@ -237,7 +236,6 @@ action_row :: proc(w: ^app.Window, action: app.Link_Action) -> int {
 	return -1
 }
 
-// Chooses `action` in the open right-click menu: Down to it and Enter, or a click on its row.
 @(private = "file")
 choose_action :: proc(s: ^app.App, w: ^app.Window, action: app.Link_Action, keyboard := false) {
 	actions := &w.document_menu.actions
@@ -255,7 +253,6 @@ choose_action :: proc(s: ^app.App, w: ^app.Window, action: app.Link_Action, keyb
 	press(s, w, r.x + 40 * w.scale, r.y + r.height / 2)
 }
 
-// The open submenu's row for `placement`, or -1.
 @(private = "file")
 placement_row :: proc(w: ^app.Window, placement: app.Link_Placement) -> int {
 	if !app.document_submenu_shown(w) {return -1}
@@ -265,9 +262,6 @@ placement_row :: proc(w: ^app.Window, placement: app.Link_Placement) -> int {
 	return -1
 }
 
-// Chooses `placement` from the submenu of row `row` of `parent`, the link menu or the right-click menu: the
-// pointer rests on the row and clicks the placement, or the keyboard goes Down to the row, Right into its
-// submenu, Down to the placement and Enter.
 @(private = "file")
 choose_placement :: proc(
 	s: ^app.App,
@@ -300,7 +294,6 @@ choose_placement :: proc(
 	press(s, w, p.x + 40 * w.scale, p.y + p.height / 2)
 }
 
-// Rests the pointer on row `row` of `parent`, which shows its placements.
 @(private = "file")
 point_at :: proc(s: ^app.App, w: ^app.Window, parent: ^ui.Menu, row: int) {
 	pass_over(s, w, parent, row)
@@ -308,7 +301,6 @@ point_at :: proc(s: ^app.App, w: ^app.Window, parent: ^ui.Menu, row: int) {
 	app.document_submenu_tick(s, w, time.tick_add(time.tick_now(), time.Second))
 }
 
-// Moves the pointer onto row `row` of `parent` without resting there.
 @(private = "file")
 pass_over :: proc(s: ^app.App, w: ^app.Window, parent: ^ui.Menu, row: int) {
 	r := ui.menu_row_rect(parent, row, f32(w.width), f32(w.height), w.scale)
@@ -325,7 +317,6 @@ open_button :: proc(s: ^app.App, w: ^app.Window) {
 	press(s, w, x, y)
 }
 
-// The row whose action is `action`, and whose target or level match when given.
 @(private = "file")
 row_of :: proc(w: ^app.Window, action: app.Document_Menu_Action, target := "", level := app.Document_Level.Pane) -> int {
 	menu := &w.document_menu
@@ -360,7 +351,6 @@ shown_in :: proc(w: ^app.Window, $T: typeid) -> bool {
 	return in_mode
 }
 
-// The document a Pin or Link menu holds.
 @(private = "file")
 held_target :: proc(w: ^app.Window) -> string {
 	state, _ := w.overlay.(app.Overlay_Document_Menu)
@@ -763,7 +753,6 @@ link_row :: proc(w: ^app.Window, action: app.Link_Action) -> int {
 	return -1
 }
 
-// Reopens the menu on the link printed at the top of the terminal pane, wherever the last choice moved focus.
 @(private = "file")
 menu_on_path :: proc(t: ^testing.T, f: ^Palette_Fixture, terminal: layout.Content, modifiers: input.Modifiers) -> bool {
 	s, w := &f.state, f.state.windows[0]
@@ -1181,7 +1170,6 @@ program_stub :: proc(command_line, directory: string) -> bool {
 	return true
 }
 
-// The labels of the link menu's program rows, in order.
 @(private = "file")
 program_labels :: proc(w: ^app.Window) -> []string {
 	labels := make([dynamic]string, context.temp_allocator)
@@ -1194,7 +1182,6 @@ program_labels :: proc(w: ^app.Window) -> []string {
 	return labels[:]
 }
 
-// The link menu's row labelled `label`, or -1.
 @(private = "file")
 labelled_row :: proc(w: ^app.Window, label: string) -> int {
 	for item, i in w.document_menu.menu.items {
@@ -1527,7 +1514,6 @@ group_app_start :: proc(t: ^testing.T, state: ^app.App, directory, layout_path: 
 	return testing.expect(t, app.app_init(state))
 }
 
-// The content of the pane tab `index` of w's workspace focuses.
 @(private = "file")
 tab_content :: proc(w: ^app.Window, index: int) -> layout.Content {
 	tree := &w.workspace.tabs[index].tree

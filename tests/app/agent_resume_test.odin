@@ -26,8 +26,7 @@ invoke :: proc(state: ^app.App, args: ..string) -> app.Outcome {
 	return app.command_execute(state, app.Control_Request{caller = 0, origin = .Cli}, invocation)
 }
 
-// Waits until the pane's screen shows `text`, ticking the app meanwhile. Rows are joined, so text the
-// narrow pane wraps still matches. A tick frees temporary memory, so the pane id is kept on the heap.
+// A tick frees temporary memory, so the pane id is kept on the heap.
 @(private = "file")
 screen_shows :: proc(state: ^app.App, pane: u32, text: string) -> bool {
 	id := fmt.aprintf("%d", pane)
@@ -44,7 +43,6 @@ screen_shows :: proc(state: ^app.App, pane: u32, text: string) -> bool {
 	return false
 }
 
-// Runs a copy of the idle fixture named after an agent in the pane's cmd, and returns its process id.
 @(private = "file")
 agent_start :: proc(t: ^testing.T, state: ^app.App, entry: ^app.Session_Entry, program, arguments: string) -> u32 {
 	sent := invoke(state, "pane.send", "--pane", fmt.tprintf("%d", entry.id), "--enter", fmt.tprintf(`"%s" %s`, program, arguments))
@@ -52,7 +50,6 @@ agent_start :: proc(t: ^testing.T, state: ^app.App, entry: ^app.Session_Entry, p
 	return agent_child(t, entry, filepath.base(program))
 }
 
-// The process named `name` that the pane's shell started, once it appears.
 @(private = "file")
 agent_child :: proc(t: ^testing.T, entry: ^app.Session_Entry, name: string) -> u32 {
 	root := term.process_id(entry.session)
@@ -69,7 +66,6 @@ agent_child :: proc(t: ^testing.T, entry: ^app.Session_Entry, name: string) -> u
 	return 0
 }
 
-// The resume line the layout saves for the pane with `key`.
 @(private = "file")
 saved_resume :: proc(t: ^testing.T, state: ^app.App, key: string) -> string {
 	processes, _ := procinfo.process_snapshot(context.temp_allocator)

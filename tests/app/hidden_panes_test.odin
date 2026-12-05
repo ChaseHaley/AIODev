@@ -14,7 +14,6 @@ move :: proc(s: ^app.App, w: ^app.Window, x, y: f32) {
 	app.handle_event(s, input.Mouse_Move_Event{window = w.id, x = i32(x), y = i32(y)})
 }
 
-// The glyph of the pane the view shows alone; empty when its header carries none.
 @(private = "file")
 glyph :: proc(w: ^app.Window) -> render.Rect {
 	for pane in app.window_tiled_rects(w) {

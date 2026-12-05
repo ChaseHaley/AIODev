@@ -715,7 +715,6 @@ the_panel_names_lists_and_searches_the_agents_and_picks_by_row :: proc(t: ^testi
 	}
 	testing.expect_value(t, model.agent_rows[2].caption, "Working")
 
-	// A search keeps the agents whose name, program, worktree, files or raw title hold every word.
 	search :: proc(pane: ^app.Changes_Pane, text: string) -> []int {
 		_ = ui.field_set(&pane.source_search, text)
 		app.changes_sources_list(pane)
@@ -778,7 +777,6 @@ live_news_reads_again_only_the_panes_on_that_repository :: proc(t: ^testing.T) {
 	testing.expect_value(t, second.model.request, second_request)
 }
 
-// The settings directories changes_hooks_missing checks, per harness.
 @(private = "file")
 hook_directories :: proc(claude, codex, agy: string) -> [agent.Harness]string {
 	directories: [agent.Harness]string

@@ -91,7 +91,6 @@ agent_changes_opens_another_pane_on_every_run :: proc(t: ^testing.T) {
 	testing.expect_value(t, focused, layout.Content{.Changes, opened.id})
 }
 
-// The axis of the split that holds `node` directly.
 @(private = "file")
 holder_axis :: proc(tree: ^layout.Layout, node: layout.Node_Id) -> (layout.Axis, bool) {
 	for candidate in tree.nodes {

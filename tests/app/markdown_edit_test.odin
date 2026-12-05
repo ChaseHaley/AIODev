@@ -76,7 +76,6 @@ file_text :: proc(t: ^testing.T, path: string) -> string {
 	return string(data)
 }
 
-// The pane laid out as its draw lays it out, and where its page sits.
 @(private = "file")
 edit_fitted :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane) -> (g: views.Markdown_Geometry) {
 	for shown in w.panes {
@@ -87,7 +86,6 @@ edit_fitted :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane) -
 	return
 }
 
-// Clicks the checkbox of the task whose mark is at `mark`, wherever it shows.
 @(private = "file")
 task_click :: proc(t: ^testing.T, state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane, mark: int) {
 	g := edit_fitted(state, w, pane)
@@ -111,7 +109,6 @@ edit_press :: proc(state: ^app.App, w: ^app.Window, key: input.Key, modifiers: i
 	app.handle_event(state, input.Key_Event{window = w.id, key = key, modifiers = modifiers})
 }
 
-// Lets the pending save fall due and runs the timer that saves it.
 @(private = "file")
 save_now :: proc(state: ^app.App, pane: ^app.Markdown_Pane) {
 	if pane.editor != nil && pane.editor.save_at != {} {pane.editor.save_at = time.tick_now()}
@@ -197,7 +194,6 @@ the_caret_line_shows_its_markup_while_the_rest_renders :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(text, "Some bold text"), text)
 }
 
-// Clicks link `link` of the pane where it first shows, and says whether it was on screen.
 @(private = "file")
 edit_link_click :: proc(state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane, link: int) -> bool {
 	g := edit_fitted(state, w, pane)
@@ -372,7 +368,6 @@ keys_type_the_text_windows_gives_them :: proc(t: ^testing.T) {
 	testing.expect_value(t, textedit.to_string(&pane.editor.buffer), "ha!€")
 }
 
-// Clicks the fold chevron of the heading whose text starts at `offset`, wherever it shows.
 @(private = "file")
 chevron_click :: proc(t: ^testing.T, state: ^app.App, w: ^app.Window, pane: ^app.Markdown_Pane, offset: int) {
 	g := edit_fitted(state, w, pane)
@@ -444,7 +439,6 @@ open_in_default_app_hands_over_the_pane_file :: proc(t: ^testing.T) {
 	testing.expect(t, strings.equal_fold(Open_Stub_State.uri, pane.path), Open_Stub_State.uri)
 }
 
-// Where the caret at source offset `source` stands, in window coordinates, laid out as the pane draws.
 @(private = "file")
 edit_caret_point :: proc(
 	state: ^app.App,
@@ -521,7 +515,6 @@ Click_Step :: struct {
 	modifiers: input.Modifiers,
 }
 
-// A press and release of a mouse button at the window point, `time_ns` after the clock's start.
 @(private = "file")
 mouse_click :: proc(state: ^app.App, w: ^app.Window, step: Click_Step, release := true) {
 	for pressed in ([?]bool{true, false}) {
@@ -532,8 +525,6 @@ mouse_click :: proc(state: ^app.App, w: ^app.Window, step: Click_Step, release :
 	}
 }
 
-// The window point just inside the left edge of the character at source offset `source`, which a click
-// takes as the boundary before it, with the pane laid out as its draw lays it out now.
 @(private = "file")
 char_point :: proc(
 	t: ^testing.T,
@@ -695,8 +686,6 @@ a_right_click_opens_the_edit_menu_with_what_it_can_do :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(b.text[:]), "alpha beta\n\ngbetaamma\n")
 }
 
-// How a pane lays the paragraph `from`..`to` (found in the text it shows) out: the rows it takes, the
-// left edge of its first character and the right edge of its widest row's last.
 @(private = "file")
 Paragraph_Layout :: struct {
 	rows:  int,
@@ -816,7 +805,6 @@ a_reading_and_an_editing_pane_of_one_file_restyle_together :: proc(t: ^testing.T
 	}
 }
 
-// The furthest right any laid-out character reaches, in window pixels, for the document the pane shows now.
 @(private = "file")
 reach_right :: proc(
 	t: ^testing.T,
@@ -1021,7 +1009,6 @@ rows_of_a_hand_wrapped_paragraph_move_the_caret_by_row :: proc(t: ^testing.T) {
 	testing.expect(t, row_end - row_start < len("one two three four five six seven"), fmt.tprint(row_start, row_end))
 }
 
-// Where, in window pixels, the first character of the text `word` sits in the document the pane shows.
 @(private = "file")
 word_top :: proc(
 	t: ^testing.T,

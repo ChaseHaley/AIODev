@@ -34,7 +34,6 @@ events_take :: proc(state: ^app.App, seen: ^[dynamic]Seen) {
 	events.clear(&state.events)
 }
 
-// Drops what `seen` holds, keeping it for the next step.
 @(private = "file")
 seen_reset :: proc(seen: ^[dynamic]Seen) {
 	for event in seen {delete(event.fields)}
@@ -47,7 +46,6 @@ seen_free :: proc(seen: ^[dynamic]Seen) {
 	delete(seen^)
 }
 
-// How many of `seen` are `kind`, and with `fields` when it is not empty.
 @(private = "file")
 seen_count :: proc(seen: []Seen, kind: events.Kind, fields := "") -> int {
 	count := 0
@@ -57,7 +55,6 @@ seen_count :: proc(seen: []Seen, kind: events.Kind, fields := "") -> int {
 	return count
 }
 
-// Every event of `kind` in `seen`, for failure messages.
 @(private = "file")
 seen_list :: proc(seen: []Seen, kind: events.Kind) -> string {
 	b := strings.builder_make(context.temp_allocator)

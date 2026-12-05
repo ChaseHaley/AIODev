@@ -49,7 +49,6 @@ commands_fixture_destroy :: proc(t: ^testing.T, f: ^Commands_Fixture) {
 	delete(f.sub)
 }
 
-// Waits for the pane's screen to show `needle`, letting the app read its output.
 @(private = "file")
 screen_shows :: proc(s: ^app.App, id: u32, needle: string) -> bool {
 	for start := time.tick_now(); time.tick_since(start) < 15 * time.Second; {
@@ -117,7 +116,6 @@ command_key :: proc(s: ^app.App, w: ^app.Window, which: input.Key, modifiers: in
 	app.handle_event(s, input.Key_Event{window = w.id, key = which, modifiers = modifiers, pressed = false})
 }
 
-// Selects row `row` of the list and chooses the submenu row labelled `label` from the keyboard.
 @(private = "file")
 command_submenu_choose :: proc(s: ^app.App, w: ^app.Window, row: int, label: string) -> bool {
 	ui.menu_select(&w.command_menu.menu, row)

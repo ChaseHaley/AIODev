@@ -41,7 +41,6 @@ layout_view_snapshot :: proc(t: ^testing.T, state: ^app.App) -> cli_protocol.Vie
 	return view
 }
 
-// The node at a 1-based position in the tab's nodes; the zero node for 0 or a position out of range.
 @(private = "file")
 layout_view_node :: proc(tab: cli_protocol.View_Tab_Report, at: int) -> cli_protocol.View_Node_Report {
 	if at < 1 || at > len(tab.nodes) {return {}}

@@ -577,8 +577,6 @@ pane_read_unwraps_and_reaches_scrollback :: proc(t: ^testing.T) {
 	testing.expect(t, reply.ok && len(reply.text) <= control.MAX_MESSAGE / 2)
 }
 
-// Replaces the fixture's pane with a five-row headless terminal of `columns` that has printed twelve
-// numbered lines, then `output`.
 @(private = "file", require_results)
 pane_read_session :: proc(t: ^testing.T, f: ^Terminal_Copy_Fixture, columns: u16, output: string) -> bool {
 	term.destroy(f.session)

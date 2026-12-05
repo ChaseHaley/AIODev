@@ -8,7 +8,6 @@ import app "../../src"
 @(private = "file")
 PATHS :: [?]string{"src/foo.odin", "src/foo.json", "tests/foo_test.odin", "docs/bar.md", "README.md"}
 
-// The paths the filter `text` shows, space-separated, and what setting it reported.
 @(private = "file")
 filter_shows :: proc(text: string) -> (shown: string, ok: bool, error: string) {
 	f: app.Changes_Filter
@@ -107,7 +106,6 @@ LIBRARY :: "#00000001 No vendor | !^vendor/; #00000002 Odin | \\.odin$; #0000000
 @(private = "file")
 TOKEN_PATHS :: [?]string{"src/a.odin", "vendor/b.odin", "docs/c.md"}
 
-// The paths the filter `text` shows against `library`, space-separated, and its tokens.
 @(private = "file")
 tokens_show :: proc(
 	text: string,
