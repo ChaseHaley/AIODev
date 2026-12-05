@@ -7,6 +7,20 @@ package turns
 // A git object id in lowercase hex. Empty means the file did not exist on that side.
 Oid :: string
 
+// A pane's key lasts through reopen and restart and names its session records and inbox files: 32
+// lowercase hexadecimal digits, safe in file names and environment values. The shell the pane runs
+// gets it as TERM_SESSION_VARIABLE, which hooks and omp's breadcrumb also read.
+PANE_KEY_LENGTH :: 32
+TERM_SESSION_VARIABLE :: "TERM_SESSION_ID"
+
+pane_key_valid :: proc(key: string) -> bool {
+	if len(key) != PANE_KEY_LENGTH {return false}
+	for c in transmute([]u8)key {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {return false}
+	}
+	return true
+}
+
 // Who made a turn. The pane key is always known; the harness session id only once a hook or the
 // session discovery of WORK-361 has named it.
 Session :: struct {

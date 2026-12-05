@@ -51,9 +51,7 @@ turn_payload :: proc(
 	p: Turn_Payload,
 	ok: bool,
 ) {
-	if len(payload) > PAYLOAD_LIMIT || harness != .Claude && harness != .Codex && harness != .Agy {
-		return {}, false
-	}
+	if len(payload) > PAYLOAD_LIMIT || !harness_hooked(harness) {return {}, false}
 	value, parse_error := json.parse(payload, .JSON, false, context.temp_allocator)
 	if parse_error != .None {return {}, false}
 	root, is_object := value.(json.Object)

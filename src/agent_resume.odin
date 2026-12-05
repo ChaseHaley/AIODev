@@ -22,11 +22,6 @@ import "core:time"
 // restoring the pane types into its fresh shell. Once one of them reports through OSC 7577 its record
 // wins, and its case here can go.
 
-PANE_KEY_LENGTH :: 32
-
-@(private)
-TERM_SESSION_VARIABLE :: "TERM_SESSION_ID"
-
 // A Codex program running longer than this is not matched to a rollout by its start time.
 @(private)
 ROLLOUT_SEARCH_DAYS :: 7
@@ -35,23 +30,10 @@ ROLLOUT_SEARCH_DAYS :: 7
 @(private)
 ROLLOUT_SEARCH_INTERVAL :: 30 * time.Second
 
-// Keys are lowercase hexadecimal, so they are safe in file names and environment values.
-pane_key_valid :: proc(key: string) -> bool {
-	if len(key) != PANE_KEY_LENGTH {return false}
-	for i in 0 ..< len(key) {
-		switch key[i] {
-		case '0' ..= '9', 'a' ..= 'f':
-		case:
-			return false
-		}
-	}
-	return true
-}
-
 // The key a new session takes: `wanted` when it is valid and no open session holds it, else a new one.
 @(private, require_results)
 pane_key_claim :: proc(app: ^App, wanted: string) -> (string, bool) {
-	if pane_key_valid(wanted) {
+	if turns.pane_key_valid(wanted) {
 		held := false
 		for &entry in app.sessions {
 			if entry.key == wanted {held = true; break}
@@ -61,9 +43,9 @@ pane_key_claim :: proc(app: ^App, wanted: string) -> (string, bool) {
 			return key, err == nil
 		}
 	}
-	random: [PANE_KEY_LENGTH / 2]u8
+	random: [turns.PANE_KEY_LENGTH / 2]u8
 	crypto.rand_bytes(random[:])
-	key, err := make([]u8, PANE_KEY_LENGTH)
+	key, err := make([]u8, turns.PANE_KEY_LENGTH)
 	if err != nil {return "", false}
 	digits := "0123456789abcdef"
 	for b, i in random {
@@ -75,7 +57,7 @@ pane_key_claim :: proc(app: ^App, wanted: string) -> (string, bool) {
 // The variables a pane's shell gets for agent resume, in temporary memory.
 @(private)
 agent_environment :: proc(app: ^App, key: string, environment: ^[dynamic]pty.Env_Var) {
-	append(environment, pty.Env_Var{TERM_SESSION_VARIABLE, key})
+	append(environment, pty.Env_Var{turns.TERM_SESSION_VARIABLE, key})
 	if record := agent_record_path(app, key); record != "" {
 		append(environment, pty.Env_Var{agent.RECORD_VARIABLE, record})
 	}
@@ -357,17 +339,16 @@ Hook_Outcome :: enum u8 {
 agent_hooks_install :: proc(app: ^App) {
 	aio, usable := hook_aio_path(app, "agent session")
 	if !usable {return}
-	hook_install_notify(
-		app,
-		hook_install_session(agent.Harness.Claude, aio),
-		hook_install_session(agent.Harness.Codex, aio),
-		hook_install_session(agent.Harness.Agy, aio),
-	)
+	outcomes: [agent.Harness]Hook_Outcome
+	for harness in agent.Harness {
+		if agent.harness_hooked(harness) {outcomes[harness] = hook_install_session(harness, aio)}
+	}
+	hook_install_notify(app, outcomes)
 }
 
 @(private, require_results)
 hook_install_session :: proc(harness: agent.Harness, aio: string) -> Hook_Outcome {
-	directory, file, layout := harness_hooks_file(harness)
+	directory, file, layout := agent.harness_hooks_file(harness)
 	command := agent.session_hook_command(harness, aio, context.temp_allocator)
 	hooks := agent.HARNESS_HOOKS
 	entries := [?]Hook_Entry{{hooks[harness].session_event, "", command}}
@@ -381,17 +362,16 @@ hook_install_session :: proc(harness: agent.Harness, aio: string) -> Hook_Outcom
 agent_turn_hooks_install :: proc(app: ^App) {
 	aio, usable := hook_aio_path(app, "agent turn")
 	if !usable {return}
-	hook_install_notify(
-		app,
-		hook_install_turn(agent.Harness.Claude, aio),
-		hook_install_turn(agent.Harness.Codex, aio),
-		hook_install_turn(agent.Harness.Agy, aio),
-	)
+	outcomes: [agent.Harness]Hook_Outcome
+	for harness in agent.Harness {
+		if agent.harness_hooked(harness) {outcomes[harness] = hook_install_turn(harness, aio)}
+	}
+	hook_install_notify(app, outcomes)
 }
 
 @(private, require_results)
 hook_install_turn :: proc(harness: agent.Harness, aio: string) -> Hook_Outcome {
-	directory, file, layout := harness_hooks_file(harness)
+	directory, file, layout := agent.harness_hooks_file(harness)
 	table := agent.TURN_HOOKS
 	entries: [agent.TURN_HOOK_COUNT]Hook_Entry
 	for hook, i in table[harness] {
@@ -422,47 +402,35 @@ hook_aio_path :: proc(app: ^App, what: string) -> (string, bool) {
 	return aio, true
 }
 
+// The names the notification gives each harness, as the harnesses are known to a user.
+@(private, rodata)
+HARNESS_LABELS := [agent.Harness]string {
+	.None   = "",
+	.Claude = "Claude Code",
+	.Codex  = "Codex",
+	.Omp    = "",
+	.Agy    = "Antigravity",
+}
+
 @(private)
-hook_install_notify :: proc(app: ^App, claude, codex, agy: Hook_Outcome) {
-	text := fmt.tprintf(
-		"Claude Code: %s. Codex: %s. Antigravity: %s.",
-		hook_outcome_text(claude),
-		hook_outcome_text(codex),
-		hook_outcome_text(agy),
-	)
-	if codex == .Added {
-		text = fmt.tprintf("%s Approve the new hook once with /hooks in Codex.", text)
+hook_install_notify :: proc(app: ^App, outcomes: [agent.Harness]Hook_Outcome) {
+	b := strings.builder_make(context.temp_allocator)
+	for harness in agent.Harness {
+		if !agent.harness_hooked(harness) {continue}
+		if strings.builder_len(b) > 0 {strings.write_string(&b, " ")}
+		fmt.sbprintf(&b, "%s: %s.", HARNESS_LABELS[harness], hook_outcome_text(outcomes[harness]))
+	}
+	// Codex runs a new hook only after the user approves it once.
+	if outcomes[agent.Harness.Codex] == .Added {
+		strings.write_string(&b, " Approve the new hook once with /hooks in Codex.")
 	}
 	failed := false
-	for outcome in ([?]Hook_Outcome{claude, codex, agy}) {
+	for harness in agent.Harness {
+		if !agent.harness_hooked(harness) {continue}
+		outcome := outcomes[harness]
 		if outcome == .Failed || outcome == .Unreadable {failed = true}
 	}
-	notify(app, failed ? .Error : .Info, text)
-}
-
-// A harness's settings folder as the hook table names it; in temporary memory, empty when unknown.
-@(private)
-harness_hooks_directory :: proc(harness: agent.Harness) -> string {
-	table := agent.HARNESS_HOOKS
-	return harness_directory(table[harness].variable, table[harness].folder)
-}
-
-// A harness's settings folder and file as the hook table names them, laid out as the table says.
-@(private)
-harness_hooks_file :: proc(harness: agent.Harness) -> (directory, file: string, layout: agent.Hooks_Layout) {
-	table := agent.HARNESS_HOOKS
-	return harness_hooks_directory(harness), table[harness].file, table[harness].layout
-}
-
-// A harness's settings directory: the variable that moves it, else the named folder in the user's home;
-// in temporary memory, empty when unknown.
-@(private)
-harness_directory :: proc(variable, folder: string) -> string {
-	if custom := os.get_env(variable, context.temp_allocator); custom != "" {return custom}
-	home := home_directory()
-	if home == "" {return ""}
-	path, _ := filepath.join({home, folder}, context.temp_allocator)
-	return path
+	notify(app, failed ? .Error : .Info, strings.to_string(b))
 }
 
 // One hook to put in a harness's settings: its event, the tool matcher of the group (empty for none) and

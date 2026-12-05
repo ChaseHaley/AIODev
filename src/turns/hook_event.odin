@@ -39,16 +39,25 @@ HOOK_PROMPT_LIMIT :: 200
 HOOK_FIELD_LIMIT :: 4096
 @(private)
 HOOK_PATH_LIMIT :: 4096
-@(private)
-HOOK_KEY_LENGTH :: 32
 
-@(private, rodata)
+// The kind's word, which is also the word after `turn-hook <harness>`.
+@(rodata)
 HOOK_KIND_NAMES := [Hook_Kind]string {
 	.Prompt     = "prompt",
 	.Stop       = "stop",
 	.Edit       = "edit",
 	.Tool_Start = "tool-start",
 	.Tool_End   = "tool-end",
+}
+
+// The kind a word names; false for another word.
+@(require_results)
+hook_kind_named :: proc(word: string) -> (kind: Hook_Kind, named: bool) {
+	names := HOOK_KIND_NAMES
+	for name, candidate in names {
+		if name == word {return candidate, true}
+	}
+	return .Prompt, false
 }
 
 // The wire shape; the kind is a word so the files stay readable.
@@ -76,24 +85,22 @@ hook_prompt_clip :: proc(prompt: string) -> string {
 	return prompt[:cut]
 }
 
-@(private)
-hook_harness_valid :: proc(harness: string) -> bool {
-	return harness == "claude" || harness == "codex" || harness == "agy"
-}
+// The harnesses AIODev installs session and turn hooks for, by the word `aio turn-hook` takes.
+@(private, rodata)
+HOOK_HARNESS_NAMES := [?]string{"claude", "codex", "agy"}
 
 @(private)
-hook_key_valid :: proc(key: string) -> bool {
-	if len(key) != HOOK_KEY_LENGTH {return false}
-	for c in transmute([]u8)key {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {return false}
+hook_harness_valid :: proc(harness: string) -> bool {
+	for name in HOOK_HARNESS_NAMES {
+		if name == harness {return true}
 	}
-	return true
+	return false
 }
 
 // The event as JSON text in `allocator`; false when it is invalid or would not fit HOOK_EVENT_LIMIT.
 @(require_results)
 hook_event_encode :: proc(e: Hook_Event, allocator := context.allocator) -> (string, bool) {
-	if !hook_key_valid(e.pane_key) || !hook_harness_valid(e.harness) {return "", false}
+	if !pane_key_valid(e.pane_key) || !hook_harness_valid(e.harness) {return "", false}
 	if int(e.kind) >= len(HOOK_KIND_NAMES) {return "", false}
 	wire := Hook_Wire {
 		pane_key = e.pane_key,
@@ -124,16 +131,14 @@ hook_event_decode :: proc(data: []u8, allocator := context.allocator) -> (e: Hoo
 	if !is_object {return e, false}
 	defer if !ok {hook_event_destroy(&e, allocator)}
 
-	pane_key, key_ok := hook_field(root, "pane_key", HOOK_KEY_LENGTH)
-	if !key_ok || !hook_key_valid(pane_key) {return e, false}
+	pane_key, key_ok := hook_field(root, "pane_key", PANE_KEY_LENGTH)
+	if !key_ok || !pane_key_valid(pane_key) {return e, false}
 	harness, harness_ok := hook_field(root, "harness", HOOK_FIELD_LIMIT)
 	if !harness_ok || !hook_harness_valid(harness) {return e, false}
 	kind_name, kind_ok := hook_field(root, "kind", HOOK_FIELD_LIMIT)
 	if !kind_ok {return e, false}
-	kind_found := false
-	for name, kind in HOOK_KIND_NAMES {
-		if name == kind_name {e.kind, kind_found = kind, true}
-	}
+	kind_found: bool
+	e.kind, kind_found = hook_kind_named(kind_name)
 	if !kind_found {return e, false}
 	session, session_ok := hook_field(root, "session", HOOK_FIELD_LIMIT)
 	cwd, cwd_ok := hook_field(root, "cwd", HOOK_FIELD_LIMIT)

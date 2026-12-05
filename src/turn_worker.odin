@@ -647,21 +647,25 @@ turn_worker_destroy :: proc(worker: ^Turn_Worker) {
 // held until its job is done.
 @(private = "file")
 tw_job_urgent :: proc(job: Turn_Job) -> bool {
-	#partial switch _ in job {
+	urgent: bool
+	switch _ in job {
 	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_Stop, Job_Delete_All, Job_Watch_Root:
-		return true
+		urgent = true
+	case Job_Query, Job_Plain, Job_View_Watch, Job_View_Unwatch, Job_Maintain:
 	}
-	return false
+	return urgent
 }
 
 // The pane a read answers. A pane shows one answer at a time.
 @(private = "file")
 tw_job_reader :: proc(job: Turn_Job) -> (pane: u32, ok: bool) {
-	#partial switch j in job {
+	switch j in job {
 	case Job_Query:
 		return j.pane, true
 	case Job_Plain:
 		return j.pane, true
+	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_View_Watch, Job_View_Unwatch,
+	     Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root:
 	}
 	return 0, false
 }
@@ -1015,9 +1019,11 @@ tw_main :: proc(t: ^thread.Thread) {
 			// The read that was cancelled is over, and the turn jobs left must not be cancelled with it.
 			sync.atomic_store(&worker.cancel.flag, false)
 			for &queued in remaining {
-				#partial switch _ in queued {
+				switch _ in queued {
 				case Job_Begin, Job_Edit, Job_Tool, Job_End:
 					tw_run(state, queued)
+				case Job_Query, Job_Plain, Job_View_Watch, Job_View_Unwatch, Job_Maintain, Job_Stop,
+				     Job_Delete_All, Job_Watch_Root:
 				}
 				tw_job_free(&queued, worker.allocator)
 			}
@@ -2610,7 +2616,6 @@ tw_session_key :: proc(session: turns.Session) -> string {
 @(private = "file")
 tw_linked :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
 	key := tw_session_key(open.session)
-	if key == "" {key = open.pane_key}
 	for link in state.links {
 		if link.key == key && strings.equal_fold(link.worktree, worktree) {return true}
 	}
@@ -2620,7 +2625,6 @@ tw_linked :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
 @(private = "file")
 tw_linked_strong :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string) -> bool {
 	key := tw_session_key(open.session)
-	if key == "" {key = open.pane_key}
 	for link in state.links {
 		if link.key == key && link.strong && strings.equal_fold(link.worktree, worktree) {return true}
 	}
@@ -2640,7 +2644,6 @@ tw_worktree_in_repo :: proc(state: ^Tw_State, repo_key, worktree: string) -> boo
 @(private = "file")
 tw_linked_elsewhere_strong :: proc(state: ^Tw_State, open: ^Tw_Open, repo_key, worktree: string) -> bool {
 	key := tw_session_key(open.session)
-	if key == "" {key = open.pane_key}
 	for link in state.links {
 		if link.key != key || !link.strong || strings.equal_fold(link.worktree, worktree) {continue}
 		if tw_worktree_in_repo(state, repo_key, link.worktree) {return true}
@@ -2669,7 +2672,6 @@ tw_open_active :: proc(open: ^Tw_Open, now: i64) -> bool {
 @(private = "file")
 tw_link :: proc(state: ^Tw_State, open: ^Tw_Open, worktree: string, strong: bool) -> bool {
 	key := tw_session_key(open.session)
-	if key == "" {key = open.pane_key}
 	state.stamp += 1
 	for &link in state.links {
 		if link.key == key && strings.equal_fold(link.worktree, worktree) {

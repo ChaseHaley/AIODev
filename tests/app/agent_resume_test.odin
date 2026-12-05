@@ -14,6 +14,7 @@ import "aio:layout"
 import "cosmos:platform"
 import "aio:procinfo"
 import "aio:term"
+import "aio:turns"
 
 @(private = "file")
 SESSION :: "81b3816b-4fce-4b04-b3bf-9f40b8d2172e"
@@ -142,7 +143,7 @@ agent_panes_resume_their_session_on_reopen :: proc(t: ^testing.T) {
 	workspace := w.workspace
 	entry := &state.sessions[0]
 	key := strings.clone(entry.key, keep)
-	testing.expect(t, app.pane_key_valid(key))
+	testing.expect(t, turns.pane_key_valid(key))
 	record_path, _ := filepath.join({state.paths.agents, fmt.tprintf("%s.json", key)}, keep)
 
 	// The shell learns the pane's key and record file.

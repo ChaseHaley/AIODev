@@ -12,9 +12,6 @@ import "core:time"
 
 TURN_HOOK_COMMAND :: "turn-hook"
 
-// The variable naming the pane's key, which AIODev sets and omp's breadcrumb reads too.
-@(private)
-PANE_KEY_VARIABLE :: "TERM_SESSION_ID"
 // GetExitCodeProcess's answer for a process that has not ended.
 @(private)
 STILL_ACTIVE :: 259
@@ -35,14 +32,14 @@ TURN_HOOK_POLL :: 10 * time.Millisecond
 @(private, require_results)
 turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 	harness := len(args) == 2 ? agent.harness_named(args[0]) : .None
-	kind, kind_named := turn_hook_kind(len(args) == 2 ? args[1] : "")
-	if harness != .Claude && harness != .Codex && harness != .Agy || !kind_named {
+	kind, kind_named := turns.hook_kind_named(len(args) == 2 ? args[1] : "")
+	if !agent.harness_hooked(harness) || !kind_named {
 		fmt.eprintln("aio: turn-hook takes claude, codex or agy, then prompt, stop, edit, tool-start or tool-end")
 		return .Ok
 	}
 	directory, in_pane := os.lookup_env(turns.TURNS_VARIABLE, context.temp_allocator)
 	if !in_pane || directory == "" {return .Ok}
-	pane_key, has_key := os.lookup_env(PANE_KEY_VARIABLE, context.temp_allocator)
+	pane_key, has_key := os.lookup_env(turns.TERM_SESSION_VARIABLE, context.temp_allocator)
 	if !has_key || pane_key == "" {return .Ok}
 	if !recording_live(directory) {return .Ok}
 	processes, snapshot_error := procinfo.process_snapshot(context.temp_allocator)
@@ -79,23 +76,6 @@ turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 	started := time.tick_now()
 	for os.exists(path) && time.tick_since(started) < TURN_HOOK_WAIT {time.sleep(TURN_HOOK_POLL)}
 	return .Ok
-}
-
-@(private, require_results)
-turn_hook_kind :: proc(word: string) -> (turns.Hook_Kind, bool) {
-	switch word {
-	case "prompt":
-		return .Prompt, true
-	case "stop":
-		return .Stop, true
-	case "edit":
-		return .Edit, true
-	case "tool-start":
-		return .Tool_Start, true
-	case "tool-end":
-		return .Tool_End, true
-	}
-	return .Prompt, false
 }
 
 // Whether the recording marker names an AIODev process that is still running.

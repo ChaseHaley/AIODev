@@ -62,7 +62,7 @@ hooks_file_missing :: proc(directory: string, harness: agent.Harness) -> bool {
 	if err != nil {return false}
 	data, read_error := os.read_entire_file(path, context.temp_allocator)
 	if read_error != nil {return true}
-	for event in agent.Turn_Hook_Event {
+	for event in turns.Hook_Kind {
 		if !strings.contains(string(data), agent.turn_hook_words(harness, event)) {return true}
 	}
 	return false
@@ -78,9 +78,9 @@ changes_hooks_sync :: proc(app: ^App, model: ^Changes_Model) {
 	}
 	if !app.hooks_checked {
 		app.hooks_missing = changes_hooks_missing(
-			harness_hooks_directory(agent.Harness.Claude),
-			harness_hooks_directory(agent.Harness.Codex),
-			harness_hooks_directory(agent.Harness.Agy),
+			agent.harness_hooks_directory(agent.Harness.Claude),
+			agent.harness_hooks_directory(agent.Harness.Codex),
+			agent.harness_hooks_directory(agent.Harness.Agy),
 		)
 		app.hooks_checked = true
 	}

@@ -352,7 +352,7 @@ turn_warm :: proc(app: ^App, pane: ^Turn_Pane, entry: ^Session_Entry) {
 @(private, require_results)
 turn_transcript :: proc(session: turns.Session, directory: string) -> string {
 	if agent.harness_named(session.harness) != .Claude || session.session == "" {return ""}
-	config := harness_directory("CLAUDE_CONFIG_DIR", ".claude")
+	config := agent.harness_hooks_directory(.Claude)
 	if config == "" {return ""}
 	if directory != "" {
 		path := agent.claude_transcript_path(config, directory, session.session, context.temp_allocator)
@@ -377,11 +377,7 @@ turn_transcript :: proc(session: turns.Session, directory: string) -> string {
 turn_directory :: proc(app: ^App, entry: ^Session_Entry, processes: []procinfo.Process_Info) -> string {
 	program: u32
 	if processes != nil {
-		root := term.process_id(entry.session)
-		index := procinfo.process_program(
-			processes, root, program_reporters(entry), program_polled(entry),
-			program_at_root(app, processes, root),
-		)
+		index := pane_program_index(app, entry, processes, program_polled(entry))
 		if index >= 0 {program = processes[index].id}
 	}
 	directory, _ := pane_directory_of(entry, program)
@@ -775,7 +771,12 @@ turns_has_segments :: proc(app: ^App) -> bool {
 	if err != nil {return false}
 	for store in stores {
 		if store.type != .Directory || store.name == turns.INBOX_DIRECTORY {continue}
-		segments := fmt.tprintf("%s/%s", store.fullpath, turns.SEGMENTS_NAME)
+		segments, segments_error := turns.store_segment_path(
+			store.fullpath,
+			"",
+			context.temp_allocator,
+		)
+		if segments_error != .None {continue}
 		files, files_error := os.read_all_directory_by_path(segments, context.temp_allocator)
 		if files_error != nil {continue}
 		for file in files {

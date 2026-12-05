@@ -22,7 +22,7 @@ ANCESTOR_LIMIT :: 64
 @(private)
 agent_session_record :: proc(args: []string) -> cli_protocol.Status {
 	harness := len(args) == 1 ? agent.harness_named(args[0]) : .None
-	if harness != .Claude && harness != .Codex && harness != .Agy {
+	if !agent.harness_hooked(harness) {
 		fmt.eprintln("aio: agent-session takes claude, codex or agy")
 		return .Usage
 	}

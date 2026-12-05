@@ -105,18 +105,36 @@ Outcome :: enum u8 {
 	Accepted,
 }
 
-// The keys this terminal implements, which a report's `need` may name.
-@(private, rodata)
-KNOWN_KEYS := [?]string{"pid", "time", "mac", "argv", "cwd", "clear", "need"}
-
+// The keys a report may hold and a `need` may name, in the words it writes them in.
 @(private)
 Key :: enum u8 {
 	Pid,
 	Time,
+	Mac,
 	Argv,
 	Cwd,
 	Clear,
 	Need,
+}
+
+@(private, rodata)
+KEY_WORDS := [Key]string {
+	.Pid   = "pid",
+	.Time  = "time",
+	.Mac   = "mac",
+	.Argv  = "argv",
+	.Cwd   = "cwd",
+	.Clear = "clear",
+	.Need  = "need",
+}
+
+@(private)
+key_named :: proc(word: string) -> (key: Key, named: bool) {
+	words := KEY_WORDS
+	for name, candidate in words {
+		if name == word {return candidate, true}
+	}
+	return .Pid, false
 }
 
 // Parses a report whose mac the caller has verified with mac_valid, at the terminal's clock `now`.
@@ -151,25 +169,11 @@ report_parse :: proc(
 			malformed = true
 			continue
 		}
-		key: Key
-		switch pair[:separator] {
-		case "pid":
-			key = .Pid
-		case "time":
-			key = .Time
-		case "argv":
-			key = .Argv
-		case "cwd":
-			key = .Cwd
-		case "clear":
-			key = .Clear
-		case "need":
-			key = .Need
-		case "mac":
-			// mac is the last key; one before it is a repeat.
+		key, named := key_named(pair[:separator])
+		if !named {continue}
+		// mac is the last key; one before it is a repeat.
+		if key == .Mac {
 			malformed = true
-			continue
-		case:
 			continue
 		}
 		if key in seen {
@@ -312,10 +316,8 @@ value_valid :: proc(value: string) -> bool {
 
 @(private)
 known_key :: proc(name: string) -> bool {
-	for known in KNOWN_KEYS {
-		if known == name {return true}
-	}
-	return false
+	_, known := key_named(name)
+	return known
 }
 
 // Decodes a report's argv and cwd values into a command in `allocator`; false when either breaks the
