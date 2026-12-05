@@ -1,6 +1,7 @@
 package main
 
 import "aio:agent"
+import "aio:argv"
 import "aio:events"
 import "aio:program_art"
 import "aio:procinfo"
@@ -234,7 +235,7 @@ program_invocation :: proc(arguments: []string, stem: string) -> (name: string, 
 				name = script
 				after := text[at + len(script):]
 				if space := strings.index_byte(after, ' '); space >= 0 {
-					command_line_split(strings.trim_left(after[space:], "\" "), &tokens)
+					argv.split(strings.trim_left(after[space:], "\" "), &tokens)
 				}
 				first = i + 2
 				break
@@ -243,27 +244,6 @@ program_invocation :: proc(arguments: []string, stem: string) -> (name: string, 
 	}
 	append(&tokens, ..arguments[min(first, len(arguments)):])
 	return name, tokens[:]
-}
-
-// Splits text the way a typed command line reads: on spaces and tabs, with double quotes grouping.
-@(private)
-command_line_split :: proc(text: string, tokens: ^[dynamic]string) {
-	b := strings.builder_make(context.temp_allocator)
-	quoted, started := false, false
-	for c in text {
-		switch {
-		case c == '"':
-			quoted, started = !quoted, true
-		case (c == ' ' || c == '\t') && !quoted:
-			if started {append(tokens, strings.clone(strings.to_string(b), context.temp_allocator))}
-			strings.builder_reset(&b)
-			started = false
-		case:
-			strings.write_rune(&b, c)
-			started = true
-		}
-	}
-	if started {append(tokens, strings.clone(strings.to_string(b), context.temp_allocator))}
 }
 
 // The text without control characters, cut to PROGRAM_COMMAND_LIMIT bytes, so it can be written

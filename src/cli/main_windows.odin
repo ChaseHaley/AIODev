@@ -1,7 +1,7 @@
 package cli
 
+import cmdline "aio:argv"
 import "aio:cli_protocol"
-import "aio:commands"
 import "aio:control"
 import "aio:instance"
 import "core:encoding/json"
@@ -162,7 +162,7 @@ delegate :: proc(client: ^control.Client, own: string) -> string {
 	argv := make([]string, len(os.args), context.temp_allocator)
 	argv[0] = target
 	copy(argv[1:], os.args[1:])
-	line, line_error := commands.command_line_join(argv, context.temp_allocator)
+	line, line_error := cmdline.join(argv, context.temp_allocator)
 	application := w.utf8_to_wstring(target, context.temp_allocator)
 	command := w.utf8_to_wstring(line, context.temp_allocator)
 	if line_error != nil || application == nil || command == nil || os.set_env(DELEGATED_VARIABLE, "1") != nil {

@@ -684,20 +684,13 @@ control_profile_check :: proc(app: ^App, profile: string) -> (Outcome, bool) {
 	return outcome_failure(.Failed, "no shell profile has that id"), false
 }
 
-// The largest command file and text file a command line may name. A Windows command line holds
-// 32767 UTF-16 units, so a larger command file could not start its program anyway.
-@(private)
-COMMAND_FILE_LIMIT :: 64 * 1024
-@(private)
-TEXT_FILE_LIMIT :: 1024 * 1024
-
 // Replaces a command file with the program line it holds and a text file with its text (WORK-366).
 // AIODev reads them rather than aio, so no shell's quoting touches what they hold.
 @(private, require_results)
 invocation_files_read :: proc(invocation: ^commands.Invocation) -> Outcome {
 	if .Command_File in invocation.given {
 		path := invocation.command_file
-		data, failure := argument_file_read(path, COMMAND_FILE_LIMIT)
+		data, failure := argument_file_read(path, commands.COMMAND_FILE_LIMIT)
 		if failure.status != .Ok {return failure}
 		line, advice := commands.command_file_parse(string(data), context.temp_allocator)
 		if advice != "" {return outcome_failure(.Usage, fmt.tprintf("%s: %s", path, advice))}
@@ -705,7 +698,7 @@ invocation_files_read :: proc(invocation: ^commands.Invocation) -> Outcome {
 	}
 	if .Text_File in invocation.given {
 		path := invocation.text_file
-		data, failure := argument_file_read(path, TEXT_FILE_LIMIT)
+		data, failure := argument_file_read(path, commands.TEXT_FILE_LIMIT)
 		if failure.status != .Ok {return failure}
 		text := strings.trim_prefix(string(data), "\uFEFF")
 		if !utf8.valid_string(text) {
@@ -714,14 +707,6 @@ invocation_files_read :: proc(invocation: ^commands.Invocation) -> Outcome {
 		invocation.text = text
 	}
 	return {}
-}
-
-// A file size limit as help writes it, such as 64 KiB or 1 MiB.
-@(private, require_results)
-size_limit_text :: proc(bytes: i64) -> string {
-	MIB :: 1024 * 1024
-	if bytes % MIB == 0 {return fmt.tprintf("%d MiB", bytes / MIB)}
-	return fmt.tprintf("%d KiB", bytes / 1024)
 }
 
 // A local file's bytes, read into temporary memory when it is a nonempty regular file of at most
@@ -735,7 +720,7 @@ argument_file_read :: proc(path: string, limit: i64) -> ([]u8, Outcome) {
 		}
 		return nil, outcome_failure(
 			.Failed,
-			fmt.tprintf("%s: use a nonempty local file of at most %s", path, size_limit_text(limit)),
+			fmt.tprintf("%s: use a nonempty local file of at most %s", path, commands.limit_text(limit)),
 		)
 	}
 	data, err := os.read_entire_file(path, context.temp_allocator)

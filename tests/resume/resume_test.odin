@@ -4,7 +4,6 @@ import "aio:resume"
 import "core:crypto/sha2"
 import "core:encoding/base64"
 import "core:strings"
-import w "core:sys/windows"
 import "core:testing"
 
 // The spec's examples use this token and this clock.
@@ -278,31 +277,6 @@ tokens_are_random_base64url :: proc(t: ^testing.T) {
 		testing.expectf(t, valid, "%q is outside the token alphabet", c)
 	}
 	testing.expect_value(t, len(first), 43)
-}
-
-@(test)
-command_lines_split_back_into_argv :: proc(t: ^testing.T) {
-	cases := [?][]string {
-		{"nvim", "-S", `C:\state\a.vim`},
-		{`C:\Program Files\Tool\tool.exe`, "", "a b", `say "hi"`, `trailing\`, `trailing\\`, `a\\"b`, `\\server\x`},
-		{"x", `"`, `\"`, `\`, "tab\there", "new\nline", `a\b c\`, "é ü"},
-	}
-	for argv in cases {
-		line := resume.command_line(argv)
-		defer delete(line)
-		count: i32
-		split := w.CommandLineToArgvW(w.utf8_to_wstring(line, context.temp_allocator), &count)
-		testing.expectf(t, split != nil && int(count) == len(argv), "%q split into %d", line, count)
-		if split == nil {continue}
-		defer w.LocalFree(split)
-		for i in 0 ..< min(int(count), len(argv)) {
-			back, _ := w.wstring_to_utf8(split[i], -1, context.temp_allocator)
-			testing.expectf(t, back == argv[i], "%q: element %d is %q, not %q", line, i, back, argv[i])
-		}
-	}
-	plain := resume.command_line({"nvim", "-S", "x"})
-	defer delete(plain)
-	testing.expect_value(t, plain, "nvim -S x")
 }
 
 @(test)

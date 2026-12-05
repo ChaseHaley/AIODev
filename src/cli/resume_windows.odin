@@ -1,5 +1,6 @@
 package cli
 
+import "aio:argv"
 import "aio:cli_protocol"
 import "aio:resume"
 import "core:fmt"
@@ -81,7 +82,11 @@ resume_run :: proc(args: []string) -> cli_protocol.Status {
 		return .Failed
 	}
 	application_wide := w.utf8_to_wstring(application, context.temp_allocator)
-	text := resume.command_line(command.argv, context.temp_allocator)
+	text, text_error := argv.join(command.argv, context.temp_allocator)
+	if text_error != nil {
+		fmt.eprintfln("aio: could not resume %s: out of memory", program)
+		return .Failed
+	}
 	line := w.utf8_to_wstring(text, context.temp_allocator)
 	directory: w.wstring
 	if command.cwd != "" {directory = w.utf8_to_wstring(command.cwd, context.temp_allocator)}

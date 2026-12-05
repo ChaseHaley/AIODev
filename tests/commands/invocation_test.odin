@@ -1,6 +1,7 @@
 package commands_test
 
 import "core:testing"
+import "aio:argv"
 import "aio:commands"
 import "aio:layout"
 
@@ -185,7 +186,7 @@ command_file_parse_joins_a_json_array_of_strings :: proc(t: ^testing.T) {
 		"claude.exe", "--resume", "1e79",
 		"it's \"done\" C:\\dir with space\\ a\\\"b\nzweite Zeile\t\u00e9 \u65e5\u672c\\",
 	}
-	expected, join_error := commands.command_line_join(args[:], context.temp_allocator)
+	expected, join_error := argv.join(args[:], context.temp_allocator)
 	testing.expect_value(t, join_error, nil)
 	line, advice := commands.command_file_parse(text)
 	defer delete(line)
@@ -348,27 +349,4 @@ invocation_paths_resolve_against_the_senders_directory :: proc(t: ^testing.T) {
 	prompt, _ := commands.parse_invocation(&registry, typed[:], context.temp_allocator)
 	testing.expect_value(t, commands.invocation_paths_resolve(&prompt, `C:\work`, context.temp_allocator), nil)
 	testing.expect_value(t, prompt.text_file, `D:\prompt.txt`)
-}
-
-@(test)
-command_line_join_round_trips_through_windows_quoting :: proc(t: ^testing.T) {
-	Case :: struct {
-		args: []string,
-		line: string,
-	}
-	cases := [?]Case{
-		{{"claude"}, "claude"},
-		{{"git", "commit", "-m", "two words"}, `git commit -m "two words"`},
-		{{""}, `""`},
-		{{`say "hi"`}, `"say \"hi\""`},
-		{{`C:\path with space\`}, `"C:\path with space\\"`},
-		{{`a\\"b`}, `"a\\\\\"b"`},
-		{{`plain\path`}, `plain\path`},
-		{{"tab\there"}, "\"tab\there\""},
-	}
-	for item in cases {
-		line, err := commands.command_line_join(item.args, context.temp_allocator)
-		testing.expect_value(t, err, nil)
-		testing.expect_value(t, line, item.line)
-	}
 }

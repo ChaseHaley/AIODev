@@ -1,5 +1,6 @@
 package commands
 
+import "aio:argv"
 import "aio:layout"
 import "core:encoding/json"
 import "core:fmt"
@@ -341,20 +342,23 @@ layout_pane :: proc(
 // CommandLineToArgvW splits them back unchanged.
 @(private = "file", require_results)
 layout_command :: proc(value: json.Value, field: string) -> (string, Maybe(Layout_Error)) {
-	items, is_array := value.(json.Array)
-	if !is_array || len(items) == 0 {
-		return "", Layout_Error{field, "use an array of strings: the program, then its arguments"}
-	}
-	args := make([]string, len(items))
-	for item, i in items {
-		text, is_text := item.(json.String)
-		if !is_text {return "", Layout_Error{fmt.aprintf("%s[%d]", field, i), "use a string"}}
-		args[i] = string(text)
-	}
-	if args[0] == "" {return "", Layout_Error{fmt.aprintf("%s[0]", field), "name a program"}}
-	line, err := command_line_join(args)
+	line, issue, err := argv.program_line(value)
 	if err != nil {return "", Layout_Error{field, "not enough memory for the program line"}}
-	return line, nil
+	switch issue.problem {
+	case .None:
+		return line, nil
+	case .Not_Array, .Empty:
+		return "", Layout_Error{field, "use an array of strings: the program, then its arguments"}
+	case .Not_String:
+		at := fmt.aprintf("%s[%d]", field, issue.index)
+		return "", Layout_Error{at, "use a string"}
+	case .Empty_Program:
+		return "", Layout_Error{fmt.aprintf("%s[0]", field), "name a program"}
+	case .Nul:
+		at := fmt.aprintf("%s[%d]", field, issue.index)
+		return "", Layout_Error{at, "a command line cannot hold a NUL character"}
+	}
+	return "", nil
 }
 
 @(private = "file", require_results)

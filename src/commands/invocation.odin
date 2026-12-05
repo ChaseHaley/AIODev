@@ -1,5 +1,6 @@
 package commands
 
+import "aio:argv"
 import "aio:layout"
 import "base:runtime"
 import "core:encoding/json"
@@ -77,6 +78,19 @@ Parse_Error :: struct {
 // The longest pane read the grammar accepts, in rows.
 MAX_LINES :: 10000
 
+// The largest command file and text file a command line may name. A Windows command line holds
+// 32767 UTF-16 units, so a larger command file could not start its program anyway.
+COMMAND_FILE_LIMIT :: 64 * 1024
+TEXT_FILE_LIMIT :: 1024 * 1024
+
+// A byte limit as help writes it, such as 64 KiB or 1 MiB.
+@(require_results)
+limit_text :: proc(bytes: i64) -> string {
+	MIB :: 1024 * 1024
+	if bytes % MIB == 0 {return fmt.tprintf("%d MiB", bytes / MIB)}
+	return fmt.tprintf("%d KiB", bytes / 1024)
+}
+
 // The interactive split defaults; CLI requests explicitly start without focus. A split given no direction
 // opens toward the pane's longer side (D-109); see given_direction.
 SPLIT_DEFAULT :: Invocation{ratio = 0.5, focus = true}
@@ -106,6 +120,7 @@ Argument_Note :: struct {
 
 // How each argument is written: the option naming it, empty for the positional text and program, and
 // what usage shows after that option; then its help, worded to hold for every command that takes it.
+// Help for an argument with a limit is a format string argument_help fills from that parser's constant.
 @(private, rodata)
 argument_grammar := [Argument]struct {
 	option, usage: string,
@@ -163,7 +178,7 @@ argument_grammar := [Argument]struct {
 	.Enter     = {"--enter", "", {"presses Enter after the text", "off", "--enter"}},
 	.Lines     = {
 		"--lines", " <rows>",
-		{"keeps only the last rows (joined lines with --unwrap), 1 to 10000", "every row read", "--lines 20"},
+		{"keeps only the last rows (joined lines with --unwrap), 1 to %d", "every row read", "--lines 20"},
 	},
 	.Program   = {
 		"", "-- <program> [arguments]",
@@ -190,7 +205,7 @@ argument_grammar := [Argument]struct {
 		"--command-file", " <file>",
 		{
 			"reads the program and its arguments from a UTF-8 JSON array of strings, program first, so no " +
-			"shell quotes them; at most 64 KiB, relative to aio's working directory; not with --",
+			"shell quotes them; at most %s, relative to aio's working directory; not with --",
 			"none (the profile's shell)",
 			"--command-file fork.json",
 		},
@@ -199,7 +214,7 @@ argument_grammar := [Argument]struct {
 		"--file", " <file>",
 		{
 			"types a UTF-8 file's text exactly instead of <text>; one leading BOM is dropped, CR acts as " +
-			"Enter; at most 1 MiB, relative to aio's working directory",
+			"Enter; at most %s, relative to aio's working directory",
 			"none (give <text> or --file)",
 			"--file prompt.txt",
 		},
@@ -207,7 +222,7 @@ argument_grammar := [Argument]struct {
 	.Scrollback = {
 		"--scrollback", "",
 		{
-			"adds the history above the screen, up to the last 10000 rows; a read over about 1 MiB keeps " +
+			"adds the history above the screen, up to the last %d rows; a read over about 1 MiB keeps " +
 			"its last whole lines",
 			"off (the visible screen only)",
 			"--scrollback --lines 200",
@@ -257,7 +272,7 @@ argument_grammar := [Argument]struct {
 	.Layout = {
 		"--layout", " <json>",
 		{
-			"the inline JSON layout instead of a file, at most 1 MiB and 16 panes",
+			"the inline JSON layout instead of a file, at most %s and %d panes",
 			"none (give a file or --layout)",
 			`--layout '{"root":{}}'`,
 		},
@@ -274,6 +289,13 @@ argument_grammar := [Argument]struct {
 #assert(layout.SPLIT_SHARE_MIN == 0.05 && layout.SPLIT_SHARE_MAX == 0.95)
 #assert(SPLIT_DEFAULT.ratio == 0.5)
 #assert(MAX_LINES == 10000)
+
+// Whether the argument takes a value after its option; one that shows nothing after the option is a
+// flag and stands alone.
+@(private, require_results)
+argument_takes_value :: proc(argument: Argument) -> bool {
+	return argument_grammar[argument].usage != ""
+}
 
 // Each argument's type as a Lua fields table gives it, for the aio type definitions. A string where a
 // value is JSON, a list or a pane is also accepted; these name what a script most likely writes.
@@ -369,7 +391,7 @@ option_argument :: proc(option: string) -> (Argument, bool) {
 // Where an invocation keeps a path argument; nil for an argument that names no path.
 @(private)
 argument_path :: proc(invocation: ^Invocation, argument: Argument) -> ^string {
-	#partial switch argument {
+	switch argument {
 	case .Directory:
 		return &invocation.directory
 	case .File:
@@ -378,6 +400,10 @@ argument_path :: proc(invocation: ^Invocation, argument: Argument) -> ^string {
 		return &invocation.command_file
 	case .Text_File:
 		return &invocation.text_file
+	case .Direction, .Ratio, .Focus, .Name, .Profile, .Text, .Enter, .Lines, .Program, .Tab_Name,
+	     .Workspace, .Scrollback, .Unwrap, .Keys, .Title, .Once, .Items, .Details, .Bounds, .Unit,
+	     .Beside, .Cells, .Layout, .Float:
+		return nil
 	}
 	return nil
 }
@@ -412,10 +438,30 @@ argument_write :: proc(b: ^strings.Builder, argument: Argument) {
 	strings.write_string(b, argument_grammar[argument].usage)
 }
 
+// Help text whose wording lives in the grammar and whose limits are the parser's constants.
+@(private, require_results)
+argument_description :: proc(argument: Argument) -> string {
+	description := argument_grammar[argument].help.description
+	#partial switch argument {
+	case .Lines:
+		return fmt.tprintf(description, MAX_LINES)
+	case .Scrollback:
+		return fmt.tprintf(description, MAX_LINES)
+	case .Command_File:
+		return fmt.tprintf(description, limit_text(COMMAND_FILE_LIMIT))
+	case .Text_File:
+		return fmt.tprintf(description, limit_text(TEXT_FILE_LIMIT))
+	case .Layout:
+		return fmt.tprintf(description, limit_text(LAYOUT_FILE_SIZE_MAX), LAYOUT_PANES_MAX)
+	}
+	return description
+}
+
 // The help for one of the command's arguments: the command's own note over the shared wording.
 @(require_results)
 argument_help :: proc(command: ^Command, argument: Argument) -> Argument_Help {
 	help := argument_grammar[argument].help
+	help.description = argument_description(argument)
 	for note in command.notes {
 		if note.argument != argument {continue}
 		if note.help.description != "" {help.description = note.help.description}
@@ -436,17 +482,35 @@ parse_invocation :: proc(
 	Invocation,
 	Parse_Error,
 ) {
+	return parse_invocation_with_program(registry, args, nil, allocator)
+}
+
+// As parse_invocation, with `program` a validated line the caller already joined; args hold no `--`.
+@(private, require_results)
+parse_invocation_with_program :: proc(
+	registry: ^Registry,
+	args: []string,
+	program: Maybe(string),
+	allocator := context.allocator,
+) -> (
+	Invocation,
+	Parse_Error,
+) {
 	if len(args) == 0 || args[0] == "" {return {}, {"<command>", "name a command; use aio commands"}}
 	command := find(registry, args[0])
 	if command == nil {return {}, {args[0], "unknown command; use aio commands"}}
 	result := invocation(command.id, focus = false)
+	if line, given := program.?; given {
+		result.program = line
+		result.given += {.Program}
+	}
 	seen_pane := false
 	for i := 1; i < len(args); i += 1 {
 		option := args[i]
 		if option == "--" {
 			if .Program not_in command.arguments {return {}, {option, "this command runs no program"}}
 			if i + 1 == len(args) {return {}, {option, "name a program after --"}}
-			line, err := command_line_join(args[i + 1:], allocator)
+			line, err := argv.join(args[i + 1:], allocator)
 			if err != nil {return {}, {option, "not enough memory for the program line"}}
 			result.program = line
 			result.given += {.Program}
@@ -476,20 +540,13 @@ parse_invocation :: proc(
 		}
 		if argument in result.given {return {}, {option, "use this option once"}}
 		result.given += {argument}
-		if argument == .Focus || argument == .Enter {
-			if argument == .Focus {result.focus = true} else {result.enter = true}
-			continue
+		takes_value := argument_takes_value(argument)
+		if takes_value {
+			if i + 1 == len(args) {return {}, {option, "supply a value after this option"}}
+			i += 1
 		}
-		if argument == .Scrollback || argument == .Unwrap {
-			if argument == .Scrollback {result.scrollback = true} else {result.unwrap = true}
-			continue
-		}
-		if argument == .Once {result.once = true; continue}
-		if argument == .Float {continue}
-		if i + 1 == len(args) {return {}, {option, "supply a value after this option"}}
-		i += 1
-		value := args[i]
-		#partial switch argument {
+		value := takes_value ? args[i] : ""
+		switch argument {
 		case .Direction:
 			direction, valid := parse_direction(value)
 			if !valid {return {}, {value, "choose left, right, up or down"}}
@@ -498,6 +555,53 @@ parse_invocation :: proc(
 			ratio, valid := parse_ratio(value)
 			if !valid {return {}, {value, "use a ratio from 0.05 to 0.95"}}
 			result.ratio = ratio
+		case .Focus:
+			result.focus = true
+		case .Directory:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.directory = value
+		case .Name:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.name = value
+		case .Profile:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.profile = value
+		case .Text, .File, .Program:
+			// The positional text and file, and the -- program, name no option.
+		case .Enter:
+			result.enter = true
+		case .Lines:
+			lines, ok := strconv.parse_int(value, 10)
+			if !ok || lines < 1 || lines > MAX_LINES {
+				return {}, {value, fmt.tprintf("use a row count from 1 to %d", MAX_LINES)}
+			}
+			result.lines = lines
+		case .Tab_Name:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.tab_name = value
+		case .Workspace:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.workspace = value
+		case .Command_File:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.command_file = value
+		case .Text_File:
+			if value == "" {return {}, {option, "supply a nonempty value"}}
+			result.text_file = value
+		case .Scrollback:
+			result.scrollback = true
+		case .Unwrap:
+			result.unwrap = true
+		case .Keys:
+			result.keys = value
+		case .Title:
+			result.title = value
+		case .Once:
+			result.once = true
+		case .Items:
+			result.items = value
+		case .Details:
+			result.details = value
 		case .Bounds:
 			parts, _ := strings.split(value, ",", allocator)
 			defer delete(parts, allocator)
@@ -520,43 +624,14 @@ parse_invocation :: proc(
 			result.beside = value
 		case .Cells:
 			cells, valid := strconv.parse_int(value, 10)
-			if !valid || cells < 1 || cells > MAX_LINES {return {}, {value, "use a cell count from 1 to 10000"}}
+			if !valid || cells < 1 || cells > MAX_LINES {
+				return {}, {value, fmt.tprintf("use a cell count from 1 to %d", MAX_LINES)}
+			}
 			result.cells = cells
 		case .Layout:
 			if value == "" {return {}, {option, "supply a JSON layout"}}
 			result.layout = value
-		case .Lines:
-			lines, ok := strconv.parse_int(value, 10)
-			if !ok || lines < 1 || lines > MAX_LINES {
-				return {}, {value, fmt.tprintf("use a row count from 1 to %d", MAX_LINES)}
-			}
-			result.lines = lines
-		case .Keys:
-			result.keys = value
-		case .Title:
-			result.title = value
-		case .Items:
-			result.items = value
-		case .Details:
-			result.details = value
-		case .Directory, .Name, .Profile, .Tab_Name, .Workspace, .Command_File, .Text_File:
-			if value == "" {return {}, {option, "supply a nonempty value"}}
-			#partial switch argument {
-			case .Directory:
-				result.directory = value
-			case .Name:
-				result.name = value
-			case .Command_File:
-				result.command_file = value
-			case .Text_File:
-				result.text_file = value
-			case .Profile:
-				result.profile = value
-			case .Tab_Name:
-				result.tab_name = value
-			case:
-				result.workspace = value
-			}
+		case .Float:
 		}
 	}
 	if .Float in command.arguments {
@@ -612,45 +687,8 @@ usage :: proc(command: ^Command, allocator := context.allocator) -> string {
 	return strings.to_string(b)
 }
 
-// Joins arguments into one Windows command line that CommandLineToArgvW splits back unchanged.
-@(require_results)
-command_line_join :: proc(
-	args: []string,
-	allocator := context.allocator,
-) -> (
-	string,
-	runtime.Allocator_Error,
-) {
-	b, err := strings.builder_make(allocator)
-	if err != nil {return "", err}
-	for arg, index in args {
-		if index > 0 {strings.write_byte(&b, ' ')}
-		if arg != "" && !strings.contains_any(arg, " \t\n\v\"") {
-			strings.write_string(&b, arg)
-			continue
-		}
-		strings.write_byte(&b, '"')
-		backslashes := 0
-		for i in 0 ..< len(arg) {
-			c := arg[i]
-			if c == '\\' {
-				backslashes += 1
-				continue
-			}
-			// Backslashes double only before a quote, which itself gains one.
-			count := c == '"' ? 2 * backslashes + 1 : backslashes
-			for _ in 0 ..< count {strings.write_byte(&b, '\\')}
-			strings.write_byte(&b, c)
-			backslashes = 0
-		}
-		for _ in 0 ..< 2 * backslashes {strings.write_byte(&b, '\\')}
-		strings.write_byte(&b, '"')
-	}
-	return strings.to_string(b), nil
-}
-
 // Reads a command file's text: a UTF-8 JSON array of strings, program first, such as
-// `["claude.exe", "--resume", "the prompt"]`. Returns the program line command_line_join makes of it,
+// `["claude.exe", "--resume", "the prompt"]`. Returns the program line argv.program_line makes of it,
 // allocated with allocator, or advice saying what is wrong with the text.
 @(require_results)
 command_file_parse :: proc(text: string, allocator := context.allocator) -> (line: string, advice: string) {
@@ -661,23 +699,25 @@ command_file_parse :: proc(text: string, allocator := context.allocator) -> (lin
 	value, parse_error := json.parse_value(&parser)
 	defer json.destroy_value(value, allocator)
 	if parse_error == .Out_Of_Memory {return "", "not enough memory to read it"}
-	elements, is_array := value.(json.Array)
+	_, is_array := value.(json.Array)
 	if parse_error != .None || !is_array || parser.curr_token.kind != .EOF {
 		return "", `not a JSON array of strings, such as ["program.exe", "argument"]`
 	}
-	if len(elements) == 0 {return "", "the array is empty; name a program first"}
-	args, args_error := make([]string, len(elements), allocator)
-	if args_error != nil {return "", "not enough memory to read it"}
-	defer delete(args, allocator)
-	for element, i in elements {
-		arg, is_string := element.(json.String)
-		if !is_string {return "", fmt.tprintf("element %d is not a string", i + 1)}
-		// A command line is a NUL-terminated string, so it cannot carry one.
-		if strings.contains_rune(arg, 0) {return "", fmt.tprintf("element %d holds a NUL character", i + 1)}
-		args[i] = arg
+	joined, issue, read_error := argv.program_line(value, allocator)
+	if read_error != nil {return "", "not enough memory for the program line"}
+	switch issue.problem {
+	case .None:
+		return joined, ""
+	case .Empty:
+		return "", "the array is empty; name a program first"
+	case .Not_String:
+		return "", fmt.tprintf("element %d is not a string", issue.index + 1)
+	case .Empty_Program:
+		return "", "the program, the first element, is empty"
+	case .Nul:
+		return "", fmt.tprintf("element %d holds a NUL character", issue.index + 1)
+	case .Not_Array:
+		return "", `not a JSON array of strings, such as ["program.exe", "argument"]`
 	}
-	if args[0] == "" {return "", "the program, the first element, is empty"}
-	joined, join_error := command_line_join(args, allocator)
-	if join_error != nil {return "", "not enough memory for the program line"}
-	return joined, ""
+	return "", ""
 }

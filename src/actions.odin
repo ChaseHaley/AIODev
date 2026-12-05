@@ -1052,19 +1052,7 @@ COMMAND_HELP :: #partial [Action]Command_Help {
 	.Layout_Apply = {
 		"Opens a tab of named panes from a JSON layout file or --layout document and prints their ids " +
 		"in tree order, then floats; nothing opens when the layout is wrong.",
-		{
-			{
-				.File,
-				{
-					"the JSON layout: tab, cwd and either columns or a root split tree, plus optional floats; " +
-					"panes take name, command (an argument array), cwd and profile; at most 1 MiB and 16 panes; " +
-					"a relative path is from aio's working directory",
-					"none (give a file or --layout)",
-					"review.json",
-				},
-			},
-			{.Focus, {description = "shows the new tab and focuses its first pane"}},
-		},
+		nil,
 	},
 	.Open_Markdown = {
 		"Shows a Markdown file beside the pane and updates it when the file changes.",
@@ -1298,6 +1286,28 @@ PANE_STACK_HELP ::
 	"Moves the focused pane into the place Focus finds that way in this window, as its last tab, and " +
 	"keeps focus on it."
 
+// The layout command's own help: its file description takes the limits its parser enforces.
+@(private, require_results)
+layout_apply_notes :: proc() -> []commands.Argument_Note {
+	notes := make([]commands.Argument_Note, 2, context.temp_allocator)
+	notes[0] = {
+		.File,
+		{
+			fmt.tprintf(
+				"the JSON layout: tab, cwd and either columns or a root split tree, plus optional floats; " +
+				"panes take name, command (an argument array), cwd and profile; at most %s and %d panes; " +
+				"a relative path is from aio's working directory",
+				commands.limit_text(commands.LAYOUT_FILE_SIZE_MAX),
+				commands.LAYOUT_PANES_MAX,
+			),
+			"none (give a file or --layout)",
+			"review.json",
+		},
+	}
+	notes[1] = {.Focus, {description = "shows the new tab and focuses its first pane"}}
+	return notes
+}
+
 @(require_results)
 register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
 	@(static, rodata)
@@ -1305,6 +1315,8 @@ register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
 	@(static, rodata)
 	help := COMMAND_HELP
 	for descriptor, action in descriptors {
+		notes := help[action].notes
+		if action == .Layout_Apply {notes = layout_apply_notes()}
 		command := commands.Command {
 			id        = commands.Command_Id(action),
 			name      = descriptor.name,
@@ -1315,7 +1327,7 @@ register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
 			hidden    = descriptor.spec.hidden,
 			keywords  = descriptor.spec.keywords,
 			summary   = help[action].summary,
-			notes     = help[action].notes,
+			notes     = notes,
 		}
 		if err := commands.register(registry, command); err != .None {return err}
 	}

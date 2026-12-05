@@ -1,5 +1,6 @@
 package commands_test
 
+import "aio:argv"
 import "aio:commands"
 import "aio:layout"
 import "core:encoding/json"
@@ -44,12 +45,12 @@ fields_maps_builtin_arguments_and_defaults :: proc(t: ^testing.T) {
 	testing.expect(t, !tab.focus && .Focus not_in tab.given)
 	quoted := fields_parse(t, &registry, "pane.split", `{"command":"C:\\Program Files\\tool.exe"}`)
 	testing.expect_value(t, quoted.program, `"C:\Program Files\tool.exe"`)
-	argv := fields_parse(t, &registry, "pane.split", `{"command":["tool.exe","","a\"b","日本"]}`)
-	expected, join_error := commands.command_line_join(
+	array := fields_parse(t, &registry, "pane.split", `{"command":["tool.exe","","a\"b","日本"]}`)
+	expected, join_error := argv.join(
 		{"tool.exe", "", "a\"b", "日本"}, context.temp_allocator,
 	)
 	testing.expect_value(t, join_error, nil)
-	testing.expect_value(t, argv.program, expected)
+	testing.expect_value(t, array.program, expected)
 	all_flags := fields_parse(t, &registry, "pane.read", `{"scrollback":true,"unwrap":true}`)
 	testing.expect(t, all_flags.scrollback && all_flags.unwrap)
 	next := fields_parse(t, &registry, "tab.next", `{}`)

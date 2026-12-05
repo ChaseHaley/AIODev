@@ -1,9 +1,8 @@
 package main
 
+import "aio:argv"
 import "aio:layout"
-import "cosmos:platform"
 import "aio:procinfo"
-import "aio:resume"
 import "aio:settings"
 import "aio:turns"
 import "core:encoding/json"
@@ -13,6 +12,7 @@ import "core:strings"
 import "core:time"
 import "core:unicode/utf8"
 import "cosmos:host"
+import "cosmos:platform"
 
 // The workspace, tab and split structure that survives a full exit or reboot (D-020). Panes come
 // back as fresh shells in their saved directories; a pane running a coding agent types its resume
@@ -730,7 +730,8 @@ layout_session_restore :: proc(
 	line := app.settings.pane.resume_agents && !resuming ? saved.resume : ""
 	launch, file: string
 	if resuming && saved.resume_first {
-		launch = resume.command_line(program.argv, context.temp_allocator)
+		joined, join_error := argv.join(program.argv, context.temp_allocator)
+		if join_error == nil {launch = joined}
 	} else if resuming {
 		file = resume_file_write(app, program)
 		resuming = file != ""

@@ -1,6 +1,6 @@
 package spawn
 
-import "aio:commands"
+import cmdline "aio:argv"
 import "base:runtime"
 import "core:path/filepath"
 import "core:slice"
@@ -274,10 +274,9 @@ start :: proc(
 	if directory_error != nil {return nil, .Start_Failed}
 	application, lookup_error := executable_resolve(argv[0], directory, path, extensions)
 	if lookup_error != .None {return nil, lookup_error}
-	// commands.command_line_join implements exactly the CommandLineToArgvW backslash and quote
-	// rules. argv[0] is parsed without escapes, but a Windows file name holds no quote, so its
-	// backslashes are never doubled and the same join is exact for it too.
-	line, line_error := commands.command_line_join(argv, context.temp_allocator)
+	// The aio:argv join implements exactly the CommandLineToArgvW backslash and quote rules. argv[0]
+	// is parsed by its own rule, but a Windows file name holds no quote, so it is exact here too.
+	line, line_error := cmdline.join(argv, context.temp_allocator)
 	if line_error != nil {return nil, .Out_Of_Memory}
 	command := w.utf8_to_wstring(line, context.temp_allocator)
 	folder := w.utf8_to_wstring(directory, context.temp_allocator)

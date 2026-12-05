@@ -132,7 +132,7 @@ layout_file_read :: proc(path, caller: string) -> (commands.Layout_File, Outcome
 			fmt.tprintf(
 				"%s: a layout file holds at most %s",
 				path,
-				size_limit_text(commands.LAYOUT_FILE_SIZE_MAX),
+				commands.limit_text(commands.LAYOUT_FILE_SIZE_MAX),
 			),
 		)
 	}

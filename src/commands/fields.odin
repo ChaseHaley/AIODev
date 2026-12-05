@@ -1,5 +1,6 @@
 package commands
 
+import "aio:argv"
 import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
@@ -153,6 +154,37 @@ fields_json :: proc(value: json.Value) -> (string, bool) {
 	return text, err == nil
 }
 
+// The program line a fields object's command key names: a string is one argument, an array is the
+// program and its arguments.
+@(private, require_results)
+fields_program_line :: proc(program: json.Value, allocator: runtime.Allocator) -> (string, Parse_Error) {
+	line: string
+	issue: argv.Issue
+	err: runtime.Allocator_Error
+	if _, is_string := program.(json.String); is_string {
+		single := make(json.Array, 1, allocator)
+		defer delete(single[:], allocator)
+		single[0] = program
+		line, issue, err = argv.program_line(json.Value(single), allocator)
+	} else if _, is_array := program.(json.Array); is_array {
+		line, issue, err = argv.program_line(program, allocator)
+	} else {
+		return "", {"command", "use a string or an array of strings"}
+	}
+	if err != nil {return "", {"command", "not enough memory for the program line"}}
+	switch issue.problem {
+	case .None:
+		return line, {}
+	case .Empty, .Empty_Program:
+		return "", {"command", "name a program"}
+	case .Not_String, .Not_Array:
+		return "", {"command", "use a string or an array of strings"}
+	case .Nul:
+		return "", {"command", "an argument holds a NUL character"}
+	}
+	return "", {}
+}
+
 @(private = "file")
 fields_invocation :: proc(
 	registry: ^Registry,
@@ -161,7 +193,6 @@ fields_invocation :: proc(
 	allocator: runtime.Allocator,
 ) -> (result: Invocation, failure: Parse_Error) {
 	capacity := 1 + 2 * len(object)
-	if array, ok := object["command"].(json.Array); ok {capacity += len(array)}
 	args, args_error := make([dynamic]string, 0, capacity, allocator)
 	if args_error != nil {return {}, {"<fields>", "not enough memory for the arguments"}}
 	defer delete(args)
@@ -174,10 +205,10 @@ fields_invocation :: proc(
 	// Error arguments may point into the parsed object or the temporary argument strings below.
 	defer if failure.argument != "" {failure.argument = fmt.tprintf("%s", failure.argument)}
 	append(&args, command.name)
-	program: json.Value
+	program_value: json.Value
 	have_program := false
 	for key, value in object {
-		if key == "command" {program, have_program = value, true; continue}
+		if key == "command" {program_value, have_program = value, true; continue}
 		argument: Argument
 		option := "--pane"
 		if key != "pane" {
@@ -191,7 +222,7 @@ fields_invocation :: proc(
 			}
 			if !found {return {}, fields_unknown(command, key)}
 			option = argument_grammar[argument].option
-			if option != "" && argument_grammar[argument].usage == "" {
+			if option != "" && !argument_takes_value(argument) {
 				enabled, boolean := value.(json.Boolean)
 				if !boolean {return {}, {key, "use a boolean for this flag"}}
 				if enabled {append(&args, option)}
@@ -200,9 +231,11 @@ fields_invocation :: proc(
 		}
 		if _, boolean := value.(json.Boolean); boolean {return {}, {key, "use a value, not a boolean"}}
 		if key != "pane" {
-			#partial switch argument {
+			switch argument {
 			case .Direction, .Directory, .Name, .Profile, .Tab_Name, .Command_File, .Text_File, .File:
 				if _, text := value.(json.String); !text {return {}, {key, "use a string for this argument"}}
+			case .Ratio, .Focus, .Text, .Enter, .Lines, .Program, .Workspace, .Scrollback, .Unwrap,
+			     .Keys, .Title, .Once, .Items, .Details, .Bounds, .Unit, .Beside, .Cells, .Layout, .Float:
 			}
 		}
 		text, ok := fields_value(value)
@@ -211,26 +244,18 @@ fields_invocation :: proc(
 		if option != "" {append(&args, option)}
 		append(&args, text)
 	}
+	line: Maybe(string)
 	if have_program {
-		append(&args, "--")
-		if .Program not_in command.arguments {return parse_invocation(registry, args[:], allocator)}
-		#partial switch value in program {
-		case json.String:
-			if value == "" {return {}, {"command", "name a program"}}
-			append(&args, string(value))
-		case json.Array:
-			for item, i in value {
-				text, ok := item.(json.String)
-				if !ok {return {}, {"command", "use a string or an array of strings"}}
-				if i == 0 && text == "" {return {}, {"command", "name a program"}}
-				append(&args, string(text))
-			}
-		case:
-			return {}, {"command", "use a string or an array of strings"}
-		}
+		if .Program not_in command.arguments {return {}, {"--", "this command runs no program"}}
+		text, problem := fields_program_line(program_value, allocator)
+		if problem.advice != "" {return {}, problem}
+		line = text
 	}
-	result, failure = parse_invocation(registry, args[:], allocator)
-	if failure.advice != "" {return {}, failure}
+	result, failure = parse_invocation_with_program(registry, args[:], line, allocator)
+	if failure.advice != "" {
+		if text, given := line.?; given {delete(text, allocator)}
+		return {}, failure
+	}
 	// Keep only the strings the invocation actually uses, in one caller-owned allocation.
 	// New catalogue arguments add Invocation fields in other modules; discover string fields so
 	// their values survive the parsed object's destruction without another hand-maintained list.

@@ -246,44 +246,6 @@ command_destroy :: proc(command: ^Command, allocator := context.allocator) {
 	command^ = {}
 }
 
-// The Windows command line CommandLineToArgvW and the MSVC runtime split back into `argv`. The first
-// element is parsed by its own rule, which knows no escapes: quoted when it holds a space or tab, and
-// never holding a quote. Every later element is quoted when it is empty or holds whitespace or a quote,
-// and backslashes double only before a quote, which itself gains one, or before the closing quote.
-command_line :: proc(argv: []string, allocator := context.allocator) -> string {
-	b := strings.builder_make(allocator)
-	for argument, index in argv {
-		if index == 0 {
-			quoted := strings.contains_any(argument, " \t")
-			if quoted {strings.write_byte(&b, '"')}
-			strings.write_string(&b, argument)
-			if quoted {strings.write_byte(&b, '"')}
-			continue
-		}
-		strings.write_byte(&b, ' ')
-		if argument != "" && !strings.contains_any(argument, " \t\n\"") {
-			strings.write_string(&b, argument)
-			continue
-		}
-		strings.write_byte(&b, '"')
-		backslashes := 0
-		for i in 0 ..< len(argument) {
-			c := argument[i]
-			if c == '\\' {
-				backslashes += 1
-				continue
-			}
-			count := c == '"' ? 2 * backslashes + 1 : backslashes
-			for _ in 0 ..< count {strings.write_byte(&b, '\\')}
-			strings.write_byte(&b, c)
-			backslashes = 0
-		}
-		for _ in 0 ..< 2 * backslashes {strings.write_byte(&b, '\\')}
-		strings.write_byte(&b, '"')
-	}
-	return strings.to_string(b)
-}
-
 // The command as the JSON object {"argv":[...],"cwd":"..."}, cwd left out when "", in `allocator`.
 // False for a command command_valid refuses, which no file should hold.
 command_encode :: proc(command: Command, allocator := context.allocator) -> (string, bool) {
