@@ -352,7 +352,7 @@ run :: proc(app: ^App) {
 // the assumed refresh while they move.
 @(private = "file")
 frame_waits :: proc(app: ^App) -> (waits: host.Frame_Waits) {
-	waits.unpaced = notices_unshown(app) && ui.notices_animating(&app.notices)
+	waits.unpaced = notices_wake(app)
 	for w in app.windows {
 		wants := w.dirty || status_spin_active(w)
 		host.frame_waits_add(&waits, w.surface, window_drawable(w), wants, window_animating(app, w))

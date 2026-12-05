@@ -188,10 +188,16 @@ notices_unshown :: proc(app: ^App) -> bool {
 	return window_find(app, app.notice_window) == nil
 }
 
+// Notices that move with no window drawing them: they need frames on the assumed refresh.
+@(private)
+notices_wake :: proc(app: ^App) -> bool {
+	return notices_unshown(app) && ui.notices_animating(&app.notices)
+}
+
 // Something moves anywhere: housekeeping that would hold the main thread waits for it, and the harness
 // reports it as ui.animating.
 motion_active :: proc(app: ^App) -> bool {
-	if notices_unshown(app) && ui.notices_animating(&app.notices) {return true}
+	if notices_wake(app) {return true}
 	for w in app.windows {
 		if window_animating(app, w) {return true}
 	}
@@ -203,7 +209,7 @@ motion_active :: proc(app: ^App) -> bool {
 // they hold. A window that then draws samples the same instant again, so this changes nothing it shows.
 update_motion :: proc(app: ^App) {
 	frame := render.frame_time_at(host.clock_now(&app.clock))
-	if notices_unshown(app) && ui.notices_animate(&app.notices, app.animations, frame) {
+	if notices_wake(app) && ui.notices_animate(&app.notices, app.animations, frame) {
 		mark_all_dirty(app)
 	}
 	for w in app.windows {_ = window_motion_update(app, w, window_frame_time(app, w))}
