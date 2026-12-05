@@ -1,5 +1,6 @@
 package main
 
+import "aio:cli_protocol"
 import "aio:commands"
 import "aio:control"
 import "cosmos:colour"
@@ -23,6 +24,7 @@ import "core:unicode/utf8"
 @(require) import "cosmos:host"
 
 // These imports are used only when AIO_CONTROL is set.
+_ :: cli_protocol
 _ :: fmt
 _ :: log
 _ :: math
@@ -521,8 +523,8 @@ when AIO_CONTROL {
 	verify_app_report :: proc(r: ^State_Report, app: ^App) {
 		state_value(r, "app.pid", os.get_pid())
 		state_text(r, "app.app", app.app_id)
-		state_text(r, "app.build", AIO_BUILD_ID)
-		state_text(r, "app.build_kind", AIO_BUILD_KIND)
+		state_text(r, "app.build", cli_protocol.BUILD_ID)
+		state_text(r, "app.build_kind", cli_protocol.BUILD_KIND)
 		state_text(r, "app.data", app.options.data_dir == "" ? "default" : app.options.data_dir)
 		state_text(r, "app.settings", app.settings_path)
 		state_text(r, "app.log", app.log_path)

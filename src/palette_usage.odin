@@ -24,10 +24,8 @@ Palette_Usage_State :: struct {
 }
 
 Saved_Usage :: struct {
-	key:    string,
-	count:  int,
-	last:   i64,
-	weight: f64,
+	key: string,
+	using _: frecency.Usage,
 }
 
 // Saving palette usage. An empty path saves nothing, as in tests; only the real launch sets one. `due` is
@@ -129,7 +127,7 @@ palette_usage_encode :: proc(usage: ^views.Palette_Usage, allocator := context.a
 @(private = "file")
 palette_usage_list :: proc(t: ^frecency.Table(string)) -> []Saved_Usage {
 	list := make([dynamic]Saved_Usage, 0, len(t.entries), context.temp_allocator)
-	for key, u in t.entries {append(&list, Saved_Usage{key, u.count, u.last, u.weight})}
+	for key, u in t.entries {append(&list, Saved_Usage{key, u})}
 	slice.sort_by(list[:], proc(a, b: Saved_Usage) -> bool {return a.key < b.key})
 	return list[:]
 }

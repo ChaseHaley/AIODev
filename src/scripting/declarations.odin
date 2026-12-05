@@ -43,7 +43,7 @@ Declarations :: struct {
 }
 
 // The result is valid until destroy, or until a later run records more declarations and this is
-// called again. Refs stay owned by the state until ref_release or destroy.
+// called again. Refs stay owned by the state until destroy.
 @(require_results)
 declarations :: proc(s: ^State) -> Declarations {
 	L := s.L

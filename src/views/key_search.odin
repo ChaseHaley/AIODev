@@ -2,7 +2,6 @@ package views
 
 import "aio:commands"
 import "cosmos:input"
-import "cosmos:platform"
 import "cosmos:render"
 import "cosmos:ui"
 
@@ -118,10 +117,6 @@ key_search_button_draw :: proc(
 		scale, pointer)
 	ui.icon_draw(list, .Keyboard, face, ink, ui.ICON_BUTTON, scale)
 	return err
-}
-
-key_search_pointer :: proc(rect: render.Rect, x, y: f32) -> (platform.Cursor_Shape, bool) {
-	return .Hand, render.rect_contains(rect, x, y)
 }
 
 // What the keyboard button's tooltip says; the tooltip shows KEY_SEARCH_TOGGLE beside it.

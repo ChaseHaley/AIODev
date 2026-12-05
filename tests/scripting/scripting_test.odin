@@ -4,7 +4,6 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 import "aio:events"
-import "aio:lua"
 import "aio:scripting"
 
 Recorded_Call :: struct {pane: u32, name, fields, origin: string}
@@ -438,27 +437,23 @@ registry_calls_report_exact_false_and_can_suspend :: proc(t: ^testing.T) {
 	if state == nil {return}
 	defer scripting.destroy(state)
 	check(t, state, `
-		function binding(ctx, args) assert(ctx.pane == 11 and args.key == 'a'); return false end
-		function falsy() return nil end
-		function waiting_binding() aio.sleep(1); called = true; return false end
+		aio.action{name='binding', title='Binding', run=function(ctx, args)
+			assert(ctx.pane == 11 and args.key == 'a'); return false
+		end}
+		aio.action{name='falsy', title='Falsy', run=function() return nil end}
+		aio.action{name='waiting', title='Waiting', run=function()
+			aio.sleep(1); called = true; return false
+		end}
 	`)
-	L := scripting.lua_state(state)
-	lua.getglobal(L, "binding")
-	ref := lua.L_ref(L, lua.REGISTRYINDEX)
-	result := scripting.call(state, ref, `{"pane":11,"origin":"key"}`, `{"key":"a"}`)
+	actions := scripting.declarations(state).actions
+	if !testing.expect_value(t, len(actions), 3) {return}
+	result := scripting.call(state, actions[0].ref, `{"pane":11,"origin":"key"}`, `{"key":"a"}`)
 	testing.expect(t, result.ok && result.finished && result.returned_false, result.message)
 	testing.expect_value(t, result.value, "false")
-	scripting.ref_release(state, ref)
-	lua.getglobal(L, "falsy")
-	ref = lua.L_ref(L, lua.REGISTRYINDEX)
-	result = scripting.call(state, ref, `{}`, "")
+	result = scripting.call(state, actions[1].ref, `{}`, "")
 	testing.expect(t, result.ok && result.finished && !result.returned_false, result.message)
-	scripting.ref_release(state, ref)
-	lua.getglobal(L, "waiting_binding")
-	ref = lua.L_ref(L, lua.REGISTRYINDEX)
-	result = scripting.call(state, ref, `{}`, "")
+	result = scripting.call(state, actions[2].ref, `{}`, "")
 	testing.expect(t, result.ok && !result.finished && !result.returned_false, result.message)
-	scripting.ref_release(state, ref)
 	_, _ = scripting.step(state, 1.5)
 	check(t, state, `assert(called)`)
 }

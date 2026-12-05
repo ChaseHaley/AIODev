@@ -4,8 +4,6 @@
 // The complete licence is reproduced in THIRD_PARTY_NOTICES.txt.
 package lua
 
-import "base:intrinsics"
-
 import c "core:c/libc"
 
 #assert(size_of(c.int) == size_of(b32))
@@ -613,56 +611,6 @@ open :: L_newstate
 getregistry :: #force_inline proc "c" (L: ^State) {
 	pushvalue(L, REGISTRYINDEX)
 }
-
-getgccount :: #force_inline proc "c" (L: ^State) -> c.int {
-	return gc(L, .COUNT, 0)
-}
-
-Chunkreader :: Reader
-Chunkwriter :: Writer
-
-
-L_argcheck :: #force_inline proc "c" (L: ^State, cond: bool, numarg: c.int, extramsg: cstring) {
-	if !cond {
-		L_argerror(L, numarg, extramsg)
-	}
-}
-
-L_typename :: #force_inline proc "c" (L: ^State, i: c.int) -> cstring {
-	return typename(L, type(L, i))
-}
-L_dofile :: #force_inline proc "c" (L: ^State, s: cstring) -> c.int {
-	err := L_loadfile(L, s)
-	return pcall(L, 0, MULTRET, 0) if err == .OK else c.int(err)
-}
-L_dostring :: #force_inline proc "c" (L: ^State, s: cstring) -> c.int {
-	err := L_loadstring(L, s)
-	return pcall(L, 0, MULTRET, 0) if err == .OK else c.int(err)
-}
-L_getmetatable :: #force_inline proc "c" (L: ^State, n: cstring) {
-	getfield(L, REGISTRYINDEX, n)
-}
-L_opt :: #force_inline proc "c" (L: ^State, f: $F, n: c.int, d: $T) -> T where intrinsics.type_is_proc(F) {
-	return d if isnoneornil(L, n) else f(L, n)
-}
-
-
-
-ref :: #force_inline proc "c" (L: ^State, lock: bool) -> c.int {
-	if lock {
-		return L_ref(L, REGISTRYINDEX)
-	}
-	pushstring(L, "unlocked references are obsolete")
-	error(L)
-	return 0
-}
-unref :: #force_inline proc "c" (L: ^State, ref: c.int) {
-	L_unref(L,REGISTRYINDEX, ref)
-}
-getref :: #force_inline proc "c" (L: ^State, ref: c.int) {
-	rawgeti(L, REGISTRYINDEX, ref)
-}
-
 
 /* }============================================================== */
 

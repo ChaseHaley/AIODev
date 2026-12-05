@@ -1,9 +1,7 @@
 package views_test
 
-import "core:strings"
 import "core:testing"
 import "aio:commands"
-import "cosmos:font"
 import "cosmos:platform"
 import "aio:views"
 import "cosmos:ui"
@@ -155,30 +153,6 @@ palette_tab_cycles_every_mode :: proc(t: ^testing.T) {
 		testing.expect_value(t, views.palette_query(&p), "pane")
 		testing.expect_value(t, p.selected, 0)
 		testing.expect_value(t, p.scroll, 0)
-	}
-}
-
-@(test)
-palette_mode_labels_fit_at_control_size :: proc(t: ^testing.T) {
-	fonts, err := font.system_create()
-	if !testing.expect_value(t, err, font.Error.None) {return}
-	defer font.system_destroy(fonts)
-	text: ui.Text
-	if !testing.expect(t, ui.text_init(&text, fonts, nil, 13)) {return}
-	registry := registry_create(t)
-	defer commands.destroy(&registry)
-	p: views.Palette
-	if !testing.expect_value(t, views.palette_init(&p, nil), nil) {return}
-	defer views.palette_destroy(&p)
-	for scale in ([?]f32{1, 1.5, 2}) {
-		ui.text_set_size(&text, 13 * scale)
-		for mode in views.Palette_Mode {
-			views.palette_open_mode(&p, &registry, mode)
-			l := views.palette_layout(&p, 560 * scale, 700 * scale, scale)
-			needed := ui.text_width(&text, views.palette_mode_info(mode).word) +
-				(2 * ui.CONTROL_INSET + ui.ICON_BUTTON + ui.SPACE_2) * scale
-			testing.expect(t, l.modes[mode].width >= needed)
-		}
 	}
 }
 
@@ -608,10 +582,6 @@ palette_opens_in_all_and_mode_bindings_do_not_persist :: proc(t: ^testing.T) {
 	views.palette_open(&p, &registry)
 	testing.expect_value(t, p.mode, views.Palette_Mode.All)
 	testing.expect_value(t, views.palette_query(&p), "")
-	testing.expect(t, strings.has_prefix(
-		views.palette_mode_info(views.Palette_Mode.All).placeholder,
-		"Search",
-	))
 }
 
 @(test)

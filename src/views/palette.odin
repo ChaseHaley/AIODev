@@ -508,8 +508,6 @@ palette_chosen_take :: proc(p: ^Palette) -> Palette_Chosen {
 
 palette_query :: proc(p: ^Palette) -> string {return ui.field_string(&p.query)}
 
-palette_mode_info :: proc(mode: Palette_Mode) -> Palette_Mode_Info {return PALETTE_MODES[mode]}
-
 palette_mode_word :: proc(mode: Palette_Mode) -> string {return PALETTE_MODES[mode].name}
 
 palette_mode_prefix :: proc(mode: Palette_Mode) -> string {return PALETTE_MODES[mode].prefix}

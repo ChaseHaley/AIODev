@@ -172,7 +172,7 @@ Splitter :: struct {
 
 @(private="file")
 split :: proc(s: ^Splitter) -> int {
-	s.line_end = line_end_from(s.text, 0)
+	s.line_end = line_end(s.text, 0)
 	clip := 0
 	for token in s.tokens {
 		start := max(int(token.start), clip)
@@ -211,12 +211,6 @@ next_line :: proc(s: ^Splitter) {
 	}
 	s.line += 1
 	s.line_start = s.line_end + 1
-	s.line_end = line_end_from(s.text, s.line_start)
+	s.line_end = line_end(s.text, s.line_start)
 }
 
-@(private="file", require_results)
-line_end_from :: proc(text: string, start: int) -> int {
-	if start >= len(text) {return len(text)}
-	at := strings.index_byte(text[start:], '\n')
-	return at < 0 ? len(text) : start + at
-}

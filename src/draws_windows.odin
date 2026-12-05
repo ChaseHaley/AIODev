@@ -23,18 +23,7 @@ when AIO_CONTROL {
 	) -> verify_protocol.Error {
 		w := verify_window(app)
 		if w == nil {return verify_protocol.explain(out, "window hidden; run tray open")}
-		// draws.Kind mirrors verify_protocol.Draw_Kind, but map explicitly so a protocol reorder
-		// fails here rather than silently relabelling the filter.
-		kind: draws.Kind
-		switch request.kind {
-		case .All:
-			kind = .All
-		case .Rect:
-			kind = .Rect
-		case .Glyph:
-			kind = .Glyph
-		}
-		filter := draws.Filter{kind = kind}
+		filter := draws.Filter{kind = request.kind}
 		if request.region.kind == .Pixels {
 			requested := request.region
 			// The integer region is checked as pixel evidence checks it, then handed over as floats.

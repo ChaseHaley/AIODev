@@ -1,6 +1,7 @@
 package verify_protocol
 
 import "aio:commands"
+import "aio:draws"
 import "cosmos:colour"
 import "cosmos:input"
 import "aio:layout"
@@ -184,14 +185,9 @@ Pixels :: struct {
 Diff :: struct {
 	baseline: string,
 }
-Draw_Kind :: enum {
-	All,
-	Rect,
-	Glyph,
-}
 Draws :: struct {
 	region: Region,
-	kind:   Draw_Kind,
+	kind:   draws.Kind,
 }
 Perf :: struct {
 	reset: bool,

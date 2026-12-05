@@ -350,11 +350,6 @@ call :: proc(s: ^State, ref: i32, ctx: string, args: string) -> Call_Result {
 	return finish_call(s, 3)
 }
 
-ref_release :: proc(s: ^State, ref: i32) {lua.L_unref(s.L, lua.REGISTRYINDEX, ref)}
-
-@(require_results)
-lua_state :: proc(s: ^State) -> ^lua.State {return s.L}
-
 // Processes started afterwards signal wake when output arrives or they exit.
 set_wake :: proc(s: ^State, wake: host.Waker) {s.wake = wake}
 

@@ -4,6 +4,7 @@ import "base:runtime"
 import "core:strings"
 import "core:testing"
 import "aio:layout"
+import "aio:draws"
 import "aio:verify_protocol"
 import "cosmos:input"
 
@@ -238,9 +239,9 @@ evidence_requests_default_to_the_whole_window :: proc(t: ^testing.T) {
 	testing.expect_value(t, sample_error.advice, "")
 	testing.expect_value(t, sample.(verify_protocol.Pixels).sample, verify_protocol.Position{2, 3})
 
-	draws, draws_error := verify_protocol.parse({"draws", "--kind", "glyph"})
+	draws_request, draws_error := verify_protocol.parse({"draws", "--kind", "glyph"})
 	testing.expect_value(t, draws_error.advice, "")
-	testing.expect_value(t, draws.(verify_protocol.Draws).kind, verify_protocol.Draw_Kind.Glyph)
+	testing.expect_value(t, draws_request.(verify_protocol.Draws).kind, draws.Kind.Glyph)
 
 	vt, vt_error := verify_protocol.parse({"vt", "record", "on"})
 	testing.expect_value(t, vt_error.advice, "")

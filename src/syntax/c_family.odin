@@ -163,8 +163,7 @@ DOLLAR_LANGUAGES :: bit_set[Language]{.JavaScript, .TypeScript, .Tsx, .Java}
 
 @(private="file")
 C_Lexer :: struct {
-	text:     string,
-	out:      ^[dynamic]Token,
+	using scan: Scan,
 	language: Language,
 	words:    Words,
 	dollar:   bool,
@@ -182,8 +181,7 @@ C_Lexer :: struct {
 @(require_results)
 lex_c_family :: proc(language: Language, text: string, out: ^[dynamic]Token) -> bool {
 	l := C_Lexer {
-		text     = text,
-		out      = out,
+		scan     = Scan{text = text, out = out},
 		language = language,
 		words    = C_WORDS[language == .Tsx ? .TypeScript : language],
 		dollar   = language in DOLLAR_LANGUAGES,
@@ -197,15 +195,18 @@ lex_c_family :: proc(language: Language, text: string, out: ^[dynamic]Token) -> 
 			i += 1
 		case c == '/' && next == '/':
 			end := line_end(text, i)
-			emit(&l, i, end, .Comment) or_return
+			emit(&l.scan, i, end, .Comment)
+			if l.failed {return false}
 			i = end
 		case c == '/' && next == '*':
 			end := block_comment_end(text, i + 2, language == .Odin || language == .Rust)
-			emit(&l, i, end, .Comment) or_return
+			emit(&l.scan, i, end, .Comment)
+			if l.failed {return false}
 			i = end
 		case is_digit(c) || c == '.' && is_digit(next) && !l.value:
-			i = token(&l, i, number_end(text, i, language), .Number) or_return
-		case is_identifier_start(c) || c == '$' && l.dollar:
+			style: Number_Style = .Cpp if language == .Cpp else .C_Family
+			i = token(&l, i, number_end(text, i, style), .Number) or_return
+		case is_alpha(c) || c == '$' && l.dollar:
 			i = identifier(&l, i) or_return
 		case:
 			i = punctuation(&l, i) or_return
@@ -214,24 +215,18 @@ lex_c_family :: proc(language: Language, text: string, out: ^[dynamic]Token) -> 
 	return true
 }
 
-@(private="file", require_results)
-emit :: proc(l: ^C_Lexer, start, end: int, kind: Token_Kind) -> bool {
-	if kind == .Plain || end <= start {return true}
-	_, err := append(l.out, Token{u32(start), u32(end), kind})
-	return err == nil
-}
-
 // Emits a token that ends a value and returns where scanning goes on.
 @(private="file", require_results)
 token :: proc(l: ^C_Lexer, start, end: int, kind: Token_Kind) -> (int, bool) {
 	l.value = true
-	return end, emit(l, start, end, kind)
+	emit(&l.scan, start, end, kind)
+	return end, !l.failed
 }
 
 @(private="file", require_results)
 identifier :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 	text := l.text
-	end := identifier_end(text, start, l.dollar)
+	end := word_end(text, start, l.dollar)
 	word := text[start:end]
 	after := end < len(text) ? text[end] : 0
 	#partial switch l.language {
@@ -243,19 +238,21 @@ identifier :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 				if end + hashes < len(text) && text[end + hashes] == '"' {
 					return token(l, start, rust_raw_end(text, end + hashes + 1, hashes), .String)
 				}
-				if word == "r" && hashes == 1 && end + 1 < len(text) && is_identifier_start(text[end + 1]) {
+				if word == "r" && hashes == 1 && end + 1 < len(text) && is_alpha(text[end + 1]) {
 					l.value = true
-					return identifier_end(text, end + 1, false), true
+					return word_end(text, end + 1), true
 				}
 			}
 			if after == '"' && (word == "b" || word == "c") {
-				return token(l, start, quoted_end(text, end, '"', true), .String)
+				return token(l, start, quoted_end(text, end, '\\', true, .Crlf_Continuation), .String)
 			}
 		}
-		if after == '\'' && word == "b" {return token(l, start, quoted_end(text, end, '\'', false), .String)}
+		if after == '\'' && word == "b" {
+			return token(l, start, quoted_end(text, end, '\\', false, .Crlf_Continuation), .String)
+		}
 	case .C, .Cpp:
 		if (after == '"' || after == '\'') && (word == "L" || word == "u" || word == "U" || word == "u8") {
-			return token(l, start, quoted_end(text, end, after, false), .String)
+			return token(l, start, quoted_end(text, end, '\\', false, .Crlf_Continuation), .String)
 		}
 		if after == '"' && l.language == .Cpp &&
 		   (word == "R" || word == "LR" || word == "uR" || word == "UR" || word == "u8R") {
@@ -266,7 +263,8 @@ identifier :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 	if !member && len(word) <= WORD_LIMIT {
 		if contains(l.words.keywords, word) {
 			l.value = word == "this" || word == "self" || word == "super" || word == "Self"
-			return end, emit(l, start, end, .Keyword)
+			emit(&l.scan, start, end, .Keyword)
+			return end, !l.failed
 		}
 		if contains(l.words.constants, word) {return token(l, start, end, .Constant)}
 		if contains(l.words.types, word) {return token(l, start, end, .Type)}
@@ -301,10 +299,11 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 		if (l.language == .Java || l.language == .CSharp) && strings.has_prefix(text[start:], `"""`) {
 			return token(l, start, fence_end(text, start + 3, `"""`, l.language == .Java), .String)
 		}
-		return token(l, start, quoted_end(text, start, '"', l.language == .Rust), .String)
+		end := quoted_end(text, start, '\\', l.language == .Rust, .Crlf_Continuation)
+		return token(l, start, end, .String)
 	case '\'':
 		if l.language == .Rust {return rust_quote(l, start)}
-		return token(l, start, quoted_end(text, start, '\'', false), .String)
+		return token(l, start, quoted_end(text, start, '\\', false, .Crlf_Continuation), .String)
 	case '`':
 		if l.language == .Odin || l.language == .Go {
 			return token(l, start, fence_end(text, start + 1, "`", false), .String)
@@ -327,14 +326,14 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 				return token(l, start, verbatim_end(text, quote + 2), .String)
 			}
 			if quote < len(text) && text[quote] == '"' {
-				return token(l, start, quoted_end(text, quote, '"', false), .String)
+				return token(l, start, quoted_end(text, quote, '\\', false, .Crlf_Continuation), .String)
 			}
 			// Skipping the whole run keeps the next '$' from scanning it again.
 			l.value = false
 			return quote, true
 		}
-		if l.language == .Odin && is_identifier_start(next) {
-			return token(l, start, identifier_end(text, start + 1, false), .Type)
+		if l.language == .Odin && is_alpha(next) {
+			return token(l, start, word_end(text, start + 1), .Type)
 		}
 	case '/':
 		if l.language in SCRIPT_LANGUAGES && !l.value && start >= l.no_regex {
@@ -344,12 +343,13 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 		}
 	case '<':
 		// A closing tag usually follows text or a `{…}` child, which read as values.
-		if l.language in JSX_LANGUAGES && (next == '/' || !l.value && is_identifier_start(next)) {
+		if l.language in JSX_LANGUAGES && (next == '/' || !l.value && is_alpha(next)) {
 			name := next == '/' ? start + 2 : start + 1
 			end := tag_name_end(text, name)
 			if end > name {
 				l.value = false
-				return end, emit(l, start, end, .Tag)
+				emit(&l.scan, start, end, .Tag)
+				return end, !l.failed
 			}
 		}
 	case ')', ']', '}':
@@ -365,13 +365,13 @@ punctuation :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 rust_quote :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 	text := l.text
 	if start + 1 < len(text) && text[start + 1] == '\\' {
-		return token(l, start, quoted_end(text, start, '\'', false), .String)
+		return token(l, start, quoted_end(text, start, '\\', false, .Crlf_Continuation), .String)
 	}
 	if start + 1 < len(text) {
 		lead := text[start + 1]
 		close := start + 1 + utf8_width(lead)
 		if close < len(text) && text[close] == '\'' {return token(l, start, close + 1, .String)}
-		if is_identifier_start(lead) {return token(l, start, identifier_end(text, start + 1, false), .Plain)}
+		if is_alpha(lead) {return token(l, start, word_end(text, start + 1), .Plain)}
 	}
 	l.value = false
 	return start + 1, true
@@ -384,8 +384,9 @@ hash :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 	if l.language in PREPROCESSED_LANGUAGES && at_line_start(text, start) {
 		name := start + 1
 		for name < len(text) && (text[name] == ' ' || text[name] == '\t') {name += 1}
-		end := identifier_end(text, name, false)
-		if !emit(l, start, end, .Keyword) {return end, false}
+		end := word_end(text, name)
+		emit(&l.scan, start, end, .Keyword)
+		if l.failed {return end, false}
 		l.value = false
 		directive := text[name:end]
 		if directive != "include" && directive != "import" {return end, true}
@@ -395,14 +396,16 @@ hash :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 		path_line_end := line_end(text, path)
 		close := strings.index_byte(text[path:path_line_end], '>')
 		path_end := close < 0 ? path_line_end : path + close + 1
-		return path_end, emit(l, path, path_end, .String)
+		emit(&l.scan, path, path_end, .String)
+		return path_end, !l.failed
 	}
 	if l.language == .Odin {
 		name := next == '+' ? start + 2 : start + 1
-		if name < len(text) && is_identifier_start(text[name]) {
-			end := identifier_end(text, name, false)
+		if name < len(text) && is_alpha(text[name]) {
+			end := word_end(text, name)
 			l.value = false
-			return end, emit(l, start, end, .Keyword)
+			emit(&l.scan, start, end, .Keyword)
+			return end, !l.failed
 		}
 	}
 	if l.language == .Rust {
@@ -410,7 +413,8 @@ hash :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 		if open < len(text) && text[open] == '[' {
 			end := bracket_end(text, open, '[', ']')
 			l.value = false
-			return end, emit(l, start, end, .Attribute)
+			emit(&l.scan, start, end, .Attribute)
+			return end, !l.failed
 		}
 	}
 	l.value = false
@@ -426,21 +430,24 @@ at :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 		if next == '(' {
 			end := bracket_end(text, start + 1, '(', ')')
 			l.value = false
-			return end, emit(l, start, end, .Attribute)
+			emit(&l.scan, start, end, .Attribute)
+			return end, !l.failed
 		}
-		if is_identifier_start(next) {
-			end := identifier_end(text, start + 1, false)
+		if is_alpha(next) {
+			end := word_end(text, start + 1)
 			l.value = false
-			return end, emit(l, start, end, .Attribute)
+			emit(&l.scan, start, end, .Attribute)
+			return end, !l.failed
 		}
 	case .Java, .JavaScript, .TypeScript, .Tsx:
-		if is_identifier_start(next) {
-			end := identifier_end(text, start + 1, true)
-			for end + 1 < len(text) && text[end] == '.' && is_identifier_start(text[end + 1]) {
-				end = identifier_end(text, end + 1, true)
+		if is_alpha(next) {
+			end := word_end(text, start + 1, true)
+			for end + 1 < len(text) && text[end] == '.' && is_alpha(text[end + 1]) {
+				end = word_end(text, end + 1, true)
 			}
 			l.value = false
-			return end, emit(l, start, end, .Attribute)
+			emit(&l.scan, start, end, .Attribute)
+			return end, !l.failed
 		}
 	case .CSharp:
 		if next == '"' {return token(l, start, verbatim_end(text, start + 2), .String)}
@@ -448,32 +455,10 @@ at :: proc(l: ^C_Lexer, start: int) -> (int, bool) {
 			return token(l, start, verbatim_end(text, start + 3), .String)
 		}
 		// @class is an identifier spelled like a keyword.
-		if is_identifier_start(next) {return token(l, start, identifier_end(text, start + 1, false), .Plain)}
+		if is_alpha(next) {return token(l, start, word_end(text, start + 1), .Plain)}
 	}
 	l.value = false
 	return start + 1, true
-}
-
-@(private="file", require_results)
-is_digit :: proc(c: u8) -> bool {
-	return '0' <= c && c <= '9'
-}
-
-// Bytes from 0x80 up are UTF-8 letters as far as highlighting cares.
-@(private="file", require_results)
-is_identifier_start :: proc(c: u8) -> bool {
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '_' || c >= 0x80
-}
-
-@(private="file", require_results)
-identifier_end :: proc(text: string, start: int, dollar: bool) -> int {
-	i := start
-	for i < len(text) {
-		c := text[i]
-		if !is_identifier_start(c) && !is_digit(c) && !(dollar && c == '$') {break}
-		i += 1
-	}
-	return i
 }
 
 @(private="file", require_results)
@@ -482,54 +467,6 @@ contains :: proc(words: []string, word: string) -> bool {
 		if candidate == word {return true}
 	}
 	return false
-}
-
-// Digits, letters for prefixes, suffixes and hex digits, `_` and C++ `'` separators, one fraction and a
-// signed exponent. A '.' followed by another '.' is a range, so `0..<n` stops before it.
-@(private="file", require_results)
-number_end :: proc(text: string, start: int, language: Language) -> int {
-	hex := start + 1 < len(text) && text[start] == '0' && (text[start + 1] == 'x' || text[start + 1] == 'X')
-	fraction := false
-	i := start
-	for i < len(text) {
-		c := text[i]
-		next := i + 1 < len(text) ? text[i + 1] : 0
-		switch {
-		case (c == 'e' || c == 'E') && !hex || (c == 'p' || c == 'P') && hex:
-			i += next == '+' || next == '-' ? 2 : 1
-		case is_identifier_start(c) && c < 0x80 || is_digit(c):
-			i += 1
-		case c == '.' && !fraction && is_digit(next):
-			fraction = true
-			i += 1
-		case c == '\'' && language == .Cpp && (is_digit(next) || is_identifier_start(next) && next < 0x80):
-			i += 1
-		case:
-			return i
-		}
-	}
-	return len(text)
-}
-
-// The end of a quoted string or char that starts at `start`. A backslash escapes the next byte, a line
-// break included; an unescaped line break ends an unterminated literal unless the language's strings
-// span lines.
-@(private="file", require_results)
-quoted_end :: proc(text: string, start: int, quote: u8, multiline: bool) -> int {
-	i := start + 1
-	for i < len(text) {
-		c := text[i]
-		if c == '\\' {
-			i += 1
-			if i + 1 < len(text) && text[i] == '\r' && text[i + 1] == '\n' {i += 1}
-			i += 1
-			continue
-		}
-		if c == quote {return i + 1}
-		if c == '\n' && !multiline {return i}
-		i += 1
-	}
-	return len(text)
 }
 
 // The end of text closed by `fence`, searched from `start`; with `escapes` a backslash skips a byte.
@@ -626,19 +563,13 @@ cpp_raw_end :: proc(text: string, start: int) -> (end: int, ok: bool) {
 // Depth-counted brackets from the opener at `start`, skipping one-line strings inside; an unclosed
 // attribute runs to the end of the text.
 @(private="file", require_results)
-line_end :: proc(text: string, start: int) -> int {
-	at := strings.index_byte(text[start:], '\n')
-	return at < 0 ? len(text) : start + at
-}
-
-@(private="file", require_results)
 bracket_end :: proc(text: string, start: int, open, close: u8) -> int {
 	depth := 0
 	i := start
 	for i < len(text) {
 		c := text[i]
 		if c == '"' {
-			i = quoted_end(text, i, '"', false)
+			i = quoted_end(text, i, '\\', false, .Crlf_Continuation)
 			continue
 		}
 		if c == open {
@@ -684,11 +615,11 @@ regex_end :: proc(text: string, start: int) -> (end: int, ok: bool) {
 
 @(private="file", require_results)
 tag_name_end :: proc(text: string, start: int) -> int {
-	if start >= len(text) || !is_identifier_start(text[start]) {return start}
+	if start >= len(text) || !is_alpha(text[start]) {return start}
 	i := start
 	for i < len(text) {
 		c := text[i]
-		if !is_identifier_start(c) && !is_digit(c) && c != '.' && c != ':' && c != '-' {break}
+		if !is_alpha(c) && !is_digit(c) && c != '.' && c != ':' && c != '-' {break}
 		i += 1
 	}
 	return i

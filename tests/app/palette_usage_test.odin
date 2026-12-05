@@ -1,5 +1,6 @@
 package app_test
 
+import "core:encoding/json"
 import "core:math"
 import "core:os"
 import "core:strings"
@@ -70,4 +71,35 @@ palette_usage_survives_a_restart_without_session_ids :: proc(t: ^testing.T) {
 	app.palette_usage_enable(&third, strings.clone(path))
 	app.palette_usage_load(&third)
 	testing.expect_value(t, len(third.palette.usage.commands.entries), 0)
+}
+
+@(test)
+palette_usage_keeps_flat_saved_records :: proc(t: ^testing.T) {
+	usage: views.Palette_Usage
+	defer frecency.destroy(&usage.commands)
+	if !testing.expect(t, frecency.record(&usage.commands, "pane.split_right", 100)) {return}
+	encoded, ok := app.palette_usage_encode(&usage, context.temp_allocator)
+	if !testing.expect(t, ok) {return}
+	legacy: struct {
+		version: int,
+		commands: []struct {key: string, count: int, last: i64, weight: f64},
+	}
+	if !testing.expect_value(t,
+		json.unmarshal(transmute([]u8)encoded, &legacy, allocator = context.temp_allocator), nil) {return}
+	testing.expect_value(t, legacy.version, 1)
+	if !testing.expect_value(t, len(legacy.commands), 1) {return}
+	testing.expect_value(t, legacy.commands[0].key, "pane.split_right")
+	testing.expect_value(t, legacy.commands[0].count, 1)
+	testing.expect_value(t, legacy.commands[0].last, 100)
+	testing.expect_value(t, legacy.commands[0].weight, 1)
+
+	state: app.Palette_Usage_State
+	data := `{"version":1,"commands":[{"key":"pane.split_right","count":3,"last":100,"weight":2.5}]}`
+	if !testing.expect_value(t,
+		json.unmarshal(transmute([]u8)data, &state, allocator = context.temp_allocator), nil) {return}
+	if !testing.expect_value(t, len(state.commands), 1) {return}
+	testing.expect_value(t, state.commands[0].key, "pane.split_right")
+	testing.expect_value(t, state.commands[0].count, 3)
+	testing.expect_value(t, state.commands[0].last, 100)
+	testing.expect_value(t, state.commands[0].weight, 2.5)
 }
