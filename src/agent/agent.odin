@@ -3,8 +3,9 @@ package agent
 import "core:strings"
 
 // Resuming the coding agents a pane runs (WORK-361): which harness a program is, what of its launch
-// a resume keeps, and the command line that resumes a session. Everything here is pure; the app
-// supplies process arguments and file contents.
+// a resume keeps, and the command line that resumes a session. These are pure decisions over the
+// arguments and files the app supplies; naming a harness's hooks folder (hooks_config.odin) also
+// reads the environment.
 
 Harness :: enum u8 {
 	None,

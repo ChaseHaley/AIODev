@@ -1,5 +1,6 @@
 package agent
 
+import "aio:localpath"
 import "aio:turns"
 import "core:encoding/json"
 import "core:fmt"
@@ -42,6 +43,8 @@ Harness_Hooks :: struct {
 	session_event:    string,
 	// Codex runs hooks in PowerShell, which needs the call operator before a quoted program.
 	call_operator:    bool,
+	// The word its hooks pass `aio turn-hook`; None when AIODev installs no hooks for it.
+	hook:             turns.Hook_Harness,
 }
 
 HARNESS_HOOKS :: [Harness]Harness_Hooks {
@@ -52,6 +55,7 @@ HARNESS_HOOKS :: [Harness]Harness_Hooks {
 		file = "settings.json",
 		layout = .Grouped,
 		session_event = "SessionStart",
+		hook = .Claude,
 	},
 	.Codex = {
 		variable = "CODEX_HOME",
@@ -60,6 +64,7 @@ HARNESS_HOOKS :: [Harness]Harness_Hooks {
 		layout = .Grouped,
 		session_event = "SessionStart",
 		call_operator = true,
+		hook = .Codex,
 	},
 	.Omp = {},
 	// Antigravity shares hooks.json with its app and IDE, and no variable moves it.
@@ -68,6 +73,7 @@ HARNESS_HOOKS :: [Harness]Harness_Hooks {
 		file = "hooks.json",
 		layout = .Named,
 		session_event = "PreInvocation",
+		hook = .Agy,
 	},
 }
 
@@ -102,11 +108,18 @@ TURN_HOOKS :: [Harness][TURN_HOOK_COUNT]Turn_Hook {
 	},
 }
 
+// The word its hooks pass `aio turn-hook`; "" when AIODev installs no hooks for it.
+@(require_results)
+harness_hook_word :: proc(harness: Harness) -> string {
+	hooks := HARNESS_HOOKS
+	return turns.HOOK_HARNESS_NAMES[hooks[harness].hook]
+}
+
 // The words a turn hook runs: `turn-hook <harness> <word>`, in temporary memory.
 @(require_results)
 turn_hook_words :: proc(harness: Harness, word: turns.Hook_Kind) -> string {
-	names, words := HARNESS_NAMES, turns.HOOK_KIND_NAMES
-	return fmt.tprintf("turn-hook %s %s", names[harness], words[word])
+	words := turns.HOOK_KIND_NAMES
+	return fmt.tprintf("turn-hook %s %s", harness_hook_word(harness), words[word])
 }
 
 // The command a harness runs for one of its turn hooks, quoting `program` as its shell needs.
@@ -122,10 +135,10 @@ turn_hook_command :: proc(
 	return fmt.aprintf(`%s"%s" %s`, call, program, turn_hook_words(harness, word), allocator = allocator)
 }
 
-// Whether AIODev installs hooks for `harness`: its row of the table names a settings file.
+// Whether AIODev installs hooks for `harness`: its row of the table names the word its hooks pass.
 harness_hooked :: proc(harness: Harness) -> bool {
 	hooks := HARNESS_HOOKS
-	return hooks[harness].file != ""
+	return hooks[harness].hook != .None
 }
 
 // The folder of a harness's settings file: the variable that moves it, else the row's folder in the
@@ -134,7 +147,7 @@ harness_hooked :: proc(harness: Harness) -> bool {
 harness_hooks_directory :: proc(harness: Harness) -> string {
 	hooks := HARNESS_HOOKS
 	if custom := os.get_env(hooks[harness].variable, context.temp_allocator); custom != "" {return custom}
-	home := os.get_env("USERPROFILE", context.temp_allocator)
+	home := localpath.home_directory(context.temp_allocator)
 	if home == "" {return ""}
 	path, _ := filepath.join({home, hooks[harness].folder}, context.temp_allocator)
 	return path

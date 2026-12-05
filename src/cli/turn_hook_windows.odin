@@ -52,11 +52,10 @@ turn_hook_run :: proc(args: []string) -> cli_protocol.Status {
 	// An edit that names no path has nothing to snapshot.
 	if kind == .Edit && len(payload.paths) == 0 {return .Ok}
 	now := time.now()
-	names := agent.HARNESS_NAMES
 	text, encoded := turns.hook_event_encode(
 		{
 			pane_key = pane_key,
-			harness = names[harness],
+			harness = agent.harness_hook_word(harness),
 			session = payload.session,
 			cwd = payload.cwd,
 			prompt = payload.prompt,

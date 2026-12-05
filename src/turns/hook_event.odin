@@ -85,22 +85,39 @@ hook_prompt_clip :: proc(prompt: string) -> string {
 	return prompt[:cut]
 }
 
-// The harnesses AIODev installs session and turn hooks for, by the word `aio turn-hook` takes.
-@(private, rodata)
-HOOK_HARNESS_NAMES := [?]string{"claude", "codex", "agy"}
+// The harness whose hooks pass `aio turn-hook` its word; None for a harness AIODev does not hook.
+Hook_Harness :: enum u8 {
+	None,
+	Claude,
+	Codex,
+	Agy,
+}
 
-@(private)
-hook_harness_valid :: proc(harness: string) -> bool {
-	for name in HOOK_HARNESS_NAMES {
-		if name == harness {return true}
+// The word each hooked harness names on the wire and in `turn-hook`; the agent package writes and
+// validates against this table, so the installed hooks and the accepted events cannot drift apart.
+@(rodata)
+HOOK_HARNESS_NAMES := [Hook_Harness]string {
+	.None   = "",
+	.Claude = "claude",
+	.Codex  = "codex",
+	.Agy    = "agy",
+}
+
+// The harness a word names; None, false for another word.
+@(require_results)
+hook_harness_named :: proc(word: string) -> (harness: Hook_Harness, named: bool) {
+	names := HOOK_HARNESS_NAMES
+	for name, candidate in names {
+		if candidate != .None && name == word {return candidate, true}
 	}
-	return false
+	return .None, false
 }
 
 // The event as JSON text in `allocator`; false when it is invalid or would not fit HOOK_EVENT_LIMIT.
 @(require_results)
 hook_event_encode :: proc(e: Hook_Event, allocator := context.allocator) -> (string, bool) {
-	if !pane_key_valid(e.pane_key) || !hook_harness_valid(e.harness) {return "", false}
+	if !pane_key_valid(e.pane_key) {return "", false}
+	if _, harness_named := hook_harness_named(e.harness); !harness_named {return "", false}
 	if int(e.kind) >= len(HOOK_KIND_NAMES) {return "", false}
 	wire := Hook_Wire {
 		pane_key = e.pane_key,
@@ -134,7 +151,8 @@ hook_event_decode :: proc(data: []u8, allocator := context.allocator) -> (e: Hoo
 	pane_key, key_ok := hook_field(root, "pane_key", PANE_KEY_LENGTH)
 	if !key_ok || !pane_key_valid(pane_key) {return e, false}
 	harness, harness_ok := hook_field(root, "harness", HOOK_FIELD_LIMIT)
-	if !harness_ok || !hook_harness_valid(harness) {return e, false}
+	if !harness_ok {return e, false}
+	if _, harness_named := hook_harness_named(harness); !harness_named {return e, false}
 	kind_name, kind_ok := hook_field(root, "kind", HOOK_FIELD_LIMIT)
 	if !kind_ok {return e, false}
 	kind_found: bool
