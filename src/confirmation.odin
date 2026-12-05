@@ -82,7 +82,6 @@ confirmation_finish :: proc(app: ^App, w: ^Window, accept: bool) {
 	}
 }
 
-// Releases the subject's payload and returns the window to asking nothing, ending any fade.
 confirmation_clear :: proc(w: ^Window) {
 	c := ui.confirmation_shown(&w.confirmation)
 	if c == nil {return}
@@ -262,8 +261,6 @@ when AIO_CONTROL {
 		state_value(r, "quit.open", ui.confirmation_asking(&w.confirmation, Quit_Unsaved) != nil)
 	}
 }
-
-// Confirmation pointer surface
 
 @(private)
 confirmation_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

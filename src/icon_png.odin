@@ -32,7 +32,6 @@ icon_png_load :: proc(path: string) -> (^png.Image, Icon_Png_Error) {
 	return icon_png_decode(data)
 }
 
-// PNG bytes decoded as icon_png_load decodes a file: its header is checked before the pixels are.
 @(private)
 icon_png_decode :: proc(data: []u8) -> (^png.Image, Icon_Png_Error) {
 	header, header_error := png.load(data, {.return_header})
@@ -51,8 +50,6 @@ icon_png_decode :: proc(data: []u8) -> (^png.Image, Icon_Png_Error) {
 	return image, .None
 }
 
-// `image` fitted into the width x height block at (left, top) of `pixels`, whose rows are `stride`
-// pixels long, each pixel averaging the source pixels it covers.
 @(private)
 icon_png_sample :: proc(image: ^png.Image, width, height: int, pixels: []u8, stride, left, top: int) {
 	source := image.pixels.buf[:]

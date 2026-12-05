@@ -33,7 +33,6 @@ file_dialog_shown :: proc(app: ^App, purpose: File_Dialog_Purpose) -> bool {
 	return app.dialogs.open[purpose] != nil
 }
 
-// Acts on each dialog that has finished: Markdown first, then the document pick, then the icon.
 file_dialogs_tick :: proc(app: ^App) {
 	for purpose in File_Dialog_Purpose {file_dialog_tick(app, purpose)}
 }
@@ -51,7 +50,6 @@ file_dialogs_window_closed :: proc(app: ^App, id: input.Window_Id) {
 	}
 }
 
-// Opens what the dialog chose once it closes.
 @(private = "file")
 file_dialog_tick :: proc(app: ^App, purpose: File_Dialog_Purpose) {
 	dialog, open := app.dialogs.open[purpose].?

@@ -42,7 +42,6 @@ link_program_for_files :: proc(app: ^App) -> ^settings.Opener {
 	return nil
 }
 
-// What running a Link Programs entry on a link did.
 Link_Program_Launch :: enum u8 {
 	// It starts in a pane, with the command line returned.
 	Pane,

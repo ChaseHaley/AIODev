@@ -2003,8 +2003,6 @@ when AIO_CONTROL {
 	}
 }
 
-// Document menu pointer surface
-
 @(private)
 document_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return document_menu_shown(w)}
 

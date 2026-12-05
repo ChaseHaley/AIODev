@@ -283,8 +283,6 @@ dock_edge_save_default :: proc(app: ^App, w: ^Window, edge: Dock_Edge) {
 	settings_save_value(app, DOCK_EDGE_SETTING[edge], value, "Could not save default size.")
 }
 
-// Dock edge menu pointer surface
-
 @(private)
 divider_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return dock_divider_menu_shown(w)}
 

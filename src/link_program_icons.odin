@@ -18,7 +18,6 @@ import "core:strings"
 // What one link program's command line runs, found when settings apply rather than on every draw.
 // Owned.
 Link_Program_Target :: struct {
-	// The program and the command line this was found for.
 	id, command: string,
 	// The executable stem, lowercase, as program artwork is named: `nvim` for `nvim %1`.
 	name:        string,

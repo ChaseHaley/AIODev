@@ -128,7 +128,6 @@ handle_event :: proc(app: ^App, event: platform.Event) {
 	}
 }
 
-// A key, typed text or the wheel, on its way to the surface that takes the window's input.
 @(private = "file")
 Overlay_Input_Event :: union {
 	Overlay_Key,

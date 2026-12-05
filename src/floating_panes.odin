@@ -160,7 +160,6 @@ floating_window_destroy :: proc(s: ^Float_Window_State) {
 	delete(s.float_capsule_widths)
 }
 
-// A float moves or resizes with the pointer.
 floating_dragging :: proc(w: ^Window) -> bool {
 	#partial switch _ in w.float_press {
 	case Float_Move, Float_Resize:
@@ -220,7 +219,6 @@ floating_capsule_pressed :: proc(w: ^Window, content: layout.Content) -> bool {
 	return ok && p.capsule == content
 }
 
-// The pointer left the floats: no capsule or header part is hovered.
 floating_hover_clear :: proc(w: ^Window) {
 	w.float_capsule_hover, w.float_header_hover = nil, nil
 }
@@ -1081,8 +1079,6 @@ when AIO_CONTROL {
 		state_valuef(r, "panes.float_header_press_value", "%g", w.float_header_motion.press.value)
 	}
 }
-
-// Floating pane pointer surface: leave and held drag
 
 @(private)
 floating_leave :: proc(_: ^App, w: ^Window) {

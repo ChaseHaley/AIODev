@@ -101,7 +101,6 @@ view_content_reports :: proc(app: ^App) -> []cli_protocol.View_Content_Report {
 	return reports[:]
 }
 
-// How app.view names content.
 @(private = "file", require_results)
 view_content_ref :: proc(content: layout.Content) -> cli_protocol.View_Content_Ref {
 	return {CONTENT_POLICY[content.kind].word, content.id}

@@ -250,13 +250,11 @@ drag_held :: proc(w: ^Window) -> bool {
 	return w.drag != nil
 }
 
-// The active drag, or nil.
 drag_active :: proc(w: ^Window) -> ^Drag_Active {
 	a, active := &w.drag.(Drag_Active)
 	return active ? a : nil
 }
 
-// The pane a held pane drag carries.
 pane_drag_grab :: proc(w: ^Window) -> (Pane_Grab, bool) {
 	switch d in w.drag {
 	case Drag_Pressed:

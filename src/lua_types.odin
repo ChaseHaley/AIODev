@@ -148,7 +148,6 @@ lua_types_class_name :: proc(b: ^strings.Builder, prefix, name: string) {
 	}
 }
 
-// A comment line that opens a part of the file, ruled out to a fixed width.
 @(private = "file")
 lua_types_section :: proc(b: ^strings.Builder, title: string) {
 	fmt.sbprintf(b, "\n-- %s ", title)
@@ -268,7 +267,6 @@ lua_types_events :: proc(g: ^Lua_Types) {
 	lua_types_classes(g)
 }
 
-// Whether a name can follow a dot in Lua.
 @(private = "file", require_results)
 lua_types_identifier :: proc(name: string) -> bool {
 	if name == "" || name[0] >= '0' && name[0] <= '9' {return false}
@@ -453,7 +451,6 @@ lua_types_action_args :: proc(
 	return class, required
 }
 
-// The Lua type of an action's type word or a schema's type.
 @(private = "file", require_results)
 lua_types_word :: proc(word: string) -> string {
 	switch word {
@@ -467,7 +464,6 @@ lua_types_word :: proc(word: string) -> string {
 	return "any"
 }
 
-// Text as doc comment lines.
 @(private = "file")
 lua_types_doc :: proc(b: ^strings.Builder, text: string) {
 	rest := text

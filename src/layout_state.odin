@@ -182,7 +182,6 @@ layout_state_enable :: proc(app: ^App, path: string) {
 	app.layout_save = Layout_Save_Idle{path}
 }
 
-// Stops saving and drops a pending save with the path.
 layout_state_disable :: proc(app: ^App) {
 	if path, enabled := layout_state_path(app); enabled {delete(path)}
 	app.layout_save = nil

@@ -88,7 +88,6 @@ content_title :: proc(app: ^App, content: layout.Content) -> string {
 	return ""
 }
 
-// The title a pane shows: its session's name or reported title, else the content's own.
 @(require_results)
 content_pane_title :: proc(app: ^App, entry: ^Session_Entry, content: layout.Content) -> string {
 	if entry != nil {return session_display_title(entry)}

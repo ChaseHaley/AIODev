@@ -26,7 +26,6 @@ when AIO_CONTROL {
 		filter := draws.Filter{kind = request.kind}
 		if request.region.kind == .Pixels {
 			requested := request.region
-			// The integer region is checked as pixel evidence checks it, then handed over as floats.
 			if !pixels.rect_within(
 				int(w.width),
 				int(w.height),

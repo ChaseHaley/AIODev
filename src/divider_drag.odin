@@ -68,7 +68,6 @@ when AIO_CONTROL {
 	}
 }
 
-// The rail edge is among the dragged dividers.
 rail_resizing :: proc(w: ^Window) -> bool {
 	drag := divider_dragging(w)
 	if drag == nil {return false}
@@ -224,8 +223,6 @@ divider_cursor :: proc(w: ^Window, x, y: f32) -> (platform.Cursor_Shape, bool) {
 	if axes == {.Horizontal, .Vertical} {return .Resize_All, true}
 	return .Horizontal in axes ? .Resize_Horizontal : .Resize_Vertical, true
 }
-
-// Divider pointer surface
 
 @(private)
 divider_claims :: proc(_: ^App, w: ^Window, x, y: f32) -> bool {

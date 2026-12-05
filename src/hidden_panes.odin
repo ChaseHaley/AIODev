@@ -171,7 +171,6 @@ hidden_pane_grid_size :: proc(
 	return pane_surface_for_grid(w.metrics, insets, columns, rows), true
 }
 
-// Draws the glyph into its place in the shown pane's header.
 hidden_panes_glyph_draw :: proc(app: ^App, w: ^Window, box: render.Rect) {
 	h, ok := hidden_panes_of(app, w)
 	if !ok {return}
@@ -357,7 +356,6 @@ hidden_panes_preview :: proc(w: ^Window, content: layout.Content) -> ^term_view.
 	return &previews[len(previews) - 1].view
 }
 
-// Drops the previews of panes the map no longer shows.
 @(private = "file")
 hidden_panes_previews_prune :: proc(w: ^Window) {
 	previews := &w.hidden_panes.previews

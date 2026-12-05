@@ -10,7 +10,6 @@ import "core:fmt"
 import "core:strings"
 import "cosmos:ui"
 
-// Pastes the clipboard's first line into the find bar.
 find_paste :: proc(app: ^App, w: ^Window) {
 	text, ok := platform.clipboard_get_text(&app.platform, context.temp_allocator)
 	if !ok || len(text) == 0 {
@@ -259,8 +258,6 @@ when AIO_CONTROL {
 		}
 	}
 }
-
-// Find bar pointer surface
 
 @(private)
 find_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

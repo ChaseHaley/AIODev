@@ -39,7 +39,6 @@ EDIT_MENU_GROUP_STARTS := bit_set[Text_Edit_Command]{.Cut, .Select_All}
 @(private = "file")
 EDIT_MENU_WIDTH :: f32(220)
 
-// The rows of a web address field's menu.
 @(private = "file", rodata)
 EDIT_MENU_FIELD_ROWS := bit_set[Text_Edit_Command]{.Cut, .Copy, .Paste, .Select_All}
 
@@ -48,7 +47,6 @@ edit_menu_shown :: proc(w: ^Window) -> bool {
 	return shown
 }
 
-// Opens the menu at a point for the Markdown pane `pane`, whose text is `b`.
 edit_menu_open :: proc(app: ^App, w: ^Window, pane: u32, b: ^textedit.Buffer, x, y: f32) {
 	enabled: [Text_Edit_Command]bool
 	for command in Text_Edit_Command {enabled[command] = text_edit_enabled(app, b, command)}
@@ -158,8 +156,6 @@ edit_menu_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	width, height := f32(w.width), f32(w.height)
 	return ui.menu_draw(&w.edit_menu, &w.list, &w.ui_text, app.theme, width, height, w.scale, w.pointer)
 }
-
-// Edit menu pointer surface
 
 @(private)
 edit_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return edit_menu_shown(w)}

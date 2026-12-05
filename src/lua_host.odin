@@ -455,7 +455,6 @@ lua_context_json :: proc(app: ^App, ctx: Command_Context, key := "") -> string {
 	return string(data)
 }
 
-// Runs an init.lua action as its runtime command.
 @(private)
 lua_host_run :: proc(app: ^App, ctx: Command_Context, invocation: commands.Invocation) -> Outcome {
 	instance := app.lua.current
