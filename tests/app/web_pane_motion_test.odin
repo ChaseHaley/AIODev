@@ -118,13 +118,14 @@ web_page_stays_beneath_a_pane_zooming_over_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, uncovered.visual, rest.visual)
 	_ = page_at(t, s, w, id, time.tick_add(start, 2 * time.Second))
 
-	// A second page below the first; zooming the first grows its page above the second's.
+	// A second page below the first, since an automatic split follows the focused pane's longer side
+	// (D-109); zooming the first grows its page above the second's.
 	app.run_action(s, w, .Focus_Right)
 	if !testing.expect(t, app.web_open_focused(s, w, "https://example.com/second")) {return}
 	if !testing.expect_value(t, len(s.web_panes), 2) {return}
 	second := s.web_panes[1].id
 	_ = page_settled(t, s, w, second)
-	app.run_action(s, w, .Focus_Left)
+	app.run_action(s, w, .Focus_Up)
 	_ = page_settled(t, s, w, id)
 	if !testing.expect(t, app.web_active(w)) {return}
 	app.run_action(s, w, .Zoom_Pane)
