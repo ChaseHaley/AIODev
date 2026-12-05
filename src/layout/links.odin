@@ -127,7 +127,6 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 		return allocate_node(dest, pane)
 	case Place:
 		p := node
-		p.linked, p.floating, p.float = false, false, {}
 		dest.next_place_id += 1
 		p.id = dest.next_place_id
 		p.child = node_copy(dest, source, node.child, adopt_order)
@@ -136,10 +135,11 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 			copied := find_content(dest, source.nodes[remembered].(Pane).content)
 			p.tab_focus = dest.nodes[copied].(Pane).order
 		}
-		return allocate_node(dest, p)
+		copied := allocate_node(dest, p)
+		node_marks_clear(dest, copied)
+		return copied
 	case Split:
 		branch := node
-		branch.linked, branch.floating, branch.float = false, false, {}
 		branch.first = node_copy(dest, source, node.first, adopt_order)
 		branch.second = node_copy(dest, source, node.second, adopt_order)
 		if remembered := adopt_order ? pane_ordered(source, id, node.tab_focus) : INVALID_NODE;
@@ -147,7 +147,9 @@ node_copy :: proc(dest, source: ^Layout, id: Node_Id, adopt_order: bool) -> Node
 			copied := find_content(dest, source.nodes[remembered].(Pane).content)
 			branch.tab_focus = dest.nodes[copied].(Pane).order
 		}
-		return allocate_node(dest, branch)
+		copied := allocate_node(dest, branch)
+		node_marks_clear(dest, copied)
+		return copied
 	}
 	return INVALID_NODE
 }

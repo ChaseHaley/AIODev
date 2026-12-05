@@ -282,6 +282,29 @@ node_marks_move :: proc(l: ^Layout, from, to: Node_Id, linked := true, hidden :=
 	}
 }
 
+// Trades the marks that place `a` and `b` in their tree, a slot of its own and a float, so each takes the
+// other's; a hidden tab stays where it is.
+@(private)
+node_marks_swap :: proc(l: ^Layout, a, b: Node_Id) {
+	a_linked, b_linked := node_linked(l, a), node_linked(l, b)
+	a_frame, a_floating := node_float(l, a)
+	b_frame, b_floating := node_float(l, b)
+	a_float, b_float: Float
+	if a_floating {a_float = a_frame^}
+	if b_floating {b_float = b_frame^}
+	node_set_linked(l, a, b_linked)
+	node_set_linked(l, b, a_linked)
+	node_set_float(l, a, b_floating, b_float)
+	node_set_float(l, b, a_floating, a_float)
+}
+
+// Clears the marks that place a node in its tree, a slot of its own and a float; a copy keeps its hidden tab.
+@(private)
+node_marks_clear :: proc(l: ^Layout, id: Node_Id) {
+	node_set_linked(l, id, false)
+	node_set_float(l, id, false)
+}
+
 @(private)
 hidden_below :: proc(l: ^Layout, ancestor, node: Node_Id) -> bool {
 	for x := node; x != INVALID_NODE && x != ancestor; x = parent_of(l, x) {

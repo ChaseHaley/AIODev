@@ -545,12 +545,6 @@ swap :: proc(l: ^Layout, first, second: Node_Id) -> bool {
 @(private)
 stacks_trade :: proc(l: ^Layout, a, b: Node_Id) {
 	a_parent, b_parent := parent_of(l, a), parent_of(l, b)
-	a_linked, b_linked := node_linked(l, a), node_linked(l, b)
-	a_frame, a_floating := node_float(l, a)
-	b_frame, b_floating := node_float(l, b)
-	a_float, b_float: Float
-	if a_floating {a_float = a_frame^}
-	if b_floating {b_float = b_frame^}
 	if a_parent == b_parent {
 		s := &l.nodes[a_parent].(Split)
 		s.first, s.second = s.second, s.first
@@ -558,10 +552,7 @@ stacks_trade :: proc(l: ^Layout, a, b: Node_Id) {
 		node_replace(l, a_parent, a, b)
 		node_replace(l, b_parent, b, a)
 	}
-	node_set_linked(l, a, b_linked)
-	node_set_linked(l, b, a_linked)
-	node_set_float(l, a, b_floating, b_float)
-	node_set_float(l, b, a_floating, a_float)
+	node_marks_swap(l, a, b)
 }
 
 balance :: proc(l: ^Layout) {
