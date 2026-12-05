@@ -1,13 +1,12 @@
 package settings
 
+import "aio:atomicfile"
 import "cosmos:colour"
 import theme_api "cosmos:theme"
 import "core:fmt"
-import "core:io"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:time"
 
 // The record the Neovim plugin follows lives at <data directory>\nvim\current.json.
 NEOVIM_RECORD_DIRECTORY :: "nvim"
@@ -16,14 +15,6 @@ NEOVIM_RECORD_FILE :: "current.json"
 NEOVIM_RECORD_VERSION :: 2
 // Gives panes the record's path; it is absent outside AIODev, where the plugin does nothing.
 NEOVIM_RECORD_VARIABLE :: "AIODEV_THEME_FILE"
-
-@(private)
-RECORD_REPLACE_ATTEMPTS :: 5
-@(private)
-RECORD_REPLACE_WAIT :: 20 * time.Millisecond
-
-@(private)
-hex_text :: proc(c: Color) -> string {return fmt.tprintf("#%02x%02x%02x", c.r, c.g, c.b)}
 
 // The Neovim colorscheme theme `id` uses: its own, or else the nearest one its bases name, so a theme
 // customized from a community theme keeps that theme's colorscheme (WORK-529). A theme that names
@@ -100,7 +91,7 @@ neovim_record_text :: proc(s: ^Settings, generation: u64, allocator := context.a
 	if write_parts(&builder, "    \"palette\": [") != nil {return "", false}
 	for i in 0 ..< 16 {
 		token := theme_api.Token(int(theme_api.Token.Palette_0) + i)
-		if write_parts(&builder, i == 0 ? "" : ", ", `"`, hex_text(theme.colors[token].rgb), `"`) != nil {
+		if write_parts(&builder, i == 0 ? "" : ", ", `"`, color_hex(theme.colors[token].rgb), `"`) != nil {
 			return "", false
 		}
 	}
@@ -117,23 +108,10 @@ neovim_record_path :: proc(data_directory: string, allocator := context.allocato
 }
 
 // Replaces the record at `path` with `text`. The text goes to a temporary file beside it, which then
-// renames over the record, so a watcher never reads half a record. The rename retries while a reader
-// holds the record open.
+// renames over the record, so a watcher never reads half a record.
 @(require_results)
 neovim_record_write :: proc(path, text: string) -> os.Error {
 	os.mkdir_all(filepath.dir(path)) or_return
-	temp := fmt.tprintf("%s.tmp", path)
-	if error := os.write_entire_file(temp, text); error != nil {
-		_ = os.remove(temp)
-		return error
-	}
-	error: os.Error
-	for attempt in 1 ..= RECORD_REPLACE_ATTEMPTS {
-		error = os.rename(temp, path)
-		if error == nil {return nil}
-		if error != io.Error.Permission_Denied || attempt == RECORD_REPLACE_ATTEMPTS {break}
-		time.sleep(RECORD_REPLACE_WAIT)
-	}
-	_ = os.remove(temp)
-	return error
+	_, replace_error := atomicfile.replace(path, text)
+	return replace_error
 }

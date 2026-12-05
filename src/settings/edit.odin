@@ -1,13 +1,11 @@
 package settings
 
+import "aio:atomicfile"
 import "cosmos:colour"
 import "base:runtime"
 import "core:fmt"
-import "core:io"
 import "core:log"
-import "core:os"
 import "core:strings"
-import "core:time"
 
 schema_find :: proc(key: string) -> ^Schema_Entry {
 	@(static, rodata)
@@ -222,53 +220,17 @@ Save_Error :: enum {
 	IO,
 }
 
-// How long a save waits for another process, such as a virus scanner or indexer opening the file
-// a moment ago, to let go of settings.ini. Windows reports that as Permission_Denied, which a
-// truly unwritable file also reports, so the wait is short and bounded.
-@(private)
-SAVE_LOCK_ATTEMPTS :: 20
-@(private)
-SAVE_LOCK_WAIT :: 10 * time.Millisecond
-
 @(require_results)
 save :: proc(path, expected, updated: string) -> Save_Error {
-	f, err := os.create_temp_file(os.dir(path), ".aiodev-settings-*")
-	if err != nil {log.errorf("creating settings temporary file failed: %v", err); return .IO}
-	name := strings.clone(os.name(f), context.temp_allocator)
-	defer if cleanup_error := os.remove(name);
-	   cleanup_error != nil && cleanup_error != .Not_Exist {
-		log.errorf("removing settings temporary file failed: %v", cleanup_error)
-	}
-	n, write_error := os.write(f, transmute([]u8)updated)
-	sync_error := os.sync(f)
-	close_error := os.close(f)
-	if write_error != nil || n != len(updated) || sync_error != nil || close_error != nil {
-		log.errorf(
-			"writing settings failed: %v, %v, %v (%d/%d bytes)",
-			write_error,
-			sync_error,
-			close_error,
-			n,
-			len(updated),
-		)
+	result, replace_error := atomicfile.replace(path, updated, expected)
+	switch result {
+	case .Replaced:
+		return .None
+	case .Conflict:
+		return .Conflict
+	case .Failed:
+		log.errorf("saving settings failed: %v", replace_error)
 		return .IO
-	}
-	// The file is checked against `expected` again before every replace attempt, so a wait never
-	// lets an edit made meanwhile be overwritten.
-	for attempt in 1 ..= SAVE_LOCK_ATTEMPTS {
-		current, read_error := os.read_entire_file(path, context.temp_allocator)
-		replace_error := read_error
-		if read_error == nil {
-			if string(current) != expected {return .Conflict}
-			replace_error = os.rename(name, path)
-			if replace_error == nil {return .None}
-		}
-		locked := replace_error == io.Error.Permission_Denied
-		if !locked || attempt == SAVE_LOCK_ATTEMPTS {
-			log.errorf("%s settings failed: %v", read_error != nil ? "reading" : "replacing", replace_error)
-			return .IO
-		}
-		time.sleep(SAVE_LOCK_WAIT)
 	}
 	return .IO
 }

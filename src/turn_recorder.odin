@@ -1,6 +1,7 @@
 package main
 
 import "aio:agent"
+import "aio:atomicfile"
 import "aio:procinfo"
 import "aio:term"
 import "aio:turns"
@@ -677,24 +678,13 @@ turn_marker_write :: proc(app: ^App) -> bool {
 		return false
 	}
 	marker := fmt.tprintf("%s/%s", directory, turns.RECORDING_MARKER)
-	pending := fmt.tprintf("%s.tmp", marker)
 	text := turns.marker_encode(u32(os.get_pid()), context.temp_allocator)
-	if err := os.write_entire_file(pending, text); err != nil {
-		log.errorf("writing the recording marker failed: %v", err)
+	_ = os.remove(marker)
+	if _, err := atomicfile.replace(marker, text); err != nil {
+		log.errorf("publishing the recording marker failed: %v", err)
 		return false
 	}
-	_ = os.remove(marker)
-	for attempt in 1 ..= TURN_LOCK_ATTEMPTS {
-		err := os.rename(pending, marker)
-		if err == nil {return true}
-		if err != io.Error.Permission_Denied || attempt == TURN_LOCK_ATTEMPTS {
-			log.errorf("publishing the recording marker failed: %v", err)
-			break
-		}
-		time.sleep(TURN_LOCK_WAIT)
-	}
-	_ = os.remove(pending)
-	return false
+	return true
 }
 
 @(private)
