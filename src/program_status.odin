@@ -58,7 +58,7 @@ status_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 			}
 			if !changed {continue}
 			status := Event_Pane_Status{entry.id, words[record.state], record.app}
-			events.push(&app.events, .Pane_Status_Changed, status)
+			app_event_push(app, .Pane_Status_Changed, status)
 		}
 	}
 	status_notify_changes(app, entry, previous)

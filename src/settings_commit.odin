@@ -630,7 +630,7 @@ settings_change_memory :: proc(app: ^App, edit: Settings_Edit) -> Settings_Resul
 	if message != "" {return {status = .Refused, message = message}}
 	if wanted {
 		if current := settings.value_text(&app.settings, entry^); current != previous {
-			events.push(&app.events, .Settings_Changed, Setting_Value{entry.key, current})
+			app_event_push(app, .Settings_Changed, Setting_Value{entry.key, current})
 		}
 	}
 	for window in app.windows {

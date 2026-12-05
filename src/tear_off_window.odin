@@ -1,6 +1,5 @@
 package main
 
-import "aio:events"
 import "cosmos:input"
 import "aio:layout"
 import "cosmos:platform"
@@ -109,9 +108,9 @@ tear_off_window_show :: proc(app: ^App, preview: ^Window, name: string) -> bool 
 window_preview_publish :: proc(app: ^App, preview: ^Window, name: string) {
 	preview.workspace.provisional = false
 	preview.workspace.name = name
-	events.push(&app.events, .Workspace_Created, Event_Workspace{preview.workspace.id})
+	app_event_push(app, .Workspace_Created, Event_Workspace{preview.workspace.id})
 	for tab in preview.workspace.tabs {
-		events.push(&app.events, .Tab_Created, Event_Tab{tab.id, preview.workspace.id})
+		app_event_push(app, .Tab_Created, Event_Tab{tab.id, preview.workspace.id})
 	}
 }
 

@@ -1,7 +1,6 @@
 package main
 
 import "aio:commands"
-import "aio:events"
 import "cosmos:input"
 import "cosmos:platform"
 import "cosmos:render"
@@ -563,7 +562,7 @@ on_focus :: proc(app: ^App, w: ^Window, focused: bool) {
 	if focused {
 		app.focus_jumps.window = w.id
 		window_focus_note(app, w)
-		if changed {events.push(&app.events, .Window_Focused, Event_Window{w.id})}
+		if changed {app_event_push(app, .Window_Focused, Event_Window{w.id})}
 	}
 	window_notices_sync(app)
 	if !focused {

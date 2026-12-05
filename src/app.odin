@@ -344,7 +344,7 @@ run :: proc(app: ^App) {
 		tick(app, wait_frames = false)
 	}
 	// Consumers hear of the quit while everything they may ask about still exists.
-	app_events.push(&app.events, .App_Quitting, Event_Empty{})
+	app_event_push(app, .App_Quitting, Event_Empty{})
 	app_events_deliver(app)
 }
 

@@ -340,7 +340,7 @@ update_sessions :: proc(app: ^App) {
 		notices := term.take_notifications(s)
 		for notice in notices {
 			notification := Event_Pane_Notification{entry.id, notice.title, notice.body}
-			events.push(&app.events, .Pane_Notification, notification)
+			app_event_push(app, .Pane_Notification, notification)
 		}
 		term.destroy_notifications(notices)
 		if term.take_status_change(s) {
@@ -351,7 +351,7 @@ update_sessions :: proc(app: ^App) {
 			// Exited is reported once per process, before an auto-close can remove the pane.
 			if !entry.event_exited && status.kind == .Exited {
 				entry.event_exited = true
-				events.push(&app.events, .Pane_Exited, Event_Pane_Exit{entry.id, status.exit_code})
+				app_event_push(app, .Pane_Exited, Event_Pane_Exit{entry.id, status.exit_code})
 			}
 			if status.kind == .Exited && close_exited_session(app, entry.id) {continue}
 		}
@@ -380,7 +380,7 @@ update_sessions :: proc(app: ^App) {
 			mark_all_dirty(app)
 		}
 		if term.take_bell(s) {
-			events.push(&app.events, .Pane_Bell, Event_Pane{entry.id})
+			app_event_push(app, .Pane_Bell, Event_Pane{entry.id})
 			for window in app.windows {
 				if !window.focused && window.phase == .Shown &&
 				   platform.window_flash(&app.platform, window.id) != .None {

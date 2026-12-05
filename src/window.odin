@@ -2,7 +2,6 @@ package main
 
 import "cosmos:colour"
 import "aio:commands"
-import "aio:events"
 import "cosmos:input"
 import "aio:layout"
 import "cosmos:perf"
@@ -297,7 +296,7 @@ window_commit :: proc(app: ^App, w: ^Window) -> bool {
 	}
 	w.phase, w.dirty = .Shown, true
 	// A preview a drop discards is never announced, so only a window that shows is created.
-	events.push(&app.events, .Window_Created, Event_Window{w.id})
+	app_event_push(app, .Window_Created, Event_Window{w.id})
 	app.events_focus = true
 	return true
 }
@@ -346,7 +345,7 @@ window_close :: proc(app: ^App, w: ^Window) {
 		_ = gesture_cancel(app, w)
 	}
 	script_prompt_cancel(app, w)
-	if announced {events.push(&app.events, .Window_Closed, Event_Window{w.id})}
+	if announced {app_event_push(app, .Window_Closed, Event_Window{w.id})}
 	window_overlays_cancel(app, w)
 	// A file dialog belongs to its native window, so it closes before the window does.
 	file_dialogs_window_closed(app, w.id)
@@ -654,7 +653,7 @@ pane_grid_fit :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> bool {
 	if g != previous && !(pane.floating && term.reposition(entry.session, g)) {
 		term.resize(entry.session, g)
 		if previous.columns != g.columns || previous.rows != g.rows {
-			events.push(&app.events, .Pane_Resized, Event_Pane_Size{entry.id, g.columns, g.rows})
+			app_event_push(app, .Pane_Resized, Event_Pane_Size{entry.id, g.columns, g.rows})
 		}
 	}
 	return true

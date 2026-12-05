@@ -117,8 +117,8 @@ Event_Prompt_Closed :: struct {
 }
 
 // The struct each event's fields are marshalled from, which the aio type definitions describe.
-// Every push names its kind's struct here.
-EVENT_FIELDS :: [events.Kind]typeid {
+// Every push names its kind's struct here; a variable, so the push site can check a runtime kind.
+EVENT_FIELDS := [events.Kind]typeid {
 	.Pane_Created         = Event_Pane_Place,
 	.Pane_Closed          = Event_Pane_Closed,
 	.Pane_Exited          = Event_Pane_Exit,
@@ -156,6 +156,17 @@ EVENT_STATUS_WORDS :: [term.Program_Status_State]string {
 	.Done    = "done",
 	.Blocked = "blocked",
 	.Error   = "error",
+}
+
+// The one way package main pushes an event: `fields` is the struct EVENT_FIELDS names for `kind`, and
+// a pane.resized also names its pane so one per pane survives a tick.
+app_event_push :: proc(app: ^App, kind: events.Kind, fields: any) {
+	assert(fields.id == EVENT_FIELDS[kind])
+	key: u32
+	if resized, ok := fields.(Event_Pane_Size); ok && kind == .Pane_Resized {
+		key = resized.pane
+	}
+	events.push(&app.events, kind, fields, key)
 }
 
 // Hands the tick's events to every consumer, then frees them. Runs once at the end of every tick,
@@ -285,13 +296,13 @@ app_events_focus :: proc(app: ^App, w: ^Window) {
 	previous := w.event_focus
 	w.event_focus = next
 	if next.workspace != 0 && next.workspace != previous.workspace {
-		events.push(&app.events, .Workspace_Selected, Event_Workspace{next.workspace})
+		app_event_push(app, .Workspace_Selected, Event_Workspace{next.workspace})
 	}
 	if next.tab != 0 && (next.tab != previous.tab || next.workspace != previous.workspace) {
-		events.push(&app.events, .Tab_Selected, Event_Tab{next.tab, next.workspace})
+		app_event_push(app, .Tab_Selected, Event_Tab{next.tab, next.workspace})
 	}
 	if next.pane != 0 && next.pane != previous.pane {
-		events.push(&app.events, .Pane_Focused, Event_Pane_Focus{next.pane, previous.pane})
+		app_event_push(app, .Pane_Focused, Event_Pane_Focus{next.pane, previous.pane})
 	}
 }
 
@@ -309,7 +320,7 @@ app_events_panes_attached :: proc(app: ^App) {
 		}
 		entry.event_created = true
 		place := Event_Pane_Place{entry.id, workspace.tabs[pane.tab].id, workspace.id}
-		events.push(&app.events, .Pane_Created, place)
+		app_event_push(app, .Pane_Created, place)
 	}
 }
 
@@ -318,7 +329,7 @@ app_events_pane_closed :: proc(app: ^App, entry: ^Session_Entry, exit_code: u32)
 	if !entry.event_created {return}
 	fields := Event_Pane_Closed{pane = entry.id}
 	if entry.event_exited {fields.exit_code = exit_code}
-	events.push(&app.events, .Pane_Closed, fields)
+	app_event_push(app, .Pane_Closed, fields)
 }
 
 // pane.process_changed names what pane.list reports: the program at `index`, or the shell at `root`
@@ -339,7 +350,7 @@ app_events_process :: proc(
 	}
 	report := Event_Pane_Process{pane = entry.id}
 	if found >= 0 {report.process, report.pid = processes[found].executable, processes[found].id}
-	events.push(&app.events, .Pane_Process_Changed, report)
+	app_event_push(app, .Pane_Process_Changed, report)
 }
 
 // One settings.changed per key a saved revision changes. Schema values include defaults, so removing
@@ -350,18 +361,18 @@ app_events_settings_commit :: proc(app: ^App, loaded: ^settings.Settings, previo
 	for entry in settings.SCHEMA {
 		before := settings.value_text(&app.settings, entry)
 		after := settings.value_text(loaded, entry)
-		if before != after {events.push(&app.events, .Settings_Changed, Setting_Value{entry.key, after})}
+		if before != after {app_event_push(app, .Settings_Changed, Setting_Value{entry.key, after})}
 	}
 	before := app_events_setting_lines(previous)
 	after := app_events_setting_lines(revision)
 	for key, value in after {
 		if old, exists := before[key]; !exists || old != value {
-			events.push(&app.events, .Settings_Changed, Setting_Value{key, value})
+			app_event_push(app, .Settings_Changed, Setting_Value{key, value})
 		}
 	}
 	for key in before {
 		if _, exists := after[key]; !exists {
-			events.push(&app.events, .Settings_Changed, Setting_Value{key, ""})
+			app_event_push(app, .Settings_Changed, Setting_Value{key, ""})
 		}
 	}
 }
