@@ -921,13 +921,13 @@ neovim_cancel :: proc(app: ^App, w: ^Window) {
 // The wheel over a Neovim pane's body sends a wheel event per line a terminal pane would scroll, so
 // Neovim scrolls as much as it does in a terminal.
 @(require_results)
-neovim_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) -> bool {
-	pane, cell, ok := neovim_cell_at(app, w, f32(e.x), f32(e.y))
-	if !ok {return false}
-	if shown, found := layout.hit_test(w.panes[:], f32(e.x), f32(e.y));
-	   found && shown.content == {.Neovim, pane.id} && neovim_md_wheel(app, w, pane, shown, e) {
-		return true
-	}
+neovim_wheel :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect, e: input.Mouse_Wheel_Event) -> bool {
+	x, y := f32(e.x), f32(e.y)
+	if y < pane_body_rect(w, shown).y {return false}
+	pane := neovim_find(app, shown.content.id)
+	if pane == nil {return false}
+	if neovim_md_wheel(app, w, pane, shown, e) {return true}
+	cell := neovim_cell_of(app, w, pane, shown, x, y)
 	vertical := wheel_lines(&pane.wheel_remainder.y, e.delta_y)
 	horizontal := wheel_lines(&pane.wheel_remainder.x, e.delta_x)
 	for _ in 0 ..< abs(vertical) {

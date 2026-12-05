@@ -695,10 +695,25 @@ pane_view_destroy :: proc(pane: ^Pane_View) {
 	term.link_map_destroy(&pane.links)
 }
 
+// The focused pane's content and the session behind it, nil for content that runs none.
+@(require_results)
+focused_content_session :: proc(
+	app: ^App,
+	w: ^Window,
+) -> (
+	content: layout.Content,
+	entry: ^Session_Entry,
+	ok: bool,
+) {
+	content, ok = window_focused_content(w)
+	if !ok {return {}, nil, false}
+	return content, workspace_session_for_content(app, content), true
+}
+
 // The session shown in the focused pane, which receives keyboard input.
 focused_session :: proc(app: ^App, w: ^Window) -> ^Session_Entry {
-	content, is_pane := window_focused_content(w)
-	return is_pane ? workspace_session_for_content(app, content) : nil
+	_, entry, _ := focused_content_session(app, w)
+	return entry
 }
 
 // Draws w once its swap chain has room for a frame. With `wait` it waits for that room, as tests and the

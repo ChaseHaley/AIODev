@@ -1713,10 +1713,15 @@ web_clear_hover :: proc(app: ^App, w: ^Window) {
 	}
 }
 
-web_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) -> bool {
+web_wheel :: proc(
+	app: ^App,
+	w: ^Window,
+	pane: ^Web_Pane,
+	pr: layout.Pane_Rect,
+	e: input.Mouse_Wheel_Event,
+) -> bool {
 	x, y := f32(e.x), f32(e.y)
-	pane, pr, ok := web_pane_at(app, w, x, y)
-	if !ok {return false}
+	if y < pane_body_rect(w, pr).y {return false}
 	body := web_body_rect(app, w, pane, pr.rect)
 	if !render.rect_contains(body, x, y) {return true}
 	if pane.view == nil || !pane.ready || pane.crashed != .None {return true}

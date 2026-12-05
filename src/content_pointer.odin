@@ -10,11 +10,10 @@ import "cosmos:host"
 // that report the mouse.
 
 @(private)
-pane_at :: proc(app: ^App, w: ^Window, x, y: i32) -> ^Session_Entry {
-	pane, found := layout.hit_test(w.panes[:], f32(x), f32(y))
+pane_at :: proc(app: ^App, w: ^Window, pointed: layout.Content, found: bool) -> ^Session_Entry {
 	if selection_active(w) {return selection_entry(app, w)}
 	if !found {return nil}
-	return workspace_session_for_content(app, pane.content)
+	return workspace_session_for_content(app, pointed)
 }
 
 @(private)
@@ -59,7 +58,8 @@ content_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		settings_page_press(app, w, e)
 		return
 	}
-	entry := pane_at(app, w, e.x, e.y)
+	shown, found := layout.hit_test(w.panes[:], x, y)
+	entry := pane_at(app, w, shown.content, found)
 	if entry == nil {
 		return
 	}
@@ -109,7 +109,8 @@ content_move :: proc(app: ^App, w: ^Window, e: input.Mouse_Move_Event) {
 	title := y < window_title_height(w)
 	shape: platform.Cursor_Shape = swallowed ? .Arrow : .Text
 	if title && !swallowed {shape = chrome_pointer(app, w, x, y)}
-	entry := pane_at(app, w, e.x, e.y)
+	shown, found := layout.hit_test(w.panes[:], x, y)
+	entry := pane_at(app, w, shown.content, found)
 	if shape == .Text && entry == nil && !selection_active(w) {shape = .Arrow}
 	resize, over_divider := divider_cursor(w, x, y)
 	over_divider &&= !floating_covers(w, x, y)

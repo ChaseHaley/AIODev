@@ -529,8 +529,11 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 	consumed := false
 	if shown {
 		switch pointed.content.kind {
-		case .Web: consumed = web_wheel(app, w, e)
-		case .Neovim: consumed = neovim_wheel(app, w, e)
+		case .Web:
+			if page := web_find(app, pointed.content.id); page != nil {
+				consumed = web_wheel(app, w, page, pointed, e)
+			}
+		case .Neovim: consumed = neovim_wheel(app, w, pointed, e)
 		case .Settings, .Markdown, .Changes, .Terminal:
 		}
 	}
@@ -557,7 +560,7 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 	case .Changes:
 		_ = changes_wheel(app, w, f32(e.x), f32(e.y), rows, columns, e.modifiers)
 	case .Terminal:
-		if entry := pane_at(app, w, e.x, e.y); entry != nil {
+		if entry := pane_at(app, w, pointed.content, shown); entry != nil {
 			term.scroll(entry.session, rows, e.modifiers, f32(e.x), f32(e.y))
 			w.dirty = true
 		}

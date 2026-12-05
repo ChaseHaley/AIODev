@@ -1468,11 +1468,10 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 	#partial switch action {
 	case .Copy:
 		if ui.find_has_keyboard(&w.find) {return true}
-		content, focused := window_focused_content(w)
+		content, entry, focused := focused_content_session(app, w)
 		if !focused {return false}
 		switch content.kind {
 		case .Terminal:
-			entry := workspace_session_for_content(app, content)
 			return entry != nil && term.has_selection(entry.session)
 		case .Markdown:
 			return markdown_selected(app, w) != ""
@@ -1482,11 +1481,10 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 		return false
 	case .Restart_Pane:
 		if ui.find_has_keyboard(&w.find) {return false}
-		content, focused := window_focused_content(w)
+		content, entry, focused := focused_content_session(app, w)
 		if !focused {return false}
 		switch content.kind {
 		case .Terminal:
-			entry := workspace_session_for_content(app, content)
 			return entry != nil && entry.status != .Running
 		case .Settings, .Markdown, .Changes, .Web, .Neovim:
 			return false
@@ -1676,10 +1674,9 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	case .Toggle_Changes_Filters:
 		pane := changes_focused(app, w)
 		if pane == nil {return outcome_failure(.Failed, "the focused pane is not Agent changes")}
-		if !action_available(app, w, .Toggle_Changes_Filters) {
+		if !changes_filter_toggle_all(app, w, pane) {
 			return outcome_failure(.Failed, "the filter has no saved filters to turn on or off")
 		}
-		_ = changes_filter_toggle_all(app, w, pane)
 	case .New_Floating:
 		floating_new(app, w)
 	case .Layout_Apply:
