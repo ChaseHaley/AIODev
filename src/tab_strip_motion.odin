@@ -194,11 +194,16 @@ tab_strip_moving :: proc(m: ^Tab_Strip_Motion($Key)) -> bool {
 	return false
 }
 
+// Where a tab `slot` places in, `offset` DIPs past it, draws in `bar`, at `width` per slot.
+tab_strip_place_x :: proc(bar: views.Tab_Bar, slot, width, offset, scale: f32) -> f32 {
+	return bar.x + slot * width + offset * scale
+}
+
 // Where tab `index` draws in `bar`, following its motion.
 tab_strip_motion_x :: proc(m: ^Tab_Strip_Motion($Key), bar: views.Tab_Bar, index: int, scale: f32) -> f32 {
 	slot := index >= 0 && index < len(m.tab_positions) ? m.tab_positions[index].value : f32(index)
 	offset := index >= 0 && index < len(m.tab_offsets) ? m.tab_offsets[index].value : 0
-	return bar.x + slot * bar.tab_width + offset * scale
+	return tab_strip_place_x(bar, slot, bar.tab_width, offset, scale)
 }
 
 // Draws the selected tab's underline: sliding to its slot, or under it at `x` while tabs move, raised with

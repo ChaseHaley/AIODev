@@ -76,10 +76,10 @@ tab_strip_x :: proc(w: ^Window, bar: views.Tab_Bar, index: int) -> f32 {
 		}
 		slot_from, slot_to := ends(w.tab_positions[index])
 		offset_from, offset_to := ends(w.tab_offsets[index])
-		from := slot_from * width.from + offset_from * w.scale
-		to := slot_to * width.target + offset_to * w.scale
+		from := tab_strip_place_x(bar, slot_from, width.from, offset_from, w.scale)
+		to := tab_strip_place_x(bar, slot_to, width.target, offset_to, w.scale)
 		pace := (width.value - width.from) / (width.target - width.from)
-		return bar.x + from + (to - from) * pace
+		return from + (to - from) * pace
 	}
 	return tab_strip_motion_x(&w.tab_strip, bar, index, w.scale)
 }
