@@ -1,5 +1,6 @@
 package main
 
+import "aio:argv"
 import "aio:cli_protocol"
 import "cosmos:platform"
 import "core:fmt"
@@ -60,18 +61,20 @@ app_update_start :: proc(app: ^App) {
 		notify(app, .Error, "Could not start the update.")
 		return
 	}
-	line := strings.builder_make(context.temp_allocator)
 	// By path, so no other powershell.exe is found first. Windows PowerShell's default policy refuses
 	// every script file, so this one run bypasses it; the user's policy is unchanged.
-	argument_write(&line, fmt.tprintf(`%s\System32\WindowsPowerShell\v1.0\powershell.exe`, system_root))
-	strings.write_string(&line, " -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ")
-	argument_write(&line, script)
-	strings.write_string(&line, " -Log ")
-	argument_write(&line, log_path)
-	if cli_protocol.BUILD_VERSION != "" {
-		fmt.sbprintf(&line, " -RunningVersion %s", cli_protocol.BUILD_VERSION)
+	powershell := fmt.tprintf(`%s\System32\WindowsPowerShell\v1.0\powershell.exe`, system_root)
+	args := make([dynamic]string, 0, 11, context.temp_allocator)
+	append(&args, powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	append(&args, "-Log", log_path)
+	if cli_protocol.BUILD_VERSION != "" {append(&args, "-RunningVersion", cli_protocol.BUILD_VERSION)}
+	line, line_error := argv.join(args[:], context.temp_allocator)
+	if line_error != nil {
+		delete(log_path)
+		notify(app, .Error, "Could not start the update.")
+		return
 	}
-	run := platform.program_run_start(&app.platform, strings.to_string(line), directory)
+	run := platform.program_run_start(&app.platform, line, directory)
 	if run == nil {
 		delete(log_path)
 		notify(app, .Error, "Could not start the update.")

@@ -157,14 +157,6 @@ app_relaunch :: proc(options: instance.Options) {
 	if !platform.open_program(command_line, directory) {log.error("restarting AIODev failed")}
 }
 
-// Writes a quoted command-line argument. A path holds no quotes, but backslashes before the closing quote
-// would escape it unless doubled.
-@(private)
-argument_write :: proc(b: ^strings.Builder, argument: string) {
-	trailing := len(argument) - len(strings.trim_right(argument, `\`))
-	fmt.sbprintf(b, `"%s%s"`, argument, argument[len(argument) - trailing:])
-}
-
 @(private, require_results)
 file_logger_create :: proc(
 	paths: instance.Paths,
