@@ -99,7 +99,7 @@ lua_keys_apply_rebuilds_the_keymap_and_reports_each_bad_declaration_at_its_line 
 	if testing.expectf(t, len(diagnostics) == 4, "diagnostics: %v", diagnostics[:]) {
 		unknown := diagnostics[0]
 		testing.expect_value(t, unknown.line, 4)
-		testing.expect_value(t, unknown.key, "init.lua")
+		testing.expect_value(t, unknown.file, "init.lua")
 		testing.expect(t, strings.contains(unknown.message, "no.such_command"))
 		testing.expect(t, strings.contains(unknown.message, "Ctrl+Q"))
 		sequence := diagnostics[1]
@@ -107,13 +107,13 @@ lua_keys_apply_rebuilds_the_keymap_and_reports_each_bad_declaration_at_its_line 
 		testing.expect(t, strings.contains(sequence.message, "Ctrl+B>"))
 		fields := diagnostics[2]
 		testing.expect_value(t, fields.line, 8)
-		testing.expect_value(t, fields.key, "keys.lua")
+		testing.expect_value(t, fields.file, "keys.lua")
 		testing.expect(t, strings.contains(fields.message, "Ctrl+B>D"))
 		testing.expect_value(t, fields.kind, settings.Diagnostic_Kind.Invalid_Value)
 		warning := diagnostics[3]
 		testing.expect_value(t, warning.kind, settings.Diagnostic_Kind.Shortcut_Warning)
 		testing.expect_value(t, warning.line, 6)
-		testing.expect_value(t, warning.key, "init.lua")
+		testing.expect_value(t, warning.file, "init.lua")
 		testing.expect(t, strings.contains(warning.message, "init.lua:6"))
 		testing.expect(t, strings.contains(warning.message, "settings"))
 		testing.expect(t, !strings.contains(warning.identity, "init.lua:6"), "moving the line keeps the warning")
