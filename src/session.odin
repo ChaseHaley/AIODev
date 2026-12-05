@@ -370,8 +370,7 @@ update_sessions :: proc(app: ^App) {
 			pane_titles_changed(app, {.Terminal, entry.id})
 		}
 		if term.take_program_status_change(s) {
-			workspace_status_changed = true
-			status_changed(app, entry)
+			status_fanout(app, entry)
 		}
 		program_resume_reports(app, entry)
 		if term.take_shell_mode_change(s) {

@@ -385,8 +385,7 @@ neovim_status_name :: proc(pane: ^Neovim_Pane) {
 @(private = "file")
 neovim_status_changed :: proc(app: ^App, pane: ^Neovim_Pane) {
 	if !term.take_program_status_change(pane.status.session) {return}
-	status_changed(app, &pane.status)
-	status_workspaces_changed(app)
+	status_fanout(app, &pane.status)
 }
 
 // The name of the file Neovim is editing, or the one the pane opens before Neovim starts; else Neovim's

@@ -9,7 +9,6 @@ import "aio:term"
 import "aio:views"
 import "core:fmt"
 import "core:log"
-import "core:strings"
 import "core:time"
 import "cosmos:ui"
 import "cosmos:host"
@@ -65,15 +64,17 @@ status_refresh :: proc(app: ^App, entry: ^Session_Entry) {
 	term.destroy_program_status(previous)
 }
 
-// The fanout of a program status change in one pane, a session's or a Neovim pane's status store.
+// The fanout of a program status change in one pane, a session's or a Neovim pane's status store,
+// with the overviews that follow it.
 @(private)
-status_changed :: proc(app: ^App, entry: ^Session_Entry) {
+status_fanout :: proc(app: ^App, entry: ^Session_Entry) {
 	status_refresh(app, entry)
 	status_settle(app, entry)
 	mark_all_dirty(app)
+	status_workspaces_changed(app)
 }
 
-// The overviews that follow a program status change in any pane.
+// The overviews that show what the panes report: a program status change's, and a shell status's.
 @(private)
 status_workspaces_changed :: proc(app: ^App) {
 	workspace_picker_status_changed(app)
@@ -485,14 +486,6 @@ status_pane_of :: proc(
 		read_at = entry.status_read_at,
 		watched = status_watched(app, entry),
 	}
-}
-
-// The last folder of a directory, or "" for none.
-@(require_results)
-folder_name :: proc(directory: string) -> string {
-	path := strings.trim_right(directory, `\/`)
-	if index := strings.last_index_any(path, `\/`); index >= 0 {return path[index + 1:]}
-	return path
 }
 
 // One pane's records that settings show, with what an overview names and places them by. The

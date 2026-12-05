@@ -9,7 +9,6 @@ import "aio:views"
 import "core:fmt"
 import "core:math"
 import "core:slice"
-import "core:time"
 import "cosmos:ui"
 import "cosmos:host"
 
@@ -39,20 +38,6 @@ Status_Overview :: struct {
 	using panel: Status_Panel,
 	inbox:       Maybe(Status_Inbox),
 	pill_hover:  bool,
-}
-
-@(private)
-status_age :: proc(at, now: time.Time) -> string {
-	seconds := int(time.duration_seconds(time.diff(at, now)))
-	switch {
-	case seconds < 60:
-		return fmt.tprintf("%ds", max(0, seconds))
-	case seconds < 3600:
-		return fmt.tprintf("%dm", seconds / 60)
-	case seconds < 86400:
-		return fmt.tprintf("%dh", seconds / 3600)
-	}
-	return fmt.tprintf("%dd", seconds / 86400)
 }
 
 // Rows the user has read go quiet, except blocked work, which still waits for them.
