@@ -182,10 +182,10 @@ target_open_link :: proc(
 	same_document: bool,
 ) {
 	target, link_heading := target_from_link(link, path, buffer)
-	if file, local := target.(File_Target); local && document_same(file.path, path) {
+	if file, local := target.(File_Target); local && path != "" && document_same(file.path, path) {
 		return link_heading, true
 	}
-	target_open(app, w, target)
+	target_open(app, w, target, link_heading)
 	return "", false
 }
 
