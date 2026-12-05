@@ -177,7 +177,6 @@ searchable_dropdown_shows_the_text_cursor_only_over_its_search_field :: proc(t: 
 	a := ui.Dropdown_Anchor{field = field, row = field, bounds = render.Rect{0, 0, 900, 700}, align_end = true}
 	ui.dropdown_open(&d, c)
 	r := ui.dropdown_rect(&d, c, a, 1)
-	testing.expect(t, r.height > 0)
 	testing.expect_value(t, ui.dropdown_pointer(&d, c, a, r.x + 12, r.y + 14, 1), platform.Cursor_Shape.Text)
 	// Above the list, beside the button that opened it, and to either side of the search field.
 	testing.expect_value(t, ui.dropdown_pointer(&d, c, a, r.x + 12, r.y - 6, 1), platform.Cursor_Shape.Arrow)

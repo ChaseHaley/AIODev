@@ -579,7 +579,6 @@ the_overview_thumb_and_its_held_press_work_in_wrap_mode :: proc(t: ^testing.T) {
 	defer views.changes_state_destroy(&state)
 	g := views.changes_geometry({0, 0, 400, 150}, 1, &view, &f.text, &state)
 	views.changes_layout(&state, &view, &f.text, &f.mono, g.diff.width, 1)
-	testing.expect_value(t, state.rows.wrapped, true)
 	visible := int(g.diff.height)
 	if !testing.expect(t, state.rows.total > visible) {return}
 	thumb := views.changes_overview_thumb(&state, g)

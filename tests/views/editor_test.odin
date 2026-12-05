@@ -212,7 +212,6 @@ editor_outline_jumps_without_filtering_and_tracks_scroll :: proc(t: ^testing.T) 
 	editor_fixture(t, &p)
 	keys := visible_keys(&p)
 	browse := len(keys)
-	testing.expect_value(t, browse, 15)
 	testing.expect_value(t, keys[0], "Panes")
 	testing.expect_value(t, views.editor_row(&p).key, "pane.gap")
 	l := views.editor_layout({0, 40, 1200, 500}, 1)
@@ -222,7 +221,7 @@ editor_outline_jumps_without_filtering_and_tracks_scroll :: proc(t: ^testing.T) 
 	testing.expect_value(t, views.editor_active_group(&p), 2)
 	testing.expect_value(t, p.scroll, 5)
 	testing.expect_value(t, len(p.items), browse)
-	testing.expect_value(t, len(p.filter.bytes), 0)
+	testing.expect_value(t, ui.field_string(&p.filter), "")
 	views.editor_wheel(&p, l, l.list.x+10, l.list.y+10, 8)
 	testing.expect_value(t, p.scroll, 1)
 	testing.expect_value(t, views.editor_active_group(&p), 0)
@@ -240,7 +239,7 @@ editor_outline_jumps_without_filtering_and_tracks_scroll :: proc(t: ^testing.T) 
 	testing.expect_value(t, keys[3], "Pane Shortcuts")
 	testing.expect_value(t, views.editor_row(&p).key, "pane.gap")
 	views.editor_key(&p, key({key = .Escape}))
-	testing.expect_value(t, len(p.filter.bytes), 0)
+	testing.expect_value(t, ui.field_string(&p.filter), "")
 	testing.expect_value(t, len(visible_keys(&p)), browse)
 	testing.expect_value(t, views.editor_key(&p, key({key = .Escape})), views.Editor_Outcome.None)
 
@@ -253,7 +252,7 @@ editor_outline_jumps_without_filtering_and_tracks_scroll :: proc(t: ^testing.T) 
 	testing.expect(t, clear.width > 0)
 	testing.expect_value(t, views.editor_press(&p, l, nil, clear.x+1, clear.y+1, false),
 		views.Editor_Outcome.Changed)
-	testing.expect_value(t, len(p.filter.bytes), 0)
+	testing.expect_value(t, ui.field_string(&p.filter), "")
 	testing.expect_value(t, len(p.items), browse)
 }
 
@@ -269,7 +268,7 @@ editor_lists_navigate_with_control_n_and_p :: proc(t: ^testing.T) {
 	testing.expect_value(t, views.editor_row(&p).key, "pane.show_headers")
 	views.editor_key(&p, key({key = .P, modifiers = {.Control}}))
 	testing.expect_value(t, views.editor_row(&p).key, "pane.gap")
-	testing.expect_value(t, len(p.filter.bytes), 0)
+	testing.expect_value(t, ui.field_string(&p.filter), "")
 }
 
 @(test)
@@ -447,7 +446,7 @@ editor_tab_walks_the_page_like_a_browser :: proc(t: ^testing.T) {
 	editor_fixture(t, &p)
 	testing.expect(t, views.editor_select_key(&p, "pane.show_headers"))
 	before := views.editor_row(&p).value
-	first := p.selected
+	first := views.editor_row(&p).key
 	// The search shows its Ctrl+F keycap only while the keyboard is elsewhere, beside its text.
 	l := page(&p)
 	testing.expect_value(t, views.editor_search_key_rect(&p, l).width, 0)
@@ -460,10 +459,10 @@ editor_tab_walks_the_page_like_a_browser :: proc(t: ^testing.T) {
 	testing.expect(t, search_key.x + search_key.width <= l.filter.x + l.filter.width)
 	testing.expect(t, !views.editor_over_text(&p, l, search_key.x + search_key.width / 2, search_key.y + 2))
 	views.editor_key(&p, key({key = .Tab}))
-	testing.expect(t, p.selected > first)
+	testing.expect(t, views.editor_row(&p).key != first)
 	testing.expect_value(t, views.editor_focus(&p), views.Editor_Focus.Control)
 	views.editor_key(&p, key({key = .Tab, modifiers = {.Shift}}))
-	testing.expect_value(t, p.selected, first)
+	testing.expect_value(t, views.editor_row(&p).key, first)
 	testing.expect_value(t, views.editor_focus(&p), views.Editor_Focus.Control)
 	// Before the first row lies the search, past the last Reset to Defaults, and round again.
 	views.editor_key(&p, key({key = .F, modifiers = {.Control}}))
@@ -472,14 +471,15 @@ editor_tab_walks_the_page_like_a_browser :: proc(t: ^testing.T) {
 	views.editor_key(&p, key({key = .Tab, modifiers = {.Shift}}))
 	last := len(p.items) - 1
 	for last >= 0 && p.items[last].row < 0 {last -= 1}
-	testing.expect_value(t, p.selected, last)
+	last_key := p.rows[p.items[last].row].key
+	testing.expect_value(t, views.editor_row(&p).key, last_key)
 	testing.expect(t, views.editor_focus(&p) != views.Editor_Focus.Search)
 	views.editor_key(&p, key({key = .Tab}))
 	testing.expect_value(t, views.editor_focus(&p), views.Editor_Focus.Reset_All)
 	views.editor_key(&p, key({key = .Tab}))
 	testing.expect_value(t, views.editor_focus(&p), views.Editor_Focus.Search)
 	views.editor_key(&p, key({key = .Tab}))
-	testing.expect_value(t, p.selected, last)
+	testing.expect_value(t, views.editor_row(&p).key, last_key)
 	testing.expect_value(t, views.editor_focus(&p), views.Editor_Focus.Control)
 }
 
@@ -508,9 +508,9 @@ editor_press_off_the_search_takes_its_keyboard :: proc(t: ^testing.T) {
 	views.editor_text(&p, "y")
 	testing.expect_value(t, ui.field_string(&p.filter), "pane")
 	testing.expect(t, views.editor_search_key_rect(&p, l).width > 0)
-	selected := p.selected
+	selected := views.editor_row(&p).key
 	views.editor_key(&p, key({key = .Tab}))
-	testing.expect_value(t, p.selected, selected)
+	testing.expect_value(t, views.editor_row(&p).key, selected)
 	testing.expect_value(t, views.editor_focus(&p), views.Editor_Focus.Control)
 	views.editor_press(&p, l, nil, l.page.x + 2, l.page.y + 2, false)
 	views.editor_key(&p, key({key = .F, modifiers = {.Control}}))

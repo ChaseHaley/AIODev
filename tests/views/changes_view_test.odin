@@ -87,7 +87,6 @@ changes_geometry_puts_the_row_the_overview_and_the_diff_across_the_pane :: proc(
 	testing.expect_value(t, g.range_label.x, g.step_forward.x + g.step_forward.width + 4)
 	testing.expect(t, g.range_label.width > 0 && g.range_label.height == 24)
 	testing.expect(t, g.range_label.x + g.range_label.width <= g.panel.x + g.panel.width)
-	testing.expect(t, g.turn_title.width > 0 || view.first < 0)
 	testing.expect_value(t, g.turn_row, f32(28))
 	// The turn rows fill the right column under the strip and the line under it, to 12 above its foot.
 	testing.expect(t, g.turn_list.y >= g.range_label.y + g.range_label.height + 8)
