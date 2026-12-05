@@ -8,7 +8,6 @@ import "cosmos:host"
 BUILD_INFO_TEXT :: cli_protocol.APP_NAME + " | Revision: " +
 	cli_protocol.BUILD_ID + " | Build: " + cli_protocol.BUILD_KIND
 
-// Shown as long as an error notice.
 show_build_info :: proc(app: ^App) {
 	key := u32(Notice_Key.Build_Info)
 	duration := ERROR_NOTICE_DURATION

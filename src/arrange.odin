@@ -50,7 +50,6 @@ pane_carry_tears_off :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry) -> bool 
 		pane_window_source_can_lose(app, carry.source, carry.node, carry.span, carry.place_id)
 }
 
-// The active pane drag in w, or nil.
 @(private)
 pane_drag_state :: proc(w: ^Window) -> (^Drag_Active, ^Pane_Carry) {
 	a := drag_active(w)
@@ -65,8 +64,6 @@ pane_drag_show_source :: proc(app: ^App, w: ^Window, source: ^Tab) {
 	for tab, i in w.workspace.tabs {if tab == source {tab_select(app, w, i, .Preserve_Marks); break}}
 }
 
-// Shows the tabs the drag found: the source's in its own window, and the original one in the window it
-// visits.
 @(private)
 pane_drag_restore :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry) {
 	visit := carry.visit
@@ -96,7 +93,6 @@ pane_drag_cancel :: proc(app: ^App, w: ^Window) {
 	pane_drag_restore(app, w, &a.carry.(Pane_Carry))
 }
 
-// The edge of `r` nearest to the point, as the side the dragged pane will take.
 @(private)
 nearest_side :: proc(r: layout.Rect, x, y: f32) -> layout.Direction {
 	left, right := (x - r.x) / max(1, r.width), (r.x + r.width - x) / max(1, r.width)
@@ -162,7 +158,6 @@ pane_drop_preview :: proc(
 	return result.rect, .Refused
 }
 
-// The tab a pane dropped on New tab would become: a tile at the end of the strip, or a row in the rail.
 @(private)
 pane_new_tab_ghost :: proc(app: ^App, w: ^Window) -> layout.Rect {
 	if w.tabs_horizontal {
@@ -180,8 +175,6 @@ pane_new_tab_ghost :: proc(app: ^App, w: ^Window) -> layout.Rect {
 	}
 }
 
-// The tab a pane dropped among the window's tabs becomes: the gap its drag opens before tab `slot`, a tile
-// of the strip or a row of the rail.
 @(private)
 pane_tab_gap_rect :: proc(app: ^App, w: ^Window, slot: int) -> layout.Rect {
 	place := tab_incoming_place(app, w, slot)
@@ -217,7 +210,6 @@ pane_drag_ghost_shown :: proc(a: ^Drag_Active) -> bool {
 	return false
 }
 
-// The same place to land, whatever the fit.
 @(private)
 pane_destination_same :: proc(a, b: Pane_Destination) -> bool {
 	switch x in a {
@@ -585,7 +577,6 @@ pane_drop_place :: proc(
 						count += 1
 					}
 				}
-				// Reverse so chain[0] is outermost and chain[count-1] is pane.node.
 				for i in 0 ..< count / 2 {
 					chain[i], chain[count - 1 - i] = chain[count - 1 - i], chain[i]
 				}
@@ -696,7 +687,6 @@ pane_drag_hover :: proc(
 	}
 }
 
-// Finishes a header drag; a drop outside another pane leaves the layout unchanged.
 pane_drag_release :: proc(app: ^App, w: ^Window) -> bool {
 	if _, held := pane_drag_grab(w); !held {return false}
 	d := drag_end(w)
@@ -773,7 +763,6 @@ pane_drag_release :: proc(app: ^App, w: ^Window) -> bool {
 	return true
 }
 
-// Tells the user why a released drop moved nothing, once, for the refusals that need saying.
 @(private)
 pane_drop_refused :: proc(app: ^App, fit: Drop_Fit) {
 	switch fit {
@@ -787,7 +776,6 @@ pane_drop_refused :: proc(app: ^App, fit: Drop_Fit) {
 	}
 }
 
-// A rest on another tab switches to it when its moment is up.
 pane_drag_tick :: proc(app: ^App, w: ^Window, now: time.Tick) {
 	at, armed := drag_hover_deadline(w)
 	if !armed || time.tick_diff(now, at) > 0 {return}
@@ -912,7 +900,6 @@ pane_drag_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	return .Ok
 }
 
-// The outline and label of a drop that fits, in the window it lands in.
 @(private)
 drop_outline_draw :: proc(app: ^App, w: ^Window, carry: ^Pane_Carry, opening: bool) -> render.Build_Status {
 	drop, placed := carry.destination.(Pane_Drop)

@@ -23,7 +23,6 @@ Title_Controls :: struct {
 	workspace_motion:               ui.Control_Motion,
 }
 
-// Only the workspace button animates its hover; true when the window must draw again.
 title_controls_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
 	return ui.control_update(&w.workspace_motion, w.workspace_hovered, false, app.animations, frame)
 }
@@ -38,7 +37,6 @@ pane_shows_focus :: proc(w: ^Window, pane: layout.Pane_Rect) -> bool {
 	return w.focused && pane.node == window_tree(w).focus
 }
 
-// The focused pane takes typing unless the palette or the find bar holds the keyboard.
 pane_has_keyboard :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) -> bool {
 	return pane_shows_focus(w, pane) && !palette_active(app, w) && !ui.find_has_keyboard(&w.find)
 }
@@ -54,7 +52,6 @@ window_content_area :: proc(app: ^App, w: ^Window) -> layout.Rect {
 	return window_content_area_in(app, w, w.pane_fill)
 }
 
-// The content area w has when its pane fill is `fill`, which need not be the fill it has now.
 window_content_area_in :: proc(app: ^App, w: ^Window, fill: layout.Pane_Fill) -> layout.Rect {
 	if fill == .Screen {return {0, 0, f32(w.width), f32(w.height)}}
 	r := views.pane_area(
@@ -94,8 +91,7 @@ window_stack_frame :: proc(app: ^App, w: ^Window) -> layout.Stack_Frame {
 	return {strip = views.PLACE_STRIP_HEIGHT * w.scale, inset = window_gap(app, w)}
 }
 
-// Draws the pane borders the panes share, then the title bar, which it notes for the panes' motion, so a
-// pane growing over it can keep showing it beneath until covered.
+// A pane growing over the title bar can keep showing it beneath until covered.
 window_chrome_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	borders := render.draw_mark(&w.list)
 	window_shared_borders(app, w)
@@ -194,7 +190,6 @@ dock_edge_bars :: proc(w: ^Window) -> []layout.Edge {
 	return w.dock_edges.bars[:w.dock_edges.count]
 }
 
-// Leaves out the side of a pane rectangle `r` that touches `bar`, whose shared border draws it.
 @(private = "file")
 card_clip_shared :: proc(clip: ^render.Rect, r: layout.Rect, bar: layout.Edge, edge: f32) {
 	leading, trailing := bar_adjacent(r, bar)
@@ -281,8 +276,6 @@ window_shared_border :: proc(app: ^App, w: ^Window, bar: layout.Edge) -> bool {
 	}
 	return true
 }
-
-// The native caption buttons as a pointer surface; pointer_surfaces composes them.
 
 @(private)
 caption_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {

@@ -59,7 +59,6 @@ Changes_Comment :: struct {
 Changes_Comments :: struct {
 	items:     [dynamic]Changes_Comment,
 	selection: views.Changes_Selection,
-	// The flat line a selection extends from.
 	anchor:    int,
 	dragging:  bool,
 	// The cell side by side the selection's press was in, which the selection and a note made on it carry.
@@ -109,7 +108,6 @@ Changes_Text_Point :: struct {
 @(private = "file")
 CHANGES_SEND_CHECK :: 500 * time.Millisecond
 
-// How many characters of a partial selection the message quotes after its line range.
 @(private = "file")
 CHANGES_EXCERPT_RUNES :: 100
 
@@ -175,7 +173,6 @@ changes_range_fit :: proc(
 	return true, low, high
 }
 
-// How many diff lines flat lines `first..last` of `file` are, not counting "no newline" markers.
 @(private = "file", require_results)
 changes_span_lines :: proc(file: turns.Diff_File, first, last: int) -> (count: int) {
 	flat := 0
@@ -196,7 +193,6 @@ changes_clone :: proc(s: string, failed: ^bool) -> string {
 	return cloned
 }
 
-// The text of flat line `flat` of `file` when it belongs to a selection or note made in `half`.
 @(private = "file", require_results)
 changes_half_text :: proc(
 	file: turns.Diff_File,
@@ -210,7 +206,6 @@ changes_half_text :: proc(
 	return line.text, views.changes_half_has(half, line.kind)
 }
 
-// Works out what the view shows of `item`'s partial range in `files`, once per diff.
 @(private = "file")
 changes_item_fit :: proc(files: []turns.Diff_File, item: ^Changes_Comment) {
 	item.fit_partial, item.fit_first, item.fit_last = false, 0, 0
@@ -302,8 +297,6 @@ changes_quote :: proc(file: turns.Diff_File, first, last: int, half := views.Cha
 	return strings.to_string(b)
 }
 
-// Where `item`'s lines are in `files`: the file with its path whose lines on its side include its first
-// and last numbers. file = -1 when they are not there.
 @(private = "file", require_results)
 changes_anchor_find :: proc(
 	files: []turns.Diff_File,
@@ -333,8 +326,6 @@ changes_anchor_find :: proc(
 	return -1, 0, 0
 }
 
-// The lines the editor's note is on, as its header names them: those of the note being edited, or of the
-// selection a new note goes on.
 @(private = "file", require_results)
 changes_editor_span :: proc(pane: ^Changes_Pane) -> views.Changes_Span {
 	c := &pane.comments
@@ -399,7 +390,6 @@ changes_comments_sync :: proc(pane: ^Changes_Pane) {
 	}
 }
 
-// Remembers where the selection is by path, side and line numbers.
 @(private = "file")
 changes_selection_hold :: proc(pane: ^Changes_Pane) {
 	c := &pane.comments
@@ -449,7 +439,6 @@ changes_select_line :: proc(pane: ^Changes_Pane, file, line: int, extend: bool) 
 	changes_selection_hold(pane)
 }
 
-// Selects the hunk of `file` whose first flat line is `first`.
 @(private = "file", require_results)
 changes_select_hunk :: proc(pane: ^Changes_Pane, file, first: int) -> bool {
 	c := &pane.comments
@@ -497,8 +486,6 @@ Changes_Note :: struct {
 	label_name, label_colour, label_instruction: string,
 }
 
-// Adds a note of any kind on the selection; the selection ends. A label or a deletion needs no editor, so
-// this is how those are made.
 @(require_results)
 changes_comment_add :: proc(pane: ^Changes_Pane, note: Changes_Note) -> bool {
 	c := &pane.comments
@@ -609,7 +596,6 @@ changes_comment_noun :: proc(count: int) -> string {
 	return count == 1 ? "note" : "notes"
 }
 
-// "<harness> · <pane title>": the program and the pane the notes go to.
 @(private = "file", require_results)
 changes_target_label :: proc(pane: ^Changes_Pane, entry: ^Session_Entry) -> string {
 	b := &pane.comments.target
@@ -687,8 +673,6 @@ changes_press_lines :: proc(pane: ^Changes_Pane, file, line: int, extend: bool, 
 	c.by_text, c.dragging = false, c.selection.active
 }
 
-// Selects the text between the anchor and byte `offset` of flat line `line` of `file`; no text is no
-// selection.
 @(private = "file")
 changes_text_extend :: proc(pane: ^Changes_Pane, file, line, offset: int) {
 	c := &pane.comments
@@ -777,7 +761,6 @@ changes_text_settle :: proc(pane: ^Changes_Pane) {
 	changes_selection_hold(pane)
 }
 
-// Opens the editor on a new comment at the selection, starting with `text` already typed.
 @(private = "file")
 changes_comment_start :: proc(pane: ^Changes_Pane, text: string) {
 	c := &pane.comments
@@ -785,7 +768,6 @@ changes_comment_start :: proc(pane: ^Changes_Pane, text: string) {
 	if c.editing == len(c.items) && text != "" {_ = text_edit_type(&c.buffer, text)}
 }
 
-// The file and flat lines the editor's note is on; false when they are not in the diff.
 @(private = "file", require_results)
 changes_editor_lines :: proc(pane: ^Changes_Pane) -> (file: turns.Diff_File, first, last: int, found: bool) {
 	c := &pane.comments
@@ -801,14 +783,11 @@ changes_editor_lines :: proc(pane: ^Changes_Pane) -> (file: turns.Diff_File, fir
 	return files[at], first, last, true
 }
 
-// The new-side lines of flat lines `first` through `last` of `file` joined by line breaks, which a suggestion
-// replaces, in temporary memory.
 @(private = "file", require_results)
 changes_new_side :: proc(file: turns.Diff_File, first, last: int) -> string {
 	return strings.join(views.changes_new_side(file, first, last), "\n", context.temp_allocator)
 }
 
-// The word that opens a code block of `file`'s lines: its extension, which names its language.
 @(private = "file", require_results)
 changes_fence_language :: proc(file: turns.Diff_File) -> string {
 	path := views.changes_file_path(file)
@@ -817,8 +796,6 @@ changes_fence_language :: proc(file: turns.Diff_File) -> string {
 	return dot > 0 ? name[dot + 1:] : ""
 }
 
-// Applies one of the editor's tools to its text: bold or inline code around the selection, a code block, or
-// the selected lines as an editable replacement.
 @(private = "file")
 changes_editor_tool :: proc(pane: ^Changes_Pane, part: views.Changes_Part) {
 	c := &pane.comments
@@ -839,8 +816,6 @@ changes_editor_tool :: proc(pane: ^Changes_Pane, part: views.Changes_Part) {
 	}
 }
 
-// Adds a label or a deletion on the selection at once, with no editor: the selection ends and the toolbar
-// closes with it.
 @(private = "file")
 changes_note_add :: proc(app: ^App, pane: ^Changes_Pane, note: Changes_Note) {
 	if !changes_comment_add(pane, note) {
@@ -850,8 +825,6 @@ changes_note_add :: proc(app: ^App, pane: ^Changes_Pane, note: Changes_Note) {
 	pane.comments.menu = false
 }
 
-// Adds the label at `index` of the quick labels setting on the selection; a label that is not there adds
-// nothing.
 @(private = "file")
 changes_label_apply :: proc(app: ^App, pane: ^Changes_Pane, index: int) {
 	label, found := views.changes_label_at(app.settings.turns.quick_labels, index)
@@ -868,7 +841,6 @@ changes_label_apply :: proc(app: ^App, pane: ^Changes_Pane, index: int) {
 	)
 }
 
-// Opens the label menu, which closes the pane's other popovers, or closes it.
 @(private = "file")
 changes_label_menu_set :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, open: bool) {
 	c := &pane.comments
@@ -877,21 +849,17 @@ changes_label_menu_set :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, open:
 	c.menu, c.menu_row = open, 0
 }
 
-// Closes the label menu; a press elsewhere than on the toolbar and the menu does it.
 @(private)
 changes_labels_close :: proc(pane: ^Changes_Pane) {
 	pane.comments.menu = false
 }
 
-// Moves the label menu's key row by `step` labels, stopping at the first and the last.
 @(private)
 changes_label_menu_step :: proc(app: ^App, pane: ^Changes_Pane, step: int) {
 	count := views.changes_label_count(app.settings.turns.quick_labels)
 	pane.comments.menu_row = clamp(pane.comments.menu_row + step, 0, max(0, count - 1))
 }
 
-// Whether a press on `part` is on the selection toolbar or its label menu, which a press elsewhere closes
-// the menu around.
 @(private)
 changes_selection_part :: proc(part: views.Changes_Part) -> bool {
 	#partial switch part {
@@ -901,7 +869,6 @@ changes_selection_part :: proc(part: views.Changes_Part) -> bool {
 	return false
 }
 
-// Opens Settings on the quick labels, ending the selection the toolbar was over.
 @(private = "file")
 changes_labels_edit :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	c := &pane.comments
@@ -921,7 +888,6 @@ changes_toolbar_shown :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> boo
 	return changes_geometry_of(app, w, pane, shown).selection_bar.bar.width > 0
 }
 
-// Scrolls the diff so the editor card shows: its bottom in view, and its top too when the card fits.
 @(private = "file")
 changes_editor_reveal :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	shown, found := changes_pane_rect(w, pane.id)
@@ -933,7 +899,6 @@ changes_editor_reveal :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if over > 0 {_ = views.changes_scroll_diff(&pane.state, g, int(min(over, card.y - g.diff.y)))}
 }
 
-// Saves the note being written, unless it is an empty plain comment, which has nothing to save.
 @(private = "file")
 changes_editor_save :: proc(app: ^App, pane: ^Changes_Pane) {
 	if views.changes_editor_can_save(&pane.model.view) {changes_editor_close(app, pane, true)}
@@ -1045,7 +1010,6 @@ changes_comments_release :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if ui.text_area_release(&c.area) || dragged {w.dirty = true}
 }
 
-// The digit a key types, 0 to 9; -1 for any other key.
 @(private = "file", require_results)
 changes_key_digit :: proc(key: input.Key) -> int {
 	if key >= .Digit_0 && key <= .Digit_9 {return int(key) - int(input.Key.Digit_0)}
@@ -1161,7 +1125,6 @@ changes_comments_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, e: inpu
 	return true
 }
 
-// Typed or pasted text goes to the open editor.
 changes_comments_text :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: string) -> bool {
 	c := &pane.comments
 	if c.editing < 0 {return false}
@@ -1169,7 +1132,6 @@ changes_comments_text :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: 
 	return true
 }
 
-// Fills the view's selection, comments, editor and send bar before a frame.
 changes_comments_view :: proc(app: ^App, pane: ^Changes_Pane) {
 	changes_comments_sync(pane)
 	c := &pane.comments

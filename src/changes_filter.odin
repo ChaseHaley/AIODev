@@ -30,7 +30,7 @@ changes_filter_destroy :: proc(f: ^Changes_Filter) {
 	f^ = {}
 }
 
-// Adds the term `word` stands for. A lone `!` is no term.
+// A lone `!` is no term.
 @(private = "file", require_results)
 changes_filter_term_add :: proc(f: ^Changes_Filter, word: string) -> (ok: bool, error: string) {
 	exclude := word[0] == '!'
@@ -134,7 +134,6 @@ changes_filter_shows :: proc(f: ^Changes_Filter, path: string, old_path := "") -
 	return true
 }
 
-// A pane's filter text: what its field holds.
 @(require_results)
 changes_filter_text :: proc(pane: ^Changes_Pane) -> string {
 	return ui.field_string(&pane.filter_editor)
@@ -207,7 +206,6 @@ changes_filter_view :: proc(pane: ^Changes_Pane) {
 	view.filter_on_labels = pane.filter_on_labels
 }
 
-// Shows a file the filter hides, until the filter text changes.
 changes_filter_reveal :: proc(pane: ^Changes_Pane, path: string) {
 	if path in pane.revealed {return}
 	key, err := strings.clone(path)
@@ -216,7 +214,6 @@ changes_filter_reveal :: proc(pane: ^Changes_Pane, path: string) {
 	changes_model_refilter(pane)
 }
 
-// Frees the pane's filter, its field and the files picked past it.
 @(private)
 changes_filter_release :: proc(pane: ^Changes_Pane) {
 	changes_filter_destroy(&pane.filter)

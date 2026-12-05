@@ -16,7 +16,6 @@ Activity_Menu_Kind :: enum u8 {
 	Group,
 }
 
-// What a row of either menu sets: the payload holds the section above the value.
 @(private = "file")
 Activity_Menu_Section :: enum u32 {
 	Heading,
@@ -48,7 +47,6 @@ activity_menu_shown :: proc(w: ^Window, kind: Maybe(Activity_Menu_Kind) = nil) -
 	return shown && (!filtered || menu.kind == want)
 }
 
-// Opens the menu under its header button; the same button closes it again.
 activity_menu_toggle :: proc(app: ^App, w: ^Window, kind: Activity_Menu_Kind, button: render.Rect) {
 	if activity_menu_shown(w, kind) {
 		overlay_close(app, w)
@@ -63,7 +61,6 @@ activity_menu_toggle :: proc(app: ^App, w: ^Window, kind: Activity_Menu_Kind, bu
 	ui.menu_select_edge(menu, false)
 }
 
-// Rebuilds the rows from the settings, keeping the selection, so a toggle shows its new state.
 @(private = "file")
 activity_menu_build :: proc(app: ^App, w: ^Window, kind: Activity_Menu_Kind) -> bool {
 	menu := &w.activity_menu
@@ -191,8 +188,6 @@ when AIO_CONTROL {
 	}
 }
 
-// Activity menu pointer surface
-
 @(private)
 activity_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return activity_menu_shown(w)}
 
@@ -202,8 +197,6 @@ activity_menu_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: inp
 	activity_menus_hover(app, w, &w.activity_menu, e)
 }
 
-// A left press on a row chooses it. A press on the button that opened the menu closes it, as does any
-// other press outside it.
 @(private)
 activity_menu_button :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	if activity_menus_button(app, w, &w.activity_menu, .Activity_Menu, e) {

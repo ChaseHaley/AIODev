@@ -32,7 +32,6 @@ ROLLOUT_SEARCH_DAYS :: 7
 @(private)
 ROLLOUT_SEARCH_INTERVAL :: 30 * time.Second
 
-// The key a new session takes: `wanted` when it is valid and no open session holds it, else a new one.
 @(private, require_results)
 pane_key_claim :: proc(app: ^App, wanted: string) -> (string, bool) {
 	if turns.pane_key_valid(wanted) {
@@ -111,7 +110,6 @@ pane_resume :: proc(app: ^App, entry: ^Session_Entry, line: string) {
 	}
 }
 
-// The harness a program's name or bundled artwork names.
 @(private)
 program_harness :: proc(app: ^App, name: string) -> agent.Harness {
 	if art, found := program_art_find(app, name); found {
@@ -317,7 +315,6 @@ agent_records_prune :: proc(app: ^App) {
 @(private)
 HOOK_TIMEOUT_SECONDS :: 10
 
-// How installing one harness's hook went.
 @(private)
 Hook_Outcome :: enum u8 {
 	Added,

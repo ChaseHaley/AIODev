@@ -67,7 +67,6 @@ outcome_failure :: proc(status: cli_protocol.Status, message: string) -> Outcome
 	return {status = status, message = message}
 }
 
-// Shows a control target's tab in the window showing its workspace.
 @(private, require_results)
 control_show :: proc(app: ^App, target: Pane_Target) -> (^Window, Outcome) {
 	window := window_for_workspace(app, target.workspace)
@@ -90,7 +89,6 @@ control_focus :: proc(app: ^App, target: Pane_Target, action: Action) -> (^Windo
 	return command_window(app, window, action), {}
 }
 
-// A pane's status, or how it ended when it has closed since.
 @(private)
 control_pane_status :: proc(
 	app: ^App,
@@ -109,7 +107,6 @@ control_pane_status :: proc(
 	return {payload = Outcome_Pane_Status(reports[0])}
 }
 
-// Focuses a pane and brings its window forward; a linked pane's own window takes the focus instead.
 @(private)
 control_pane_focus :: proc(app: ^App, target: Pane_Target) -> Outcome {
 	window, failure := control_show(app, target)
@@ -225,7 +222,6 @@ workspace_target_resolve :: proc(app: ^App, text: string) -> (^Workspace, Outcom
 	return nil, outcome_failure(.Target, fmt.tprintf("workspaces %v share that name; pass an id", ids[:]))
 }
 
-// Plain decimal digits that fit a pane id; anything else is a pane name.
 @(private, require_results)
 pane_id_parse :: proc(text: string) -> (u32, bool) {
 	if text == "" || len(text) > 10 {return 0, false}
@@ -322,8 +318,6 @@ pane_placer_make :: proc(app: ^App, w: ^Window) -> Pane_Placer {
 	return {w = w, g = window_geometry(app, w, .None), rects = rects, placed = -1}
 }
 
-// Where the split view puts `pane`; nil when nothing is placed or the pane is not, as a pane in a linked
-// window or hidden behind another tab.
 @(private, require_results)
 pane_placer_rect :: proc(
 	placer: ^Pane_Placer,
@@ -379,8 +373,6 @@ PANE_STATUS := [term.Status_Kind]cli_protocol.Pane_Status {
 	.Failed  = .Failed,
 }
 
-// How a pane named by id, or the caller's own, ended after it closed: exited or failed with its
-// program, or closed while the program still ran.
 @(private)
 closed_pane_report :: proc(app: ^App, text: string, caller: u32) -> (cli_protocol.Pane_Report, bool) {
 	id: u32
@@ -404,7 +396,6 @@ closed_pane_report :: proc(app: ^App, text: string, caller: u32) -> (cli_protoco
 	return report, true
 }
 
-// Every tab in workspace order.
 @(private)
 tab_reports :: proc(app: ^App) -> []cli_protocol.Tab_Report {
 	reports := make([dynamic]cli_protocol.Tab_Report, context.temp_allocator)
@@ -488,7 +479,6 @@ text_tail :: proc(text: string, lines, max_bytes: int) -> string {
 	return tail
 }
 
-// Types text into the pane's program, then presses Enter when asked, as a person at the keyboard would.
 @(private)
 pane_send :: proc(entry: ^Session_Entry, text: string, enter: bool) -> Outcome {
 	if entry == nil {return outcome_failure(.Failed, "that pane does not show a terminal")}
@@ -652,7 +642,6 @@ control_split :: proc(
 	return control_created(app, shown, id, invocation.name)
 }
 
-// A shell floating above the target pane's tab, in the target's directory unless one is given.
 @(private)
 control_floating_new :: proc(
 	app: ^App,
@@ -754,7 +743,6 @@ control_created :: proc(app: ^App, w: ^Window, id: u32, name: string) -> Outcome
 	return result
 }
 
-// Every command with its usage, or one command's help when `name` is given.
 @(private)
 command_catalogue :: proc(app: ^App, name: string) -> Outcome {
 	if name != "" {
@@ -802,7 +790,6 @@ command_help :: proc(app: ^App, command: ^commands.Command) -> cli_protocol.Comm
 	return {command.name, command.title, usage, command.summary, options[:]}
 }
 
-// Adds the ids of the profiles that can launch, in settings order, and the default one.
 @(private)
 profile_help :: proc(profiles: ^settings.Profiles, option: ^cli_protocol.Option_Report) {
 	order := make([]int, len(profiles.items), context.temp_allocator)

@@ -9,13 +9,11 @@ import "core:log"
 import "core:slice"
 import "core:strings"
 
-// One side of a binding conflict and the source line that supplied its effective shortcut.
 Binding_Source :: struct {
 	name, title: string,
 	line:        int,
 }
 
-// Both sides of a rejected shortcut, with the effective source line for each.
 Binding_Conflict :: struct {
 	shortcut:    input.Shortcut,
 	leader_text: string,
@@ -32,7 +30,7 @@ Binding_Issue_Kind :: enum {
 	Leader_Prefix,
 }
 
-// One binding setting that could not apply. Conflicts carry both sides so callers never parse text.
+// Conflicts carry both sides so callers never parse text.
 Binding_Issue :: struct {
 	kind:        Binding_Issue_Kind,
 	severity:    settings.Diagnostic_Kind,
@@ -49,7 +47,6 @@ Binding_Report :: struct {
 	leader: Maybe(input.Shortcut),
 }
 
-// Applies the file's overrides and leader policy to the registry, then reports what happened.
 // Origins are the effective ones: a rejected override leaves its command on defaults.
 @(require_results)
 binding_report :: proc(
@@ -291,7 +288,6 @@ binding_issue_identity :: proc(issue: Binding_Issue, path: string) -> string {
 	)
 }
 
-// A source line, or "defaults" when the effective shortcut is built in.
 @(require_results)
 binding_origin :: proc(path: string, line: int) -> string {
 	return commands.binding_source_text(binding_file_name(path), line)

@@ -19,7 +19,6 @@ _ :: filepath
 _ :: strings
 
 // Pixel evidence: render the last built frame offscreen, then write or compare its pixels.
-// The renderer lives in capture_windows.odin so the verification protocol stays free of graphics.
 
 when AIO_CONTROL {
 	// evidence_region resolves a request region to client pixels. Cells go through verify_grid, the

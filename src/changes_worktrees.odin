@@ -47,7 +47,6 @@ changes_worktree_folder :: proc(path, branch, main: string) -> string {
 	return strings.equal_fold(changes_worktree_name(path, main), last) ? "" : folder
 }
 
-// How many files a worktree has for the scope as its diff shows them; -1 until counted.
 @(require_results)
 changes_worktree_files :: proc(
 	counts: turns.Status_Counts, counted: bool, scope: views.Changes_Scope,
@@ -79,7 +78,6 @@ changes_worktree_group :: proc(
 	return .Other
 }
 
-// When a worktree was last active: its agent's last change or its branch tip's commit, the later.
 @(private = "file", require_results)
 changes_worktree_recent :: proc(worktree: ^Changes_Worktree) -> i64 {
 	return max(worktree.agent, worktree.branch != "" ? worktree.tip : 0)
@@ -100,7 +98,6 @@ changes_worktrees_release :: proc(model: ^Changes_Model) {
 	model.worktree_other, model.worktree_follow = 0, -1
 }
 
-// Keeps a copy of a git scope result's worktrees, named, and lists them.
 changes_worktrees_set :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	model := &pane.model
 	changes_worktrees_release(model)
@@ -160,7 +157,6 @@ changes_worktrees_age :: proc(app: ^App, pane: ^Changes_Pane) -> bool {
 	return true
 }
 
-// Works out each worktree's row for the pane's scope at the wall clock's time and lists them.
 changes_worktrees_list :: proc(app: ^App, pane: ^Changes_Pane) {
 	model := &pane.model
 	wall := host.clock_wall(&app.clock)
@@ -185,7 +181,6 @@ changes_worktrees_list :: proc(app: ^App, pane: ^Changes_Pane) {
 	changes_worktrees_relist(pane)
 }
 
-// Lists the worktrees again for the search and the fold, keeping the keys' highlight on a listed row.
 changes_worktrees_relist :: proc(pane: ^Changes_Pane) {
 	model := &pane.model
 	temp := context.temp_allocator
@@ -252,7 +247,6 @@ changes_worktrees_order :: proc(
 	return
 }
 
-// Points the view at the worktrees the model keeps, the list, and the pane's search, highlight and pick.
 changes_worktrees_view :: proc(pane: ^Changes_Pane) {
 	model, view := &pane.model, &pane.model.view
 	view.worktree_rows, view.worktree_list = model.worktree_rows[:], model.worktree_list[:]
@@ -267,7 +261,6 @@ changes_worktrees_view :: proc(pane: ^Changes_Pane) {
 	}
 }
 
-// Shows the worktree at `path`, or follows the agent for "". Asks again when it changed.
 changes_worktree_pick :: proc(app: ^App, pane: ^Changes_Pane, path: string) {
 	if path == pane.worktree_pick {return}
 	cloned := strings.clone(path)
@@ -276,7 +269,6 @@ changes_worktree_pick :: proc(app: ^App, pane: ^Changes_Pane, path: string) {
 	changes_model_changed(app, pane)
 }
 
-// The worktree listed at `listed`, nil when there is none.
 @(require_results)
 changes_worktree_listed :: proc(pane: ^Changes_Pane, listed: int) -> ^Changes_Worktree {
 	model := &pane.model
@@ -284,7 +276,6 @@ changes_worktree_listed :: proc(pane: ^Changes_Pane, listed: int) -> ^Changes_Wo
 	return &model.worktrees[model.worktree_list[listed]]
 }
 
-// A worktree's tooltip: its absolute path with backslashes and, when merged, what into. In temporary memory.
 @(require_results)
 changes_worktree_tooltip :: proc(pane: ^Changes_Pane, worktree: ^Changes_Worktree) -> string {
 	if worktree == nil {return ""}
@@ -295,7 +286,6 @@ changes_worktree_tooltip :: proc(pane: ^Changes_Pane, worktree: ^Changes_Worktre
 	return fmt.tprintf("%s\nMerged into %s", path, into)
 }
 
-// Shows or hides the worktrees folded under Other worktrees.
 changes_worktree_other_toggle :: proc(pane: ^Changes_Pane) {
 	pane.worktree_other_open = !pane.worktree_other_open
 	changes_worktrees_relist(pane)

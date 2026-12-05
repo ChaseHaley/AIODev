@@ -276,7 +276,6 @@ changes_referenced :: proc(app: ^App, id: u32) -> bool {
 	return false
 }
 
-// Frees panes nothing shows any more and follows the recording setting.
 changes_tick :: proc(app: ^App) {
 	if app.changes_deadline == {} {return}
 	now := host.clock_now(&app.clock)
@@ -336,7 +335,6 @@ changes_open :: proc(app: ^App, w: ^Window, placement := Pane_Placement.Split_Au
 	}
 }
 
-// The work tree the shown diff's paths are relative to; "" until a read has answered.
 @(private)
 changes_worktree :: proc(pane: ^Changes_Pane) -> string {
 	#partial switch result in pane.model.content {
@@ -433,14 +431,12 @@ changes_geometry_of :: proc(
 	return g
 }
 
-// Points the view at the model's agents and worktrees and the pane's searches.
 @(private = "file")
 changes_panel_view :: proc(pane: ^Changes_Pane) {
 	changes_sources_view(pane)
 	changes_worktrees_view(pane)
 }
 
-// Keeps the selection's newest end in the strip of the first window that shows the pane.
 @(private)
 changes_reveal :: proc(app: ^App, pane: ^Changes_Pane) {
 	for w in app.windows {
@@ -462,8 +458,6 @@ CHANGES_FILE_LIST_WIDTH :: f32(420)
 @(private = "file")
 CHANGES_FILE_LIST_ROWS :: 16
 
-// The file list's choices: one per file of the result, searched by path or regular expression, the files
-// the filter hides faded.
 @(private = "file")
 changes_dropdown_choices :: proc(pane: ^Changes_Pane) -> ui.Dropdown_Choices {
 	return {
@@ -482,7 +476,6 @@ changes_dropdown_choices :: proc(pane: ^Changes_Pane) -> ui.Dropdown_Choices {
 	}
 }
 
-// The file list hangs under the files button, right-aligned to it and inside the pane.
 @(private = "file")
 changes_dropdown_anchor :: proc(pane: ^Changes_Pane, g: views.Changes_Geometry) -> ui.Dropdown_Anchor {
 	// The room it may use starts just under the button, so a tall list never flips over the row.
@@ -522,14 +515,11 @@ changes_panel_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	w.dirty = true
 }
 
-// Whether the keys go to the worktrees' search: it was pressed last and a git scope shows it.
 @(private = "file", require_results)
 changes_worktree_keys :: proc(pane: ^Changes_Pane) -> bool {
 	return pane.search_keys == .Worktrees && !views.changes_scope_turns(pane.scope)
 }
 
-// A search changed, the worktrees' or the agents': its list shows the matches from the top, with the keys'
-// highlight on the first while there is a search.
 @(private = "file")
 changes_search_edited :: proc(w: ^Window, pane: ^Changes_Pane, worktrees: bool) {
 	if worktrees {
@@ -546,7 +536,6 @@ changes_search_edited :: proc(w: ^Window, pane: ^Changes_Pane, worktrees: bool) 
 	w.dirty = true
 }
 
-// Types into the search field the keys go to.
 @(private = "file")
 changes_search_type :: proc(w: ^Window, pane: ^Changes_Pane, text: string) {
 	worktrees := changes_worktree_keys(pane)
@@ -554,8 +543,6 @@ changes_search_type :: proc(w: ^Window, pane: ^Changes_Pane, text: string) {
 	if ui.field_text(field, text) == .Edited {changes_search_edited(w, pane, worktrees)}
 }
 
-// Moves the keys' highlight `step` listed rows down (up when negative), over the worktrees or the agents,
-// and keeps it in view.
 @(private = "file")
 changes_search_step :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, worktrees: bool, step: int) {
 	count := worktrees ? len(pane.model.worktree_list) : len(pane.model.agent_list)
@@ -631,8 +618,6 @@ changes_search_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, logical, 
 	return true
 }
 
-// Shows the pane the pane's agent runs in, switching window, workspace and tab as a status list's jump does,
-// and closes the panel.
 @(private = "file")
 changes_go_to_pane :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	entry := turn_entry_find(app, pane.agent.pane_key) if pane.agent.pane_key != "" else nil
@@ -662,8 +647,6 @@ changes_popovers_close :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, keep:
 	if keep != .Labels {changes_labels_close(pane)}
 }
 
-// Opens the file list under the files button when the result has files. Opening closes the other popovers,
-// and keeps the comment being written, as a list opening does.
 @(private = "file")
 changes_files_open :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if pane.state.files_open || len(pane.model.file_labels) == 0 {return}
@@ -701,7 +684,6 @@ changes_tools_close :: proc(w: ^Window, pane: ^Changes_Pane) {
 	w.dirty = true
 }
 
-// Opens the ⋯ menu, closing the other popovers.
 @(private = "file")
 changes_tools_open :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	changes_popovers_close(app, w, pane, .Tools)
@@ -730,7 +712,6 @@ changes_row_button_run :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, butto
 	}
 }
 
-// Runs row `row` of the ⋯ menu, which closes with it.
 @(private = "file")
 changes_tools_row :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, row: int) {
 	changes_tools_close(w, pane)
@@ -788,7 +769,6 @@ changes_list_begin :: proc(app: ^App, pane: ^Changes_Pane) {
 	changes_editor_close(app, pane, true)
 }
 
-// Applies the highlighted choice of the open list: shows that file.
 @(private = "file")
 changes_list_choose :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
 	if index < 0 {return}
@@ -917,7 +897,6 @@ changes_filter_edited :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	layout_state_touch(app)
 }
 
-// Empties the filter, tokens included, so every file shows.
 changes_filter_clear :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if changes_filter_text(pane) == "" {return}
 	_ = ui.field_set(&pane.filter_editor, "")
@@ -1026,7 +1005,6 @@ changes_select :: proc(app: ^App, pane: ^Changes_Pane, g: views.Changes_Geometry
 	_ = views.changes_turn_list_reveal(&pane.state, g, view, index)
 }
 
-// Steps the selection `step` turns older, or newer when negative.
 @(private = "file")
 changes_move :: proc(app: ^App, pane: ^Changes_Pane, g: views.Changes_Geometry, step: int, extend: bool) {
 	view := &pane.model.view
@@ -1076,7 +1054,6 @@ changes_strip_page :: proc(
 	}
 }
 
-// Drives the hover and press fades of every Changes pane in the window.
 @(private)
 changes_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
 	changed := false
@@ -1320,8 +1297,6 @@ changes_wheel :: proc(
 	return true
 }
 
-// Pointer surface
-
 changes_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {
 	shown, found := layout.hit_test(w.panes[:], x, y)
 	return found && shown.content.kind == .Changes
@@ -1336,7 +1311,6 @@ changes_hover_clear :: proc(app: ^App, w: ^Window) {
 	}
 }
 
-// The pointer is off every Agent changes pane.
 changes_leave :: proc(app: ^App, w: ^Window) {
 	changes_hover_clear(app, w)
 }
@@ -1372,7 +1346,6 @@ changes_cursor :: proc(hit: views.Changes_Hit, line_mode: bool) -> platform.Curs
 	return .Arrow
 }
 
-// A held press on the strip or the turn rows extends the selection to the bar or row under the pointer.
 @(private = "file")
 changes_drag_turns :: proc(
 	app: ^App,
@@ -1827,7 +1800,6 @@ changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> b
 	return cleared
 }
 
-// Ends whatever the pointer holds on an Agent changes pane: a press, a drag or the overview strip.
 changes_cancel :: proc(app: ^App, w: ^Window) {
 	w.changes_divider_click = {}
 	_ = changes_release(app, w, {button = .Left})
@@ -1919,7 +1891,6 @@ changes_tooltip_hit :: proc(
 	return
 }
 
-// Whether the point is on the open file list's regular expression toggle.
 @(private = "file", require_results)
 changes_on_regex_toggle :: proc(
 	w: ^Window,
@@ -1932,7 +1903,6 @@ changes_on_regex_toggle :: proc(
 	return render.rect_contains(ui.dropdown_regex_rect(&pane.dropdown, choices, anchor, w.scale), x, y)
 }
 
-// What the control under the point does; the turns name themselves.
 changes_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 	pane, hit, g, listed := changes_tooltip_hit(app, w, x, y)
 	if pane == nil {return ""}

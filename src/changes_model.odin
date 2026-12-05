@@ -82,7 +82,6 @@ changes_hooks_sync :: proc(app: ^App, model: ^Changes_Model) {
 	model.view.hooks_offer = app.hooks_missing
 }
 
-// The turn hooks were installed or changed on disk: the next look re-reads them, and every pane takes it.
 changes_hooks_refresh :: proc(app: ^App) {
 	app.hooks_checked = false
 	for pane in app.changes_panes {changes_hooks_sync(app, &pane.model)}
@@ -116,7 +115,6 @@ changes_notice_of :: proc(
 	return .None, ""
 }
 
-// Where the ids `wanted` sit in `ids`, as the first and last index; -1, -1 when none does.
 @(require_results)
 changes_ids_range :: proc(ids, wanted: []u64) -> (first, last: int) {
 	first, last = -1, -1
@@ -141,7 +139,6 @@ changes_row_id :: proc(model: ^Changes_Model, index: int) -> (u64, bool) {
 	return model.row_ids[index], true
 }
 
-// How long ago a Unix-millisecond time was, as the Activity rows say it, to the minute.
 @(require_results)
 changes_age_text :: proc(at_ms: i64, now: time.Time) -> string {
 	at := time.unix(at_ms / 1000, (at_ms % 1000) * 1_000_000)
@@ -173,7 +170,6 @@ changes_notice_set :: proc(model: ^Changes_Model, notice: views.Changes_Notice, 
 	changes_text_set(&model.view.detail, detail)
 }
 
-// Copies a session's strings; on failure nothing is kept.
 @(require_results)
 changes_session_clone :: proc(session: turns.Session) -> (cloned: turns.Session, ok: bool) {
 	pane_key, pane_error := strings.clone(session.pane_key)
@@ -201,7 +197,6 @@ changes_session_same :: proc(a, b: turns.Session) -> bool {
 	return a.pane_key != "" && a.pane_key == b.pane_key
 }
 
-// The title of the pane an agent runs in, cleaned, while that pane is open; "" and false once it is gone.
 @(private = "file", require_results)
 changes_pane_title :: proc(app: ^App, session: turns.Session) -> (title: string, open: bool) {
 	if session.pane_key == "" {return}
@@ -371,7 +366,6 @@ changes_sources_list :: proc(pane: ^Changes_Pane) {
 	pane.source_highlight = min(pane.source_highlight, len(model.agent_list) - 1)
 }
 
-// Points the view at the agents the model keeps and the list, the search and its highlight the pane keeps.
 changes_sources_view :: proc(pane: ^Changes_Pane) {
 	view := &pane.model.view
 	view.agents, view.agent_rows = pane.model.agent_rows, pane.model.agent_list[:]
@@ -392,7 +386,6 @@ changes_scope_set :: proc(app: ^App, pane: ^Changes_Pane, scope: views.Changes_S
 	changes_model_changed(app, pane)
 }
 
-// Follows another agent and shows its turns.
 changes_agent_set :: proc(app: ^App, pane: ^Changes_Pane, agent: turns.Session) {
 	current := pane.agent
 	unchanged := agent.pane_key == current.pane_key && agent.harness == current.harness &&
@@ -532,7 +525,6 @@ changes_turn_ages_set :: proc(model: ^Changes_Model, rows: []Turn_Row, now: time
 	}
 }
 
-// The file list's row for a file: its status badge, its name and folder, its marks and its counts.
 @(private = "file", require_results)
 changes_file_row :: proc(file: turns.Diff_File, marked, ambiguous: bool) -> ui.Dropdown_Row {
 	path := views.changes_file_path(file)
@@ -638,14 +630,11 @@ changes_view_filter :: proc(pane: ^Changes_Pane) -> bool {
 	return true
 }
 
-// The filter or the files picked past it changed: the view shows what they let through now, and the
-// comments find their lines again.
 changes_model_refilter :: proc(pane: ^Changes_Pane) {
 	if !changes_view_filter(pane) {changes_notice_set(&pane.model, .Failed, "Out of memory.")}
 	changes_comments_reanchor(pane)
 }
 
-// Whether some shown file is expanded, which the fold button reads to collapse rather than expand.
 @(private = "file")
 changes_expanded_sync :: proc(view: ^views.Changes_View) {
 	view.any_expanded = false
@@ -673,8 +662,6 @@ changes_model_fold :: proc(model: ^Changes_Model, index: int) {
 	}
 }
 
-// Folds every file of the result, the ones the filter hides too, or unfolds them all; remembered by path
-// as one fold is.
 changes_model_fold_all :: proc(model: ^Changes_Model, collapse: bool) {
 	view := &model.view
 	for file in model.diff.files {
@@ -755,7 +742,6 @@ changes_fill_query :: proc(
 	changes_notice_set(model, notice, detail)
 }
 
-// Replaces the view's diff with a git scope's, and the agents the panel lists; git scopes list no turns.
 changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	model, view := &pane.model, &pane.model.view
 	changes_view_release(model)
@@ -784,8 +770,6 @@ changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	changes_notice_set(model, notice, detail)
 }
 
-// The index of the pane's own agent among the repository's agents, or -1 while the result lists none of
-// the pane's.
 @(require_results)
 changes_own_agent :: proc(pane: ^Changes_Pane) -> int {
 	for agent, i in pane.model.agents {
@@ -794,7 +778,6 @@ changes_own_agent :: proc(pane: ^Changes_Pane) -> int {
 	return -1
 }
 
-// Drops the content the pane shows, so the next result starts from an empty view.
 @(private = "file")
 changes_model_clear :: proc(pane: ^Changes_Pane) {
 	model, view := &pane.model, &pane.model.view
@@ -827,7 +810,6 @@ changes_model_destroy :: proc(pane: ^Changes_Pane) {
 	model^ = {}
 }
 
-// Stops the pane's git watch on the worker, if it has one.
 changes_model_unwatch :: proc(app: ^App, pane: ^Changes_Pane) {
 	if !pane.model.watching {return}
 	turn_worker_view_unwatch(app, pane.id)
@@ -970,7 +952,6 @@ changes_turns_live :: proc(app: ^App, repositories: []string) {
 	}
 }
 
-// Recording was turned on or off, or recorded turns were deleted.
 changes_recording_changed :: proc(app: ^App) {
 	app.hooks_checked = false
 	for pane in app.changes_panes {

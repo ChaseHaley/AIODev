@@ -28,7 +28,6 @@ Autoscroll_On :: struct {
 	held:      bool,
 	// The pointer left the dead zone while the button was down, so its release ends scrolling.
 	dragged:   bool,
-	// The pointer's height the speed follows, as last sampled.
 	pointer:   f32,
 	// The display time of the last frame that scrolled; zero while the pointer rests in the dead zone.
 	last:      time.Tick,
@@ -54,8 +53,8 @@ autoscroll_active :: proc(w: ^Window) -> bool {
 	return w.autoscroll != nil
 }
 
-// The speed in DIP per second, positive toward the end of the page, for the pointer at `y`. Linear near
-// the dead zone for fine control, then growing with the square of the distance to cross a long page.
+// Linear near the dead zone for fine control, then growing with the square of the distance to cross a
+// long page.
 @(private = "file")
 autoscroll_speed :: proc(w: ^Window, on: Autoscroll_On, y: f32) -> f32 {
 	offset := (y - on.anchor.y) / w.scale
@@ -102,7 +101,6 @@ autoscroll_begin :: proc(app: ^App, w: ^Window, target: Pointer_Target, e: input
 	return true
 }
 
-// Scrolling stops and the pointer takes the shape of whatever it is over.
 @(private)
 autoscroll_end :: proc(app: ^App, w: ^Window) {
 	if w.autoscroll == nil {return}
@@ -168,7 +166,6 @@ autoscroll_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) -> bool {
 	return true
 }
 
-// Moves the pane by the time since the last frame at the pointer's speed; true while it moves.
 @(private)
 autoscroll_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
 	on, ok := &w.autoscroll.(Autoscroll_On)
@@ -232,7 +229,6 @@ autoscroll_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool 
 	return true
 }
 
-// Whether the window draws a frame for scrolling: the pointer is outside the dead zone.
 @(private)
 autoscroll_moving :: proc(w: ^Window) -> bool {
 	on, ok := w.autoscroll.(Autoscroll_On)
@@ -247,7 +243,6 @@ autoscroll_pane :: proc(w: ^Window, content: layout.Content) -> (layout.Pane_Rec
 	return {}, false
 }
 
-// The anchor: a round badge with the scroll mark, where the press was.
 autoscroll_draw :: proc(app: ^App, w: ^Window) {
 	on, ok := w.autoscroll.(Autoscroll_On)
 	if !ok {return}

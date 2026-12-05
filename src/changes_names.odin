@@ -42,7 +42,6 @@ changes_title_error :: proc(title: string) -> string {
 @(private = "file")
 is_digit :: proc(b: u8) -> bool {return b >= '0' && b <= '9'}
 
-// Whether `s` holds `part`, ignoring ASCII case.
 @(private = "file", require_results)
 contains_fold :: proc(s, part: string) -> bool {
 	if len(part) == 0 {return true}
@@ -119,7 +118,6 @@ changes_title_clean :: proc(title: string) -> string {
 @(private = "file")
 is_space :: proc(b: u8) -> bool {return b == ' ' || b == '\t' || b == '\r' || b == '\n'}
 
-// A Markdown link `[text](url)` starting at `at`: its text and where the link ends.
 @(private = "file", require_results)
 link_at :: proc(s: string, at: int) -> (text: string, next: int, ok: bool) {
 	close := strings.index_byte(s[at:], ']')
@@ -197,7 +195,6 @@ changes_agent_names_settle :: proc(names: []string, files: [][TURN_AGENT_FILES]s
 	}
 }
 
-// The local calendar day of a Unix-millisecond time, `offset` seconds east of UTC.
 @(private = "file", require_results)
 local_day :: proc(ms, offset: i64) -> i64 {
 	seconds := ms / 1000 + offset
@@ -207,7 +204,6 @@ local_day :: proc(ms, offset: i64) -> i64 {
 	return day
 }
 
-// How many local days before `now_ms` the day of `at_ms` is.
 @(private = "file", require_results)
 days_back :: proc(at_ms, now_ms, offset: i64) -> i64 {
 	return local_day(now_ms, offset) - local_day(at_ms, offset)

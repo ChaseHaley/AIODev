@@ -72,8 +72,6 @@ activity_row_menu_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	return ui.menu_draw(&w.activity_row_menu, &w.list, &w.ui_text, app.theme, width, height, w.scale, w.pointer)
 }
 
-// Activity row menu pointer surface
-
 @(private)
 activity_row_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return activity_row_menu_shown(w)}
 

@@ -75,7 +75,6 @@ App :: struct {
 	using web_state:       Web_App,
 	using neovim_state:    Neovim_App,
 	dialogs:               File_Dialogs,
-	// The settings file this app reads and saves; app_init takes it from paths.
 	settings_path:         string,
 	log_path:              string,
 	fonts:                 ^font.System,
@@ -99,17 +98,15 @@ App :: struct {
 	keymap:                commands.Keymap,
 	leader:                Maybe(input.Shortcut),
 	palette:               views.Palette,
-	// Where the palette's usage is saved; see palette_usage.odin.
 	palette_store:         Palette_Usage_Store,
 	find_history:          ui.Find_History,
 	focus_jumps:           Focus_Jumps,
-	// The window the palette is open or closing in; see palette_owner.odin.
+	// The window the palette is open or closing in.
 	palette_owner:         Maybe(input.Window_Id),
 	notices:               ui.Notices,
 	notice_window:         input.Window_Id,
 	// The last conflict chain save, which its notice's Undo or Ctrl+Z puts back.
 	shortcut_undo:         Shortcut_Undo,
-	// Counts window activations; see window_focus_note.
 	window_focus_order:    u64,
 	sessions:              [dynamic]Session_Entry,
 	workspaces:            [dynamic]^Workspace,
@@ -119,15 +116,12 @@ App :: struct {
 	windows:               [dynamic]^Window,
 	run:                   host.Run,
 	tray_hint_shown:       bool,
-	// See update_processes.
 	process_deadline:      time.Tick,
 	// Only the real launch enables saving, which also turns restoring on.
 	using layout_store:    Layout_Store,
-	// Hands web and file targets to the system; see target_open.odin.
 	opener:                Target_Opener,
 	using cli_state:       Cli_State,
 	using remote_state:    Remote_App,
-	// How the most recently closed sessions ended; see session.odin.
 	closed_sessions:       Closed_Sessions,
 	// What happened this tick, for scripts and `aio events`; see app_events.odin.
 	events:                app_events.Queue,
@@ -139,12 +133,11 @@ App :: struct {
 	events_layout:         u64,
 	// Panes and tabs closed explicitly, newest last, for Reopen Closed.
 	closed:                [dynamic]Closed_Item,
-	// Update AIODev's updater while it runs; see app_update.odin.
 	update:                App_Update,
 	next_prompt_id:         u64,
-	// init.lua's state, actions and timers; see lua_host.odin.
+	// init.lua's state, actions and timers.
 	lua:                   Lua_Host,
-	// What agent turns changed, recorded or being recorded; see turn_recorder.odin.
+	// What agent turns changed, recorded or being recorded.
 	turn_recorder:         Turn_Recorder,
 }
 

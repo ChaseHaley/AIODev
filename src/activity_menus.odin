@@ -49,8 +49,6 @@ activity_menus_hover :: proc(app: ^App, w: ^Window, menu: ^ui.Menu, e: input.Mou
 	pointer_set(app, w, enabled ? .Hand : .Arrow)
 }
 
-// A press on a row chooses it, and one outside the menu, or not with the left button, closes it.
-// True when the press chose the row under it.
 @(private)
 activity_menus_button :: proc(
 	app: ^App,

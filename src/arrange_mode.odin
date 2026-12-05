@@ -22,7 +22,6 @@ Arrange_Mode :: struct {
 	presence: ui.Presence,
 }
 
-// What a direction key does, by the modifiers held with it.
 @(private = "file")
 Arrange_Step :: enum u8 {
 	Move,
@@ -58,14 +57,12 @@ ARRANGE_STEP_ACTIONS := [Arrange_Step][layout.Direction]Action {
 	.Dock        = {.Left = .Dock_Left, .Right = .Dock_Right, .Up = .Dock_Up, .Down = .Dock_Down},
 }
 
-// A key that runs one command.
 @(private = "file")
 Arrange_Key :: struct {
 	key:    input.Key,
 	action: Action,
 }
 
-// One line of the mode's card: its hint, the keys and command it names, and the card column it stands in.
 // Direction rows and Esc name no command here: the arrows run ARRANGE_STEP_ACTIONS and Esc leaves the mode.
 @(private = "file")
 Arrange_Row :: struct {
@@ -127,7 +124,6 @@ arrange_card_ends :: proc() -> [ARRANGE_CARD_COLUMNS]int {
 @(private = "file")
 ARRANGE_TITLE :: "Arrange panes"
 
-// Enters Arrange mode on w's focused pane.
 arrange_open :: proc(app: ^App, w: ^Window) {
 	tree := window_tree(w)
 	if w.arrange.on || tree == nil {return}
@@ -211,7 +207,6 @@ arrange_direction :: proc(key: input.Key) -> (layout.Direction, bool) {
 	return .Left, false
 }
 
-// Runs `action` on the arranged pane and keeps the mode on it, wherever the action took it.
 @(private = "file")
 arrange_run :: proc(app: ^App, w: ^Window, action: Action) {
 	content, focused := layout.focused_content(window_tree(w))
@@ -274,7 +269,6 @@ arrange_animate :: proc(app: ^App, w: ^Window, frame: ui.Frame_Time) -> bool {
 	return changed
 }
 
-// The drop outline around the arranged pane, following it as a move eases it to its new place.
 arrange_outline_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if !ui.presence_visible(w.arrange.presence) {return .Ok}
 	tree := window_tree(w)
@@ -347,7 +341,6 @@ arrange_card :: proc(app: ^App, w: ^Window) -> Arrange_Card {
 	return card
 }
 
-// The card of the mode's keys, fading and rising as a notice does.
 arrange_card_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	if !ui.presence_visible(w.arrange.presence) {return .Ok}
 	s := w.scale

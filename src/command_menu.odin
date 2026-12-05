@@ -47,7 +47,6 @@ Command_Menu_Action :: enum u8 {
 	Save,
 	Command_Field,
 	Name_Field,
-	// A level of the form's "Save for" step.
 	Level,
 }
 
@@ -58,7 +57,6 @@ Command_Menu_Entry :: struct {
 	level:  settings.Saved_Command_Level,
 }
 
-// A row of a command's submenu, carried as its payload.
 Command_Choice :: enum u8 {
 	Split_Right,
 	Split_Down,
@@ -158,12 +156,10 @@ command_menu_text_clear :: proc(menu: ^Command_Menu) {
 	clear(&menu.text)
 }
 
-// Frees the ID a Form mode holds; command_menu_close and command_menu_set call it.
 command_menu_mode_release :: proc(mode: Command_Menu_Mode) {
 	if form, editing := mode.(Command_Menu_Form); editing {delete(form.edit)}
 }
 
-// The menu's surface ends: the ID its mode holds, the text being typed, a carried row and the hover go.
 command_menu_close :: proc(menu: ^Command_Menu, mode: Command_Menu_Mode) {
 	command_menu_mode_release(mode)
 	ui.field_release(&menu.search)
@@ -192,7 +188,6 @@ command_menu_shown :: proc(w: ^Window) -> bool {
 	return shown
 }
 
-// Whether the pane showing `content` draws its Commands button as open.
 command_menu_shown_for :: proc(w: ^Window, content: layout.Content) -> bool {
 	state, shown := w.overlay.(Overlay_Command_Menu)
 	return shown && state.content == content
@@ -211,7 +206,6 @@ command_menu_form :: proc(w: ^Window) -> (Command_Menu_Form, bool) {
 	return form, editing
 }
 
-// Whether a command row is carried out of the menu toward a pane.
 command_menu_dragging :: proc(w: ^Window) -> bool {
 	_, lifted := w.command_menu.drag.(Command_Lift)
 	return lifted && command_menu_shown(w)
@@ -232,7 +226,6 @@ command_pane :: proc(app: ^App, content: layout.Content) -> (Command_Pane, bool)
 	return {entry, directory, command_profile_id(app, entry.profile_id)}, true
 }
 
-// The profile `id` stands for: itself, or the default profile for none.
 @(private = "file")
 command_profile_id :: proc(app: ^App, id: string) -> string {
 	if id != "" {return id}
@@ -291,7 +284,6 @@ commands_offered :: proc(app: ^App, pane: Command_Pane, level: settings.Saved_Co
 	return offered[:]
 }
 
-// Whether every word of `query` is in one of `texts`, ignoring case.
 @(private = "file")
 command_matches :: proc(query: string, texts: ..string) -> bool {
 	words := query
@@ -331,7 +323,6 @@ command_menu_push :: proc(menu: ^Command_Menu, item: ui.Menu_Item, entry: Comman
 	menu.count += 1
 }
 
-// The entry row `row` stands for, or none for a row out of range.
 command_menu_entry :: proc(menu: ^Command_Menu, row: int) -> (Command_Menu_Entry, bool) {
 	if row < 0 || row >= len(menu.menu.items) {return {}, false}
 	key := int(menu.menu.items[row].payload)
@@ -427,7 +418,6 @@ command_menu_build_form :: proc(app: ^App, menu: ^Command_Menu, pane: Command_Pa
 	}
 }
 
-// Whether `command` is kept at `level` as this pane would keep it: the pane's folder, or its profile.
 @(private = "file")
 command_level_is :: proc(
 	app: ^App,
@@ -516,7 +506,6 @@ command_menu_open_pane :: proc(app: ^App, w: ^Window, pane: layout.Pane_Rect) {
 	command_menu_show(app, w, pane.content, anchor.x, anchor.y)
 }
 
-// The Show Commands command: the focused pane's Commands menu from the keyboard or the palette.
 command_menu_open_focused :: proc(app: ^App, w: ^Window) {
 	tree := window_tree(w)
 	if tree == nil {return}
@@ -532,7 +521,6 @@ command_menu_open_focused :: proc(app: ^App, w: ^Window) {
 	}
 }
 
-// Opens the form, empty for a new command or filled in from the command `edit` names.
 @(private = "file")
 command_form_open :: proc(app: ^App, w: ^Window, edit: string) {
 	menu := &w.command_menu
@@ -548,8 +536,6 @@ command_form_open :: proc(app: ^App, w: ^Window, edit: string) {
 	command_menu_set(app, w, Command_Menu_Form{edit = owned})
 }
 
-// Saves the form's command at `level`, then shows the list again. An empty command line stays in the
-// form with a complaint.
 @(private = "file")
 command_form_save :: proc(app: ^App, w: ^Window, level: settings.Saved_Command_Level) {
 	state := command_menu_state(w)
@@ -582,7 +568,6 @@ command_form_save :: proc(app: ^App, w: ^Window, level: settings.Saved_Command_L
 	command_menu_set(app, w, Command_Menu_List{})
 }
 
-// Saves a change to the saved commands, reporting a failure.
 @(private = "file")
 command_settings_change :: proc(app: ^App, change: settings.Saved_Command_Mutation) -> bool {
 	result := settings_change(app, change, Settings_Current{})
@@ -591,7 +576,6 @@ command_settings_change :: proc(app: ^App, change: settings.Saved_Command_Mutati
 	return false
 }
 
-// Moves the command row `row` stands for to `level` as the menu's pane keeps it, or removes it.
 @(private = "file")
 command_menu_change :: proc(app: ^App, w: ^Window, row: int, choice: Command_Choice) {
 	state := command_menu_state(w)
@@ -670,8 +654,6 @@ command_type :: proc(app: ^App, content: layout.Content, text: string) -> bool {
 	return true
 }
 
-// Whether the command `id` was saved for another profile than the pane showing `content` runs, so a
-// drop there warns.
 @(private = "file")
 command_profile_mismatch :: proc(app: ^App, id: string, content: layout.Content) -> (string, bool) {
 	command := settings.saved_command_find(&app.settings.saved_commands, id)
@@ -704,7 +686,6 @@ command_auto_choice :: proc(app: ^App, w: ^Window, content: layout.Content) -> C
 	return pane_auto_direction(app, w, tree, node) == .Down ? .Split_Down : .Split_Right
 }
 
-// Runs a submenu row on the command row `row` stands for. Running or typing closes the menu.
 @(private = "file")
 command_choose :: proc(app: ^App, w: ^Window, row: int, choice: Command_Choice) {
 	state := command_menu_state(w)
@@ -729,8 +710,6 @@ command_choose :: proc(app: ^App, w: ^Window, row: int, choice: Command_Choice) 
 	}
 }
 
-// Fills the submenu with what row `row`'s command can do besides its click: the other placements, typing,
-// editing, the levels it is not at and removing.
 @(private = "file")
 command_submenu_open :: proc(app: ^App, w: ^Window, row: int, select_first: bool) {
 	menu := &w.command_menu
@@ -793,8 +772,6 @@ command_submenu_shown :: proc(w: ^Window) -> bool {
 	return command_submenu_parent(w) != nil && ui.submenu_shown(&w.command_menu.submenu)
 }
 
-// The click of row `row`: a command runs in a split toward the pane's longer side, Save Command… opens the
-// form, and in the form a level saves there.
 @(private = "file")
 command_menu_activate :: proc(app: ^App, w: ^Window, row: int) {
 	entry, listed := command_menu_entry(&w.command_menu, row)
@@ -818,7 +795,6 @@ command_menu_activate :: proc(app: ^App, w: ^Window, row: int) {
 	}
 }
 
-// The selected row's submenu, opened from the keyboard.
 @(private = "file")
 command_submenu_open_selected :: proc(app: ^App, w: ^Window) {
 	row := ui.menu_selected(&w.command_menu.menu)
@@ -940,7 +916,6 @@ command_menu_wheel :: proc(app: ^App, w: ^Window, rows: int) {
 	w.dirty = true
 }
 
-// Typing goes to the form's field being typed in, or else to the list's search.
 command_menu_text_input :: proc(app: ^App, w: ^Window, text: string) {
 	state := command_menu_state(w)
 	if state == nil || command_menu_dragging(w) {return}
@@ -958,7 +933,6 @@ command_menu_text_input :: proc(app: ^App, w: ^Window, text: string) {
 	if ui.field_text(&menu.search, text) != .None {command_menu_build(app, w, true)}
 }
 
-// The box of the field row `action` names, with the field it edits.
 @(private = "file")
 command_field_box :: proc(w: ^Window, action: Command_Menu_Action) -> (ui.Field_Box, ^ui.Text_Field, bool) {
 	menu := &w.command_menu
@@ -978,14 +952,12 @@ command_field_box :: proc(w: ^Window, action: Command_Menu_Action) -> (ui.Field_
 @(private = "file", rodata)
 COMMAND_FIELDS := [?]Command_Menu_Action{.Search_Field, .Command_Field, .Name_Field}
 
-// A carried row ends: the menu shows again as it was.
 @(private = "file")
 command_drag_end :: proc(w: ^Window) {
 	if w.command_menu.drag != nil {w.dirty = true}
 	w.command_menu.drag = nil
 }
 
-// The terminal pane under x, y that a carried command would be typed into.
 @(private = "file")
 command_drop_target :: proc(app: ^App, w: ^Window, x, y: f32) -> (layout.Pane_Rect, bool) {
 	pane, found := layout.hit_test(w.panes[:], x, y)
@@ -1078,8 +1050,6 @@ command_menu_hover :: proc(app: ^App, w: ^Window, x, y: f32, left_held: bool) {
 	pointer_set(app, w, shape)
 }
 
-// A left click runs a row, and a press on a command row may become a drag that types it into a pane. A
-// right click on a command row opens its submenu.
 command_menu_button :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	menu := &w.command_menu
 	x, y := f32(e.x), f32(e.y)
@@ -1170,9 +1140,6 @@ command_menu_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	return .Ok
 }
 
-// While a command is carried the menu hides. The terminal pane under the pointer shows where a drop
-// types it, warning when the command was saved for another profile, and the command's name follows the
-// pointer.
 @(private = "file")
 command_drag_draw :: proc(app: ^App, w: ^Window) -> render.Build_Status {
 	menu := &w.command_menu
@@ -1245,8 +1212,6 @@ when AIO_CONTROL {
 		state_text(r, "commands.query", ui.field_string(&menu.search))
 	}
 }
-
-// Command menu pointer surface
 
 @(private)
 command_menu_claims :: proc(app: ^App, w: ^Window, x, y: f32) -> bool {return command_menu_shown(w)}

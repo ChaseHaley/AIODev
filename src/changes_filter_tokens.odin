@@ -15,7 +15,6 @@ import "cosmos:ui"
 // action saves the field's terms as a saved filter, named by those terms, and puts the filter in their place
 // as a token.
 
-// Sets the library the tokens are resolved against; false when it is the one the pane already has.
 @(private)
 changes_filter_library_set :: proc(pane: ^Changes_Pane, library: string) -> bool {
 	if library == pane.filter_library {return false}
@@ -90,8 +89,6 @@ changes_filter_pending_find :: proc(text: string, cursor: int) -> int {
 	return open
 }
 
-// The text typed after the `@`, which the saved filters are matched against; none when the list was opened
-// by the button.
 @(private = "file")
 changes_filter_query :: proc(pane: ^Changes_Pane) -> string {
 	if pane.filter_pending < 0 {return ""}
@@ -109,7 +106,6 @@ changes_filter_has_token :: proc(pane: ^Changes_Pane, id: string) -> bool {
 	return false
 }
 
-// How many files the pane's diff would hide under `pattern` alone.
 @(private = "file", require_results)
 changes_filter_hides :: proc(pane: ^Changes_Pane, pattern: string) -> int {
 	f: Changes_Filter
@@ -167,8 +163,6 @@ changes_filter_plain :: proc(pane: ^Changes_Pane) -> string {
 	return joined
 }
 
-// Ends the list and an `@` being typed: the typed text stays and becomes a token, or a term when it is no
-// token.
 @(private)
 changes_filter_typing_end :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if !pane.filter_typing {return}
@@ -203,7 +197,6 @@ changes_filter_typing :: proc(pane: ^Changes_Pane, inserted: bool) {
 	pane.filter_pick_row = 0
 }
 
-// Opens or closes the saved filters list from the field's @ button.
 @(private)
 changes_filter_list_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if pane.filter_typing {
@@ -236,7 +229,6 @@ changes_filter_type :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, text: st
 	changes_filter_edited(app, w, pane)
 }
 
-// Replaces bytes `from` to `to` of the filter text with `with`, putting the caret `caret` bytes after `from`.
 @(private = "file")
 changes_filter_splice :: proc(
 	app: ^App, w: ^Window, pane: ^Changes_Pane, from, to: int, with: string, caret: int,
@@ -250,8 +242,6 @@ changes_filter_splice :: proc(
 	changes_filter_edited(app, w, pane)
 }
 
-// Completes the `@` being typed, or inserts at the caret when the button opened the list, with the saved
-// filter in `row`, as an on token and the space after it.
 @(private)
 changes_filter_pick_choose :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, row: int) {
 	if !pane.filter_typing || row < 0 || row >= len(pane.filter_picks) {return}
@@ -266,7 +256,6 @@ changes_filter_pick_choose :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, r
 	changes_filter_splice(app, w, pane, from, to, with, len(with))
 }
 
-// Flips token `index` between on and off, keeping the caret and the selection where they were.
 @(private)
 changes_filter_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
 	if index < 0 || index >= len(pane.filter_tokens) {return}
@@ -286,8 +275,6 @@ changes_filter_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index:
 	changes_filter_edited(app, w, pane)
 }
 
-// Turns every token off while any is on, else every token on, keeping the caret and the selection with the
-// text they were in. False when the field has no token.
 @(private)
 changes_filter_toggle_all :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
 	if len(pane.filter_tokens) == 0 {return false}
@@ -319,7 +306,6 @@ changes_filter_toggle_all :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) ->
 	return true
 }
 
-// Takes token `index` out of the text, with one of the spaces beside it.
 @(private)
 changes_filter_remove :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
 	if index < 0 || index >= len(pane.filter_tokens) {return}
@@ -330,7 +316,6 @@ changes_filter_remove :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index:
 	changes_filter_splice(app, w, pane, token.start, to, "", 0)
 }
 
-// Space on a token that is the selection toggles it; false when the selection is anything else.
 @(private)
 changes_filter_toggle_selected :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
 	low, high := ui.field_selection(&pane.filter_editor)
@@ -343,8 +328,6 @@ changes_filter_toggle_selected :: proc(app: ^App, w: ^Window, pane: ^Changes_Pan
 	return false
 }
 
-// A press or drag at `x` in the filter field: a token toggles, or goes with its ×, and anywhere else the
-// caret goes under the pointer or the selection extends to it.
 @(private)
 changes_filter_point :: proc(
 	app: ^App, w: ^Window, pane: ^Changes_Pane, g: views.Changes_Geometry, x: f32, pressed, extend: bool,
@@ -456,14 +439,12 @@ changes_filter_save :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	changes_filter_splice(app, w, pane, 0, len(text), joined, len(joined))
 }
 
-// Closes the popover and opens Settings on the saved filters.
 @(private)
 changes_filter_manage :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	changes_filter_popover(app, w, pane, false)
 	settings_reveal(app, w, {key = settings.SAVED_FILTERS_KEY, search = .Clear, focus = .Control})
 }
 
-// Down in an empty field opens the saved filters list, as the @ button does.
 @(private)
 changes_filter_open_list_by_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) -> bool {
 	if pane.filter_typing || changes_filter_text(pane) != "" {return false}
@@ -471,7 +452,6 @@ changes_filter_open_list_by_key :: proc(app: ^App, w: ^Window, pane: ^Changes_Pa
 	return true
 }
 
-// Applies an editing key to the field; false when it was none.
 @(private)
 changes_filter_key_edit :: proc(
 	app: ^App, w: ^Window, pane: ^Changes_Pane, logical: input.Key_Event,
@@ -490,8 +470,7 @@ changes_filter_key_edit :: proc(
 	return true
 }
 
-// The filter a new Agent changes pane starts with: every saved filter marked on by default, as on tokens, in
-// the library's order; temporary memory.
+// In temporary memory.
 @(private)
 changes_default_filter :: proc(app: ^App) -> string {
 	text, _ := settings.saved_filters_default_text(app.settings.turns.saved_filters, context.temp_allocator)

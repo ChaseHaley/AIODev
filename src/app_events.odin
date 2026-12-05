@@ -324,7 +324,6 @@ app_events_panes_attached :: proc(app: ^App) {
 	}
 }
 
-// Reports how a closing session ended: with its exit code only when its exit was observed.
 app_events_pane_closed :: proc(app: ^App, entry: ^Session_Entry, exit_code: u32) {
 	if !entry.event_created {return}
 	fields := Event_Pane_Closed{pane = entry.id}

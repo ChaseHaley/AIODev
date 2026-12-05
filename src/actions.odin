@@ -1308,8 +1308,6 @@ layout_apply_notes :: proc() -> []commands.Argument_Note {
 	return notes
 }
 
-// The help a command's registration shows: its table entry, with Layout_Apply's own notes for the
-// limits its parser enforces.
 @(private, require_results)
 action_help :: proc(action: Action) -> Command_Help {
 	help := COMMAND_HELP[action]
@@ -1340,7 +1338,6 @@ register_actions :: proc(registry: ^commands.Registry) -> commands.Error {
 	return .None
 }
 
-// The New Tab with Profile N command that opens visible profile `index`, if one does.
 @(require_results)
 profile_action :: proc(index: int) -> (Action, bool) {
 	@(static, rodata)
@@ -1407,13 +1404,11 @@ Control_Request :: struct {
 	origin: Command_Origin,
 }
 
-// Who runs a command, which decides what it acts on.
 Command_Context :: union #no_nil {
 	Window_Context,
 	Control_Request,
 }
 
-// Runs `action` as a person at w would, on its focus and selected tab. Failures show as notices.
 run_action :: proc(app: ^App, w: ^Window, action: Action, origin := Command_Origin.Key) {
 	run_window_command(app, w, commands.Command_Id(action), origin)
 }
@@ -1501,7 +1496,6 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 	return true
 }
 
-// Whether the app can run a command now: commands Lua runs itself always can.
 @(require_results)
 command_available :: proc(app: ^App, w: ^Window, id: commands.Command_Id) -> bool {
 	action, builtin := action_builtin(id)
@@ -1530,7 +1524,6 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 	tab: Maybe(int)
 	// The pane a control request names, for commands that act on it where it is.
 	target: Maybe(Pane_Target)
-	// The workspace a control request names with --workspace.
 	named_workspace: ^Workspace
 	switch c in ctx {
 	case Window_Context:

@@ -14,7 +14,6 @@ import "cosmos:host"
 // running AIODev, which keeps running its old files; once it reports a newer build installed, AIODev asks
 // to restart into it. A build that is not installed has no update.ps1 beside it and does not update.
 App_Update :: struct {
-	// The updater while it runs; nil otherwise.
 	run: ^platform.Program_Run,
 	// The updater's log, whose last line is the message it leaves for the user.
 	log: string,
