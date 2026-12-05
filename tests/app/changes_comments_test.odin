@@ -885,6 +885,11 @@ comments_keep_a_copy_of_the_label_they_were_made_with :: proc(t: ^testing.T) {
 	testing.expect_value(t, item.label_colour, "#ff8800")
 	testing.expect_value(t, item.label_instruction, "Check the claim.")
 	testing.expect_value(t, item.text, "")
+	// The caller's label strings change after the note is made; the comment keeps what it was made with.
+	(transmute([]u8)name)[0] = 'X'
+	(transmute([]u8)instruction)[0] = 'X'
+	testing.expect_value(t, c.items[0].label_name, "Verify this")
+	testing.expect_value(t, c.items[0].label_instruction, "Check the claim.")
 	testing.expect(t, !c.selection.active, "adding a note ends the selection")
 
 	app.changes_comments_view(&state, pane)
