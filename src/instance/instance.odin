@@ -176,26 +176,39 @@ paths_resolve :: proc(
 	}
 	if p.local == "" {return p, nil}
 	p.logs = filepath.join({p.local, LOGS_DIRECTORY}, allocator) or_return
-	suffix := options.name == "" ? "" : "."
-	log_name := strings.concatenate({"aiodev", suffix, options.name, ".log"}, allocator) or_return
+	log_name := instance_file_name("aiodev", ".log", options.name, allocator) or_return
 	defer delete(log_name, allocator)
 	p.log = filepath.join({p.logs, log_name}, allocator) or_return
-	layout_name := strings.concatenate({"layout", suffix, options.name, ".json"}, allocator) or_return
+	layout_name := instance_file_name("layout", ".json", options.name, allocator) or_return
 	defer delete(layout_name, allocator)
 	p.layout = filepath.join({p.local, layout_name}, allocator) or_return
-	palette_name := strings.concatenate({"palette", suffix, options.name, ".json"}, allocator) or_return
+	palette_name := instance_file_name("palette", ".json", options.name, allocator) or_return
 	defer delete(palette_name, allocator)
 	p.palette = filepath.join({p.local, palette_name}, allocator) or_return
-	agents_name := strings.concatenate({AGENTS_DIRECTORY, suffix, options.name}, allocator) or_return
+	agents_name := instance_file_name(AGENTS_DIRECTORY, "", options.name, allocator) or_return
 	defer delete(agents_name, allocator)
 	p.agents = filepath.join({p.local, agents_name}, allocator) or_return
-	turns_name := strings.concatenate({TURNS_DIRECTORY, suffix, options.name}, allocator) or_return
+	turns_name := instance_file_name(TURNS_DIRECTORY, "", options.name, allocator) or_return
 	defer delete(turns_name, allocator)
 	p.turns = filepath.join({p.local, turns_name}, allocator) or_return
-	resume_name := strings.concatenate({RESUME_DIRECTORY, suffix, options.name}, allocator) or_return
+	resume_name := instance_file_name(RESUME_DIRECTORY, "", options.name, allocator) or_return
 	defer delete(resume_name, allocator)
 	p.resume = filepath.join({p.local, resume_name}, allocator) or_return
 	return p, nil
+}
+
+// The file or directory `stem` names, marked with the instance name between stem and extension:
+// "layout.json" is "layout.work.json" for --instance work and unchanged for the default instance.
+@(private, require_results)
+instance_file_name :: proc(
+	stem, extension, name: string,
+	allocator := context.allocator,
+) -> (
+	string,
+	runtime.Allocator_Error,
+) {
+	if name == "" {return strings.concatenate({stem, extension}, allocator)}
+	return strings.concatenate({stem, ".", name, extension}, allocator)
 }
 
 paths_destroy :: proc(p: ^Paths, allocator := context.allocator) {

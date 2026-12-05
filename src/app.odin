@@ -148,6 +148,20 @@ App :: struct {
 	turn_recorder:         Turn_Recorder,
 }
 
+// Resolves the instance files unless the caller already did: main resolves them before it opens the
+// log file, and app_init keeps those rather than laying the paths out again.
+@(require_results)
+app_paths_init :: proc(app: ^App) -> bool {
+	if app.paths != {} {return true}
+	paths, paths_error := instance.paths(app.options)
+	if paths_error != nil {
+		log.errorf("locating the instance files failed: %v", paths_error)
+		return false
+	}
+	app.paths = paths
+	return true
+}
+
 @(require_results)
 app_init :: proc(app: ^App) -> bool {
 	app_events.init(&app.events)
@@ -159,12 +173,7 @@ app_init :: proc(app: ^App) -> bool {
 	starting: host.Device_Start
 	host.device_start(&starting, app.render_driver)
 	defer host.device_abandon(&starting)
-	paths, paths_error := instance.paths(app.options)
-	if paths_error != nil {
-		log.errorf("locating the instance files failed: %v", paths_error)
-		return false
-	}
-	app.paths = paths
+	if !app_paths_init(app) {return false}
 	if app.paths.settings == "" {
 		log.error("locating the settings file failed: no settings directory")
 	} else if path, err := strings.clone(app.paths.settings); err != nil {

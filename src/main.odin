@@ -104,23 +104,21 @@ start :: proc() -> int {
 	case .Primary:
 		app.platform_ready = true
 	}
-	paths, paths_error := instance.paths(options)
-	defer instance.paths_destroy(&paths)
-	if paths_error != nil {log.errorf("locating the instance files failed: %v", paths_error)}
+	if !app_paths_init(&app) {return 1}
 	log_error: os.Error
-	logger.file, app.log_path, log_error = file_logger_create(paths, level)
+	logger.file, app.log_path, log_error = file_logger_create(app.paths, level)
 	if log_error != nil {
 		log.errorf("opening the log file failed: %v", log_error)
 	}
-	if paths.layout == "" {
+	if app.paths.layout == "" {
 		log.error("locating the saved layout failed: no local data directory")
-	} else if directory_error := os.mkdir_all(paths.local); directory_error != nil {
+	} else if directory_error := os.mkdir_all(app.paths.local); directory_error != nil {
 		log.errorf("locating the saved layout failed: %v", directory_error)
-	} else if layout, layout_error := strings.clone(paths.layout); layout_error != nil {
+	} else if layout, layout_error := strings.clone(app.paths.layout); layout_error != nil {
 		log.errorf("locating the saved layout failed: %v", layout_error)
 	} else {
 		layout_state_enable(&app, layout)
-		if palette, palette_error := strings.clone(paths.palette); palette_error != nil {
+		if palette, palette_error := strings.clone(app.paths.palette); palette_error != nil {
 			log.errorf("locating the palette usage failed: %v", palette_error)
 		} else {
 			palette_usage_enable(&app, palette)
