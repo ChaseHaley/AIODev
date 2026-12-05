@@ -613,8 +613,8 @@ settings_theme_edit :: proc(
 	return
 }
 
-// Without a settings file, a schema setting changes the running settings and every window
-// follows it at once, relaid out for sizes and sides. Nothing else has a running form to change.
+// Without a settings file, only a schema setting can change: it changes the running settings, then
+// the running app follows it through the step a saved revision takes.
 @(private, require_results)
 settings_change_memory :: proc(app: ^App, edit: Settings_Edit) -> Settings_Result {
 	value, is_value := edit.(Setting_Value)
@@ -633,12 +633,7 @@ settings_change_memory :: proc(app: ^App, edit: Settings_Edit) -> Settings_Resul
 			app_event_push(app, .Settings_Changed, Setting_Value{entry.key, current})
 		}
 	}
-	for window in app.windows {
-		window_apply_settings(app, window)
-		rail_reveal_active(window)
-		window_relayout(app, window)
-	}
-	status_apply_settings(app)
+	settings_apply_running(app)
 	return {status = .Applied}
 }
 

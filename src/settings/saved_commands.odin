@@ -86,12 +86,6 @@ saved_command_find :: proc(c: ^Saved_Commands, id: string) -> ^Saved_Command {
 	return nil
 }
 
-// Fills `out` with indices into c.items in saved order: saved_command.order first, then unlisted IDs
-// sorted by ID. Returns the number written; `out` must hold SAVED_COMMAND_LIMIT entries.
-saved_commands_in_order :: proc(c: ^Saved_Commands, out: []int) -> int {
-	return list_in_order(c, out)
-}
-
 // "saved_command.ID.field". Temporary.
 saved_command_field_key :: proc(id: string, field: Saved_Command_Field) -> string {
 	return fmt.tprintf("%s%s.%s", SAVED_COMMAND_PREFIX, id, saved_command_field_names[field])
@@ -383,7 +377,7 @@ saved_command_mutate :: proc(
 	indices: [SAVED_COMMAND_LIMIT]int
 	ordered: [SAVED_COMMAND_LIMIT + 1]string
 	written := 0
-	for index in indices[:saved_commands_in_order(commands, indices[:])] {
+	for index in indices[:list_in_order(commands, indices[:])] {
 		item := &commands.items[index]
 		if change.kind == .Remove && item.id == target {continue}
 		ordered[written] = item.id

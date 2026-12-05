@@ -77,13 +77,6 @@ opener_find :: proc(o: ^Openers, id: string) -> ^Opener {
 	return nil
 }
 
-// Fills `out` with indices into o.items in display order: opener.order first, then unlisted IDs
-// sorted by ID. Returns the number written; `out` must hold at least len(o.items) entries, which
-// OPENER_LIMIT bounds.
-openers_in_order :: proc(o: ^Openers, out: []int) -> int {
-	return list_in_order(o, out)
-}
-
 // Splits "opener.ID.field"; `opener.order` is handled before this is called.
 opener_key_split :: proc(key: string) -> (id, field: string, shaped: bool) {
 	return item_key_split(key, OPENER_PREFIX)

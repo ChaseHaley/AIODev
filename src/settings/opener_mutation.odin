@@ -62,7 +62,7 @@ opener_mutate :: proc(
 	indices: [OPENER_LIMIT]int
 	ordered, moved: [OPENER_LIMIT]string
 	written, from := 0, -1
-	for index in indices[:openers_in_order(openers, indices[:])] {
+	for index in indices[:list_in_order(openers, indices[:])] {
 		item := &openers.items[index]
 		if change.kind == .Remove && item.id == target {continue}
 		if item.id == target {from = written}

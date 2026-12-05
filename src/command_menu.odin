@@ -266,7 +266,7 @@ commands_offered :: proc(app: ^App, pane: Command_Pane, level: settings.Saved_Co
 	saved := &app.settings.saved_commands
 	order: [settings.SAVED_COMMAND_LIMIT]int
 	offered := make([dynamic]int, 0, len(saved.items), context.temp_allocator)
-	for index in order[:settings.saved_commands_in_order(saved, order[:])] {
+	for index in order[:settings.list_in_order(saved, order[:])] {
 		command := &saved.items[index]
 		if command.level != level {continue}
 		switch level {

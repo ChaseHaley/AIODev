@@ -11,7 +11,7 @@ import "core:strings"
 // The Link Programs entries in Settings' order, as indices into app.settings.openers.
 @(require_results)
 link_programs_ordered :: proc(app: ^App, indices: []int) -> []int {
-	return indices[:settings.openers_in_order(&app.settings.openers, indices)]
+	return indices[:settings.list_in_order(&app.settings.openers, indices)]
 }
 
 // The Link Programs entry at `index` in settings' order, or none once settings no longer have it.

@@ -56,7 +56,7 @@ theme_glass_edit :: proc(
 	updated, created, issue: string,
 	error: Theme_Edit_Error,
 ) {
-	return theme_field_edit(s, source, glass_field_suffix(field), value, allocator)
+	return theme_field_edit(s, source, GLASS_FIELD_SUFFIX[field], value, allocator)
 }
 
 // Rewrites the theme file key `field_key` of the active theme: creating and selecting a custom
@@ -101,6 +101,66 @@ theme_field_edit :: proc(
 	return
 }
 
+// Writes every field `layer` sets under `id`, in the order the settings file lists them. `name`
+// replaces the layer's own name (Duplicate adds " copy"); empty writes no name line.
+@(private, require_results)
+theme_layer_lines :: proc(
+	revision: ^string,
+	id: string,
+	layer: ^theme.Layer,
+	name: string,
+	allocator: runtime.Allocator,
+) -> (
+	issue: string,
+	error: Theme_Edit_Error,
+) {
+	if name != "" {
+		if issue, error = theme_edit_line(
+			revision,
+			custom_theme_field_key(id, "name"),
+			name,
+			allocator,
+		); error != .None {return}
+	}
+	if layer.base != "" {
+		if issue, error = theme_edit_line(
+			revision,
+			custom_theme_field_key(id, "base"),
+			layer.base,
+			allocator,
+		); error != .None {return}
+	}
+	if layer.neovim.colorscheme != "" {
+		if issue, error = theme_edit_line(
+			revision,
+			custom_theme_field_key(id, "neovim"),
+			layer.neovim.colorscheme,
+			allocator,
+		); error != .None {return}
+	}
+	for field in layer.glass_set {
+		if issue, error = theme_edit_line(
+			revision,
+			custom_theme_field_key(id, GLASS_FIELD_SUFFIX[field]),
+			glass_field_text(field, layer.glass),
+			allocator,
+		); error != .None {return}
+	}
+	tokens := theme.TOKENS
+	for token in layer.overrides {
+		linked := token in layer.linked
+		text := theme.value_text(token, {layer.colors[token], layer.target[token], linked})
+		if text == "" {continue}
+		if issue, error = theme_edit_line(
+			revision,
+			custom_theme_field_key(id, tokens[token].key),
+			text,
+			allocator,
+		); error != .None {return}
+	}
+	return
+}
+
 // Saves the active theme under a new ID and selects it: a custom theme with all its colors and
 // glass, or an empty custom theme based on a theme file.
 @(require_results)
@@ -117,47 +177,11 @@ theme_duplicate :: proc(
 	if clone_error != nil {return "", "", .Allocation}
 	defer delete(revision, allocator)
 	id: string
-	if custom := theme.find(s.themes[:], s.theme.name); custom != nil && !custom.external {
+	if custom := theme.find(s.themes[:], s.theme.name); theme_layer_custom(custom) {
 		id = theme_id_free(s, fmt.tprintf("%s-copy", custom.id))
-		if custom.name != "" {
-			if _, error = theme_edit_line(
-				&revision,
-				custom_theme_field_key(id, "name"),
-				fmt.tprintf("%s copy", custom.name),
-				allocator,
-			); error != .None {return}
-		}
-		if custom.base != "" {
-			if _, error = theme_edit_line(
-				&revision,
-				custom_theme_field_key(id, "base"),
-				custom.base,
-				allocator,
-			); error != .None {return}
-		}
-		if custom.neovim.colorscheme != "" {
-			if _, error = theme_edit_line(
-				&revision,
-				custom_theme_field_key(id, "neovim"),
-				custom.neovim.colorscheme,
-				allocator,
-			); error != .None {return}
-		}
-		for field in custom.glass_set {
-			if _, error = theme_edit_line(
-				&revision,
-				custom_theme_field_key(id, glass_field_suffix(field)),
-				glass_field_text(field, custom.glass),
-				allocator,
-			); error != .None {return}
-		}
-		tokens := theme.TOKENS
-		for token in custom.overrides {
-			key := custom_theme_field_key(id, tokens[token].key)
-			linked := token in custom.linked
-			text := theme.value_text(token, {custom.colors[token], custom.target[token], linked})
-			if text == "" {continue}
-			if _, error = theme_edit_line(&revision, key, text, allocator); error != .None {return}
+		name := custom.name != "" ? fmt.tprintf("%s copy", custom.name) : ""
+		if _, error = theme_layer_lines(&revision, id, custom, name, allocator); error != .None {
+			return
 		}
 	} else {
 		base := theme_active_id(s)
@@ -490,7 +514,7 @@ migrate_theme_variant_text :: proc(
 		if !line.split {continue}
 		value := strings.trim(line.value, "\"")
 		if line.key == "theme.name" {name = value}
-		if line.key == "theme.mode" {mode, has_mode = value, true}
+		if line.key == RETIRED_THEME_MODE_KEY {mode, has_mode = value, true}
 	}
 	if !has_mode {return "", false, nil}
 
@@ -500,7 +524,7 @@ migrate_theme_variant_text :: proc(
 	for {
 		line, ok := line_rewrite_next(&rewrite)
 		if !ok {break}
-		if line.split && line.key == "theme.mode" {
+		if line.split && line.key == RETIRED_THEME_MODE_KEY {
 			keep_comment := line_rewrite_held(&rewrite) != LEGACY_THEME_MODE_COMMENT
 			line_rewrite_drop(&rewrite, keep_comment) or_return
 			continue

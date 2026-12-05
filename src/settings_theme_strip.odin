@@ -28,7 +28,7 @@ settings_theme_strip_load :: proc(p: ^views.Editor, s: ^settings.Settings) -> bo
 			id     = id,
 			name   = names[i],
 			detail = detail,
-			custom = !theme.external,
+			custom = custom,
 			theme  = resolved,
 		}
 		append(&sources, source)

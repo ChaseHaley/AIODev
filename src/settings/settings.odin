@@ -910,6 +910,8 @@ Schema_Entry :: struct {
 	step:              f64,
 	// Edited inside another setting's control, so it has no row or palette entry of its own.
 	embedded:          bool,
+	// The row's Browse button edits the program icon list rather than one PNG.
+	browse_icon:       bool,
 	// The embedded Bool setting that widens this setting's live choices, switched in its popup.
 	choice_filter:     string,
 	apply_timing:      Apply_Timing,
@@ -917,55 +919,124 @@ Schema_Entry :: struct {
 	affects_bindings:  bool,
 }
 
+// Titles of the groups no setting key names.
+GROUP_TITLE_PROFILES :: "Profiles"
+GROUP_TITLE_LINK_PROGRAMS :: "Link programs"
+GROUP_TITLE_MANAGE_THEME :: "Manage theme"
+
+// The settings page's named groups, in page order: a group's place orders it within its section.
+Setting_Group :: enum u8 {
+	Theme,
+	Font,
+	Interface,
+	Window,
+	Tabs,
+	Panes,
+	Markdown,
+	Terminal,
+	Cursor,
+	Scrollback,
+	Shell,
+	Activity,
+	Agent_Changes,
+	Neovim,
+	Motion,
+	Profiles,
+	Link_Programs,
+	Processes,
+	Command_Line,
+	Remote_Access,
+	Input,
+	Manage_Theme,
+	// A key under the retired "colors" prefix.
+	Colors,
+	// A key no group owns; the page's groups never hold it.
+	Other,
+}
+
+// Each group's title, in Setting_Group order; the array's length checks every group has one.
+@(rodata)
+GROUP_TITLES := [len(Setting_Group)]string {
+	"Theme",
+	"Font",
+	"Interface",
+	"Window",
+	"Tabs",
+	"Panes",
+	"Markdown",
+	"Terminal",
+	"Cursor",
+	"Scrollback",
+	"Shell",
+	"Activity",
+	"Agent changes",
+	"Neovim",
+	"Motion",
+	GROUP_TITLE_PROFILES,
+	GROUP_TITLE_LINK_PROGRAMS,
+	"Processes",
+	"Command line",
+	"Remote access",
+	"Input",
+	GROUP_TITLE_MANAGE_THEME,
+	"Colors",
+	"Other",
+}
+
 group_title :: proc(key: string) -> string {
+	return GROUP_TITLES[setting_group(key)]
+}
+
+@(private, require_results)
+setting_group :: proc(key: string) -> Setting_Group {
 	dot := strings.index_byte(key, '.')
 	switch dot < 0 ? key : key[:dot] {
 	case "theme":
-		return "Theme"
+		return .Theme
 	case "motion":
-		return "Motion"
+		return .Motion
 	case "pane":
-		return "Panes"
+		return .Panes
 	case "markdown":
-		return "Markdown"
-	case "tab":
-		return "Tabs"
-	case "tabs":
-		return "Tabs"
+		return .Markdown
+	case "tab", "tabs":
+		return .Tabs
 	case "status":
-		return "Activity"
+		return .Activity
 	case "turns":
-		return "Agent changes"
+		return .Agent_Changes
 	case "neovim":
-		return "Neovim"
+		return .Neovim
 	case "shell":
-		return "Shell"
+		return .Shell
 	case "input":
-		return "Input"
+		return .Input
 	case "process":
-		return "Processes"
+		return .Processes
 	case "font":
-		return "Font"
+		return .Font
 	case "interface":
-		return "Interface"
+		return .Interface
 	case "window":
-		return "Window"
+		return .Window
 	case "scrollback":
-		return "Scrollback"
+		return .Scrollback
 	case "terminal":
-		return "Terminal"
+		return .Terminal
 	case "cursor":
-		return "Cursor"
+		return .Cursor
 	case "colors":
-		return "Colors"
+		return .Colors
 	case "control":
-		return "Command line"
+		return .Command_Line
 	case "remote":
-		return "Remote access"
+		return .Remote_Access
 	}
-	return "Other"
+	return .Other
 }
 
+// SCHEMA holds one motion setting row per context; adding a context must add its row.
+#assert(len(Motion_Context) == 11)
 SCHEMA :: [?]Schema_Entry {
 	{
 		key = "terminal.scroll_page_length",
@@ -1509,6 +1580,7 @@ SCHEMA :: [?]Schema_Entry {
 		default_value = "",
 		valid = {0, 4096},
 		validator = .Program_Icons,
+		browse_icon = true,
 		description = "Your own PNG icons for programs, used instead of built-in ones: " +
 			PROGRAM_ICON_FILES_EXAMPLE + ".",
 	},
@@ -2818,6 +2890,16 @@ key_family :: proc(key: string) -> Key_Family {
 	return .Plain
 }
 
+// Keys an old settings file may still hold. `parse` skips them, so a migration that could not run
+// leaves the file valid. Pane headers became always shown (WORK-456), which retired
+// pane.show_headers without a migration.
+@(private)
+RETIRED_TABS_VERTICAL_SCOPE_KEY :: "tabs.vertical_scope"
+@(private)
+RETIRED_THEME_MODE_KEY :: "theme.mode"
+@(private)
+RETIRED_PANE_SHOW_HEADERS_KEY :: "pane.show_headers"
+
 // Parses settings text. With `inputs`, the revision also gets that snapshot's detected shells and
 // theme files; the result owns its own copies.
 @(require_results)
@@ -2854,9 +2936,11 @@ parse :: proc(
 		}
 		key := line.key
 		value := line.value
-		// Retired keys must not make an existing settings file invalid. Pane headers are always shown
-		// (WORK-456), so pane.show_headers no longer has an effect.
-		if key == "tabs.vertical_scope" || key == "theme.mode" || key == "pane.show_headers" {continue}
+		// Retired keys must not make an existing settings file invalid.
+		switch key {
+		case RETIRED_TABS_VERTICAL_SCOPE_KEY, RETIRED_THEME_MODE_KEY, RETIRED_PANE_SHOW_HEADERS_KEY:
+			continue
+		}
 		switch key_family(key) {
 		case .Key_Binding:
 			binding_error := parse_key_binding(&s, &diagnostics, key, value, line.number)

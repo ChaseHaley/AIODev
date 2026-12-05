@@ -114,7 +114,6 @@ list_init :: proc(list: ^$L, allocator: runtime.Allocator) {
 
 // Fills `out` with indices into `list.items`: the IDs `list.order` lists first, then unlisted IDs
 // sorted by ID. Returns the number written; `out` must hold at least len(list.items) entries.
-@(private)
 list_in_order :: proc(list: ^$L, out: []int) -> int {
 	items := list.items[:]
 	order := list.order[:]

@@ -35,20 +35,13 @@ Custom_Theme_Field :: enum {
 	Glass,
 }
 
-// The settings key suffix that names one glass field, such as glass_frost.
-@(private)
-glass_field_suffix :: proc(field: theme_api.Glass_Field) -> string {
-	switch field {
-	case .On:
-		return "glass"
-	case .Brightness:
-		return "glass_brightness"
-	case .Softness:
-		return "glass_softness"
-	case .Frost:
-		return "glass_frost"
-	}
-	return ""
+// The settings key suffix that names each glass field, such as glass_frost.
+@(private, rodata)
+GLASS_FIELD_SUFFIX := [theme_api.Glass_Field]string {
+	.On = "glass",
+	.Brightness = "glass_brightness",
+	.Softness = "glass_softness",
+	.Frost = "glass_frost",
 }
 
 @(private)
@@ -139,15 +132,12 @@ custom_theme_key :: proc(key: string) -> (parsed: Custom_Theme_Key, problem: Cus
 		parsed.kind = .Name
 	case "neovim":
 		parsed.kind = .Neovim
-	case "glass":
-		parsed.kind, parsed.glass = .Glass, .On
-	case "glass_brightness":
-		parsed.kind, parsed.glass = .Glass, .Brightness
-	case "glass_softness":
-		parsed.kind, parsed.glass = .Glass, .Softness
-	case "glass_frost":
-		parsed.kind, parsed.glass = .Glass, .Frost
 	case:
+		for suffix, glass in GLASS_FIELD_SUFFIX {
+			if suffix != field {continue}
+			parsed.kind, parsed.glass = .Glass, glass
+			return parsed, .None
+		}
 		token, found := theme_api.token_find(field)
 		if !found {return {}, .Unknown_Color}
 		parsed.kind, parsed.token = .Color, token
@@ -421,11 +411,17 @@ theme_display_name :: proc(s: ^Settings, id: string) -> string {
 	return id
 }
 
+// Whether `layer` is a theme defined in the settings file rather than a theme file.
+@(private, require_results)
+theme_layer_custom :: proc(layer: ^theme_api.Layer) -> bool {
+	return layer != nil && !layer.external
+}
+
 // Whether a theme is a custom one, and for a custom theme the theme it was copied from (temporary,
 // empty when it has none). The Theme row's strip and the color board place the two differently.
 @(require_results)
 theme_kind_lineage :: proc(s: ^Settings, layer: ^theme_api.Layer) -> (custom: bool, base: string) {
-	if layer == nil || layer.external {return false, ""}
+	if !theme_layer_custom(layer) {return false, ""}
 	if layer.base == "" {return true, ""}
 	return true, theme_display_name(s, layer.base)
 }
@@ -470,7 +466,7 @@ resolve_theme :: proc(s: ^Settings, diagnostics: ^[dynamic]Diagnostic) -> runtim
 // theme is its own base.
 theme_base :: proc(s: ^Settings) -> theme_api.Theme {
 	custom := theme_api.find(s.themes[:], s.theme.name)
-	if custom == nil || custom.external {return s.active_theme}
+	if !theme_layer_custom(custom) {return s.active_theme}
 	if base := theme_api.find(s.themes[:], custom.base); base != nil && base != custom {
 		return theme_api.resolve(s.themes[:], base)
 	}
@@ -479,6 +475,5 @@ theme_base :: proc(s: ^Settings) -> theme_api.Theme {
 
 // Whether the active theme is defined in the settings file and so may be edited in place.
 theme_custom :: proc(s: ^Settings) -> bool {
-	custom := theme_api.find(s.themes[:], s.theme.name)
-	return custom != nil && !custom.external
+	return theme_layer_custom(theme_api.find(s.themes[:], s.theme.name))
 }

@@ -194,7 +194,7 @@ settings_page_setting_rows :: proc(
 		}
 		if entry.page_description != "" {row.description = entry.page_description}
 		// The list of program PNGs takes one more entry from the file dialog.
-		if entry.key == settings.PROGRAM_ICON_FILES_KEY {row.flags += {.Browse_Icon}}
+		if entry.browse_icon {row.flags += {.Browse_Icon}}
 		if views.editor_add(p, row, settings.group_title(entry.key)) != nil {return false}
 	}
 	return true
@@ -212,44 +212,26 @@ Settings_Area :: enum {
 @(rodata)
 SETTINGS_AREA_TITLES := [len(Settings_Area)]string{"General", "Advanced", "Shortcuts", "Colors"}
 
-// Each named group's section, in page order. Command shortcut groups are not listed: they follow
-// these in Shortcuts, in the order the registry adds them.
-@(private, rodata)
-SETTINGS_GROUP_AREAS := [?]struct {
-	title: string,
-	area:  Settings_Area,
-} {
-	{"Theme", .General},
-	{"Font", .General},
-	{"Interface", .General},
-	{"Window", .General},
-	{"Tabs", .General},
-	{"Panes", .General},
-	{"Markdown", .General},
-	{"Terminal", .General},
-	{"Cursor", .General},
-	{"Scrollback", .General},
-	{"Shell", .General},
-	{"Activity", .General},
-	{"Agent changes", .General},
-	{"Neovim", .General},
-	{"Motion", .Advanced},
-	{"Profiles", .Advanced},
-	{"Link programs", .Advanced},
-	{"Processes", .Advanced},
-	{"Command line", .Advanced},
-	{"Remote access", .Advanced},
-	{"Input", .Shortcuts},
-	{THEME_MANAGE_GROUP, .Colors},
-}
-
-// The section a group's title belongs to and its place there; theme color groups follow Manage theme.
+// The section a group's title belongs to and its place there. Theme color groups follow Manage theme;
+// a title no group owns is a command shortcut group, which follows the named groups in Shortcuts.
 settings_group_area :: proc(title: string) -> (area: Settings_Area, rank: int) {
-	for entry, i in SETTINGS_GROUP_AREAS {
-		if entry.title == title {return entry.area, i}
+	for name, index in settings.GROUP_TITLES {
+		if name != title {continue}
+		group := settings.Setting_Group(index)
+		switch group {
+		case .Theme, .Font, .Interface, .Window, .Tabs, .Panes, .Markdown, .Terminal, .Cursor,
+		     .Scrollback, .Shell, .Activity, .Agent_Changes, .Neovim:
+			return .General, int(group)
+		case .Motion, .Profiles, .Link_Programs, .Processes, .Command_Line, .Remote_Access:
+			return .Advanced, int(group)
+		case .Input, .Other:
+			return .Shortcuts, int(group)
+		case .Manage_Theme, .Colors:
+			return .Colors, int(group)
+		}
 	}
 	if color_rank, color := settings_color_group_area(title); color {return .Colors, color_rank}
-	return .Shortcuts, len(SETTINGS_GROUP_AREAS)
+	return .Shortcuts, len(settings.Setting_Group)
 }
 
 @(private)
@@ -354,7 +336,7 @@ settings_page_opener_rows :: proc(p: ^views.Editor, openers: ^settings.Openers) 
 	offers_names, offers_labels := settings.opener_offers_choices()
 	placement_names, placement_labels := settings.OPENER_PLACEMENT_NAME, settings.OPENER_PLACEMENT_LABEL
 	indices: [settings.OPENER_LIMIT]int
-	for index in indices[:settings.openers_in_order(openers, indices[:])] {
+	for index in indices[:settings.list_in_order(openers, indices[:])] {
 		opener := &openers.items[index]
 		line := views.Editor_Row {
 			key         = settings_opener_row_key(opener.id),
@@ -675,8 +657,7 @@ ICON_FILTER :: "*.png"
 editor_icon_browse :: proc(app: ^App, w: ^Window, request: views.Editor_Request) {
 	browse, ok := request.(views.Icon_Browse_Request)
 	if !ok || file_dialog_shown(app, .Icon) {return}
-	written := browse.value
-	if browse.key == settings.PROGRAM_ICON_FILES_KEY {written = settings.program_icon_files_last_path(written)}
+	written := settings.program_icon_browse_value(browse.key, browse.value)
 	directory := ""
 	if written = strings.trim_space(written); written != "" {
 		if path, err := localpath.settings_relative(written, app.settings_path, context.temp_allocator);
@@ -704,13 +685,9 @@ editor_icon_chosen :: proc(app: ^App, w: ^Window, key, path: string) {
 	for &row in p.rows {
 		if row.key != key {continue}
 		selected := views.editor_row(p) == &row
-		value := path
-		if key == settings.PROGRAM_ICON_FILES_KEY {
-			current := selected ? ui.field_string(&p.value) : row.value
-			name := filepath.stem(path)
-			ok: bool
-			if value, ok = settings.program_icon_files_with(current, name, path, context.temp_allocator); !ok {return}
-		}
+		current := selected ? ui.field_string(&p.value) : row.value
+		value, ok := settings.program_icon_browse_chosen(key, current, path, context.temp_allocator)
+		if !ok {return}
 		value = strings.clone(value, context.temp_allocator)
 		w.dirty = true
 		if selected {
@@ -1031,7 +1008,7 @@ settings_theme_choices :: proc(s: ^settings.Settings) -> (choices, labels: []str
 
 // The Colors section's group of actions on the active theme; choosing a theme is General's first row.
 @(private)
-THEME_MANAGE_GROUP :: "Manage theme"
+THEME_MANAGE_GROUP :: settings.GROUP_TITLE_MANAGE_THEME
 
 // The active theme's management rows, which the Colors board shows as its card, then its colors.
 @(private)
@@ -1397,7 +1374,7 @@ when AIO_CONTROL {
 		}
 		opener_ids := strings.builder_make(context.temp_allocator)
 		opener_indices: [settings.OPENER_LIMIT]int
-		for index, i in opener_indices[:settings.openers_in_order(&app.settings.openers, opener_indices[:])] {
+		for index, i in opener_indices[:settings.list_in_order(&app.settings.openers, opener_indices[:])] {
 			if i > 0 {strings.write_byte(&opener_ids, ',')}
 			strings.write_string(&opener_ids, app.settings.openers.items[index].id)
 		}

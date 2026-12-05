@@ -396,7 +396,7 @@ opener_parse :: proc(t: ^testing.T, source: string) -> settings.Settings {
 @(private = "file")
 opener_order_expect :: proc(t: ^testing.T, openers: ^settings.Openers, expected: []string) {
 	indices: [settings.OPENER_LIMIT]int
-	count := settings.openers_in_order(openers, indices[:])
+	count := settings.list_in_order(openers, indices[:])
 	if !testing.expect_value(t, count, len(expected)) {return}
 	for id, i in expected {testing.expect_value(t, openers.items[indices[i]].id, id)}
 }

@@ -183,7 +183,7 @@ COLOR_TILES := [?]Color_Tile {
 @(private)
 settings_color_group_area :: proc(title: string) -> (rank: int, found: bool) {
 	for info, group in COLOR_GROUPS {
-		if info.title == title {return len(SETTINGS_GROUP_AREAS) + int(group), true}
+		if info.title == title {return len(settings.Setting_Group) + int(group), true}
 	}
 	return
 }

@@ -2,6 +2,7 @@ package settings
 
 import "aio:procinfo"
 import "core:fmt"
+import "core:path/filepath"
 import "core:strings"
 
 PROGRAM_ICON_FILES_KEY :: "tabs.program_icon_files"
@@ -71,6 +72,25 @@ program_icon_files_with :: proc(text, name, path: string, allocator := context.a
 		fmt.sbprintf(&b, "%s=%s", name, path)
 	}
 	return strings.to_string(b), true
+}
+
+// Where the icon dialog for settings key `key` starts: the PNG named by the last entry of the program
+// icon list, or `value` itself for a row that names one PNG.
+@(require_results)
+program_icon_browse_value :: proc(key, value: string) -> string {
+	if key != PROGRAM_ICON_FILES_KEY {return value}
+	return program_icon_files_last_path(value)
+}
+
+// The field text after the icon dialog chose `path` for settings key `key`: the program icon list
+// gains or updates the entry named for the file, while any other icon row takes the path.
+@(require_results)
+program_icon_browse_chosen :: proc(
+	key, current, path: string,
+	allocator := context.allocator,
+) -> (value: string, ok: bool) {
+	if key != PROGRAM_ICON_FILES_KEY {return path, true}
+	return program_icon_files_with(current, filepath.stem(path), path, allocator)
 }
 
 // A cursor over the `;`-separated items, where a trailing separator leaves an empty last item.

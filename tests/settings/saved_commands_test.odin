@@ -43,7 +43,7 @@ saved_command.order = commit, build
 	testing.expect_value(t, commit.command, `git commit -m "docs(work): "`)
 	testing.expect_value(t, commit.name, "")
 	indices: [settings.SAVED_COMMAND_LIMIT]int
-	count := settings.saved_commands_in_order(commands, indices[:])
+	count := settings.list_in_order(commands, indices[:])
 	if testing.expect_value(t, count, 3) {
 		testing.expect_value(t, commands.items[indices[0]].id, "commit")
 		testing.expect_value(t, commands.items[indices[1]].id, "build")
