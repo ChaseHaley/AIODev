@@ -155,7 +155,7 @@ pane_content_make :: proc(app: ^App, kind: layout.Content_Kind, value: string) -
 		if pane := markdown_pane_create(app, file.target, true); pane != nil {return {.Markdown, pane.id}, true}
 	case .Web:
 		if pane := web_pane_create(app, ""); pane != nil {
-			pane.nav_bar, pane.url_editing = true, true
+			web_url_edit_begin(pane)
 			return {.Web, pane.id}, true
 		}
 	case .Neovim:

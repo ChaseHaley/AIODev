@@ -209,6 +209,15 @@ web_pane_set_url_text :: proc(pane: ^Web_Pane, url: string) {
 	}
 }
 
+// Enters the address field: the navigator shows, the field holds the page's address selected, so typing
+// replaces it.
+web_url_edit_begin :: proc(pane: ^Web_Pane) {
+	pane.nav_bar = true
+	pane.url_editing = true
+	ui.field_set(&pane.url_field, pane.url)
+	ui.field_select_all(&pane.url_field)
+}
+
 // Leaves the address field; the box shows the page's address again.
 @(private)
 web_url_edit_end :: proc(pane: ^Web_Pane) {
@@ -367,9 +376,10 @@ web_open_focused :: proc(app: ^App, w: ^Window, url: string) -> bool {
 	tree := window_tree(w)
 	if tree == nil {return false}
 	floating := pane_open_floats(app, true, layout.is_floating(tree, tree.focus), false)
-	return web_open_placed(app, w, tree.focus, url, floating ? .Float : .Split_Auto)
+	return web_open_placed(app, w, tree.focus, url, floating ? .Float : .Split_Auto) != nil
 }
 
+// Opens `url` in a new web pane beside `node` of w at `placement`; nil when the pane could not be placed.
 @(require_results)
 web_open_placed :: proc(
 	app: ^App,
@@ -377,27 +387,18 @@ web_open_placed :: proc(
 	node: layout.Node_Id,
 	url: string,
 	placement: Pane_Placement,
-	edit_url := false,
-) -> bool {
+) -> ^Web_Pane {
 	acting, beside, found := pane_placement_window(app, w, node, placement)
-	if !found {return false}
+	if !found {return nil}
 	pane := web_pane_create(app, url)
-	if pane == nil {return false}
-	if edit_url {
-		pane.nav_bar = true
-		pane.url_editing = true
-		ui.field_select_all(&pane.url_field)
-	}
+	if pane == nil {return nil}
 	tab := acting.workspace.selected
 	if !pane_place(app, acting, acting.workspace, tab, beside, {.Web, pane.id}, placement, true) {
 		web_pane_remove(app, pane.id)
-		return false
-	}
-	if edit_url {
-		platform.window_reclaim_focus(&app.platform, acting.id)
+		return nil
 	}
 	acting.dirty = true
-	return true
+	return pane
 }
 
 // Opens a new empty web pane with its URL bar focused so the user can type an address immediately.
@@ -405,9 +406,13 @@ web_open_blank :: proc(app: ^App, w: ^Window) {
 	if w == nil {return}
 	tree := window_tree(w)
 	if tree == nil {return}
-	if !web_open_placed(app, w, tree.focus, "", .Split_Auto, edit_url = true) {
+	pane := web_open_placed(app, w, tree.focus, "", .Split_Auto)
+	if pane == nil {
 		notify(app, .Error, "Could not open a web pane.")
+		return
 	}
+	web_url_edit_begin(pane)
+	platform.window_reclaim_focus(&app.platform, w.id)
 }
 
 web_toggle_navigator :: proc(app: ^App, w: ^Window) {
@@ -1377,10 +1382,7 @@ web_focused_pane :: proc(app: ^App, w: ^Window) -> ^Web_Pane {
 web_focus_url_bar :: proc(app: ^App, w: ^Window) {
 	pane := web_focused_pane(app, w)
 	if pane == nil {return}
-	pane.nav_bar = true
-	pane.url_editing = true
-	ui.field_set(&pane.url_field, pane.url)
-	ui.field_select_all(&pane.url_field)
+	web_url_edit_begin(pane)
 	platform.window_reclaim_focus(&app.platform, w.id)
 	w.dirty = true
 }
@@ -1550,12 +1552,11 @@ web_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		pane.nav_armed = hit
 		if hit == .Url {
 			was_editing := pane.url_editing
-			pane.url_editing = true
+			if !was_editing {web_url_edit_begin(pane)}
 			platform.window_reclaim_focus(&app.platform, w.id)
 			if !was_editing {
 				// The first click selects the address; it still counts, so a double click selects a word.
 				_ = ui.click_mark_press(&pane.url_field.clicks, x, e.time_ns, false)
-				ui.field_select_all(&pane.url_field)
 			} else {
 				pad_x := math.round(8 * w.scale)
 				avail := max(0, nav.url_box.width - 2 * pad_x)

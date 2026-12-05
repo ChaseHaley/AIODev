@@ -31,7 +31,7 @@ control_web_open :: proc(
 	placement: Pane_Placement = explicit_float || prefer_float ? .Float : .Split_Auto
 	pane := web_pane_create(app, url)
 	if pane == nil {return outcome_failure(.Failed, "could not open a web pane")}
-	if url == "" {pane.nav_bar, pane.url_editing = true, true}
+	if url == "" {web_url_edit_begin(pane)}
 	// An unplaced pane is dropped by the next web poll.
 	if !pane_place(
 		app,

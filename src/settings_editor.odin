@@ -674,7 +674,7 @@ ICON_FILTER :: "*.png"
 @(private)
 editor_icon_browse :: proc(app: ^App, w: ^Window, request: views.Editor_Request) {
 	browse, ok := request.(views.Icon_Browse_Request)
-	if !ok || app.dialogs.icon != nil {return}
+	if !ok || file_dialog_shown(app, .Icon) {return}
 	written := browse.value
 	if browse.key == settings.PROGRAM_ICON_FILES_KEY {written = settings.program_icon_files_last_path(written)}
 	directory := ""
@@ -693,7 +693,7 @@ editor_icon_browse :: proc(app: ^App, w: ^Window, request: views.Editor_Request)
 		notify(app, .Error, "Could not show the file dialog.")
 		return
 	}
-	app.dialogs.icon = Icon_Pick{{pick, w.id}, key}
+	app.dialogs.open[.Icon] = File_Dialog{pick = pick, window = w.id, key = key}
 }
 
 // Writes the PNG a Browse dialog chose into row `key` as typing its path there would: into the
@@ -1525,7 +1525,7 @@ when AIO_CONTROL {
 		state_rect(r, "settings.slider", selected.slider)
 		// The selected row's Browse button, which opens the file dialog for an icon path.
 		state_rect(r, "settings.browse", selected.browse)
-		state_value(r, "settings.icon_dialog_open", app.dialogs.icon != nil)
+		state_value(r, "settings.icon_dialog_open", file_dialog_shown(app, .Icon))
 		state_rect(r, "settings.search_rect", page.filter)
 		state_rect(r, "settings.outline_rect", page.outline)
 		state_rect(r, "settings.list_rect", page.list)

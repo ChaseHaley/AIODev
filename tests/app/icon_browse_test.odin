@@ -27,9 +27,9 @@ when platform.HEADLESS {
 		outcome := views.editor_press(e, l, nil, browse.x + browse.width / 2, browse.y + browse.height / 2, false)
 		if !testing.expect_value(t, outcome, views.Editor_Outcome.Browse_Icon) {return false}
 		app.editor_outcome(&f.state, w, outcome)
-		if !testing.expect(t, f.state.dialogs.icon != nil, "the icon dialog opened") {return false}
+		if !testing.expect(t, app.file_dialog_shown(&f.state, .Icon), "the icon dialog opened") {return false}
 		app.file_dialogs_tick(&f.state)
-		return testing.expect(t, f.state.dialogs.icon == nil, "the icon dialog closed")
+		return testing.expect(t, !app.file_dialog_shown(&f.state, .Icon), "the icon dialog closed")
 	}
 
 	// The last file dialog the app opened, as the headless platform recorded it.

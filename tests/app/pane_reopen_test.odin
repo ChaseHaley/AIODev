@@ -162,7 +162,8 @@ closed_web_pane_reopens_beside_its_neighbour :: proc(t: ^testing.T) {
 	workspace := w.workspace
 	tree := &workspace.tabs[1].tree
 	neighbour := tree.focus
-	if !testing.expect(t, app.web_open_placed(&state, w, neighbour, "https://example.com/docs", .Split_Right)) {return}
+	opened := app.web_open_placed(&state, w, neighbour, "https://example.com/docs", .Split_Right)
+	if !testing.expect(t, opened != nil) {return}
 	node: layout.Node_Id
 	for candidate, id in tree.nodes {
 		pane, is_pane := candidate.(layout.Pane)
@@ -207,7 +208,8 @@ closed_tab_with_web_pane_reopens_it :: proc(t: ^testing.T) {
 	if !ready {return}
 	workspace := w.workspace
 	tree := &workspace.tabs[1].tree
-	if !testing.expect(t, app.web_open_placed(&state, w, tree.focus, "https://example.com/docs", .Split_Right)) {return}
+	opened := app.web_open_placed(&state, w, tree.focus, "https://example.com/docs", .Split_Right)
+	if !testing.expect(t, opened != nil) {return}
 	app.tab_close(&state, w, 1)
 	testing.expect_value(t, len(workspace.tabs), 2)
 	app.closed_reopen(&state, w)

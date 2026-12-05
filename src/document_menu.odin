@@ -134,16 +134,13 @@ Document_Menu_Entry :: struct {
 	window: input.Window_Id,
 }
 
-// Every level full, the search row, a separator between the four levels and below the last, and the three
-// Add rows.
-#assert(len(Document_Level) * DOCUMENT_LEVEL_LIMIT + 8 <= MENU_ENTRY_ROWS)
-
 // Rows hold their own copies of what they show, so a pane closing behind an open menu leaves nothing
 // dangling; an action looks its lists up again when it runs. Which pane and mode the rows are for is
-// w.overlay.
+// w.overlay. A list row's entries grow to the rows the list shows, which include one per other window and
+// so have no fixed bound.
 Document_Menu :: struct {
 	using menu:  ui.Menu,
-	entries:     [MENU_ENTRY_ROWS]Document_Menu_Entry,
+	entries:     [dynamic]Document_Menu_Entry,
 	count:       int,
 	text:        [dynamic]string,
 	url:         ui.Text_Field,
@@ -157,7 +154,7 @@ Document_Menu :: struct {
 	order:           Document_Order,
 	// Each row's eased place, in slots, while a row is lifted and while the rows settle after it; only
 	// while order_moving.
-	order_positions: [MENU_ENTRY_ROWS]ui.Motion,
+	order_positions: [dynamic]ui.Motion,
 	order_moving:    bool,
 	// The row drawn on top while it settles into its slot after a drop.
 	order_settle:    Maybe(int),
@@ -199,6 +196,24 @@ LINK_ACTIONS := [Link_Action]struct {
 	.Remove         = {"Remove", .Close},
 }
 
+// The row that moves a pinned document to each level.
+@(private = "file", rodata)
+DOCUMENT_LEVEL_MOVE := [Document_Level]Link_Action {
+	.Pane      = .Move_Pane,
+	.Tab       = .Move_Tab,
+	.Group     = .Move_Group,
+	.Workspace = .Move_Workspace,
+}
+
+// The level a move row names.
+@(private = "file", require_results)
+document_move_level :: proc(action: Link_Action) -> (Document_Level, bool) {
+	for level in Document_Level {
+		if DOCUMENT_LEVEL_MOVE[level] == action {return level, true}
+	}
+	return {}, false
+}
+
 @(private = "file", rodata)
 LINK_PLACEMENTS := [Link_Placement]struct {
 	label: string,
@@ -231,8 +246,7 @@ link_choices :: proc(app: ^App, document: Document) -> []Maybe(Link_Choice) {
 	if !web {
 		indices: [settings.OPENER_LIMIT]int
 		for index, order in link_programs_ordered(app, indices[:]) {
-			offers := app.settings.openers.items[index].offers
-			if (document.folder ? settings.Opener_Link.Folders : .Files) not_in offers {continue}
+			if !link_program_offers(&app.settings.openers.items[index], document.folder) {continue}
 			append(&rows, Link_Choice{action = .Program, program = u8(order)})
 		}
 	}
@@ -259,8 +273,12 @@ link_choice_item :: proc(
 	#partial switch choice.action {
 	case .Open:
 		item.glyph = document_icon(document)
+		// A web link opens in a pane only while web links are on and WebView2 can run, as target_open does.
 		in_pane := target_pane_kind(app, document.target) != .External
-		item.submenu = document_is_web(document.target) ? platform.webview_supported() : in_pane
+		if document_is_web(document.target) {
+			in_pane = app.settings.pane.web_links && platform.webview_supported()
+		}
+		item.submenu = in_pane
 	case .Open_External:
 		if document_is_web(document.target) {
 			item.label = "Open in default browser"
@@ -432,17 +450,15 @@ link_program_run :: proc(
 		return
 	}
 	name := strings.clone(program.name, context.temp_allocator)
-	line, ready := link_program_line(app, program, document.target)
-	if !ready {return}
 	placement := pane_placement_of(choice.placement)
 	// A program's own placement does not depend on where its link is.
 	in_pane := true
 	if choice.placement == .Default {placement, in_pane = opener_pane_placement(program.placement)}
-	if !in_pane {
-		if app.opener.program == nil || !app.opener.program(line, directory) {
-			notify(app, .Error, fmt.tprintf("Could not start %s.", name))
-		}
+	line, started := link_program_launch(app, program, document.target, directory, !in_pane)
+	switch started {
+	case .Failed, .Window:
 		return
+	case .Pane:
 	}
 	tree := window_tree(w)
 	if tree == nil {return}
@@ -537,6 +553,8 @@ document_menu_destroy :: proc(w: ^Window) {
 	menu := &w.document_menu
 	document_menu_text_clear(menu)
 	delete(menu.text)
+	delete(menu.entries)
+	delete(menu.order_positions)
 	delete(menu.url.bytes)
 	delete(menu.search.bytes)
 	ui.menu_destroy(&menu.menu)
@@ -757,10 +775,16 @@ document_menu_own :: proc(menu: ^Document_Menu, text: string) -> string {
 	return owned
 }
 
-// Each row's payload keys its entry; a row the menu could not take gets none.
+// Each row's payload keys its entry; a row the menu could not take gets none. The entries grow with the
+// rows, whose count has no fixed bound.
 @(private = "file")
 document_menu_push :: proc(menu: ^Document_Menu, item: ui.Menu_Item, entry: Document_Menu_Entry = {}) {
-	if menu.count >= len(menu.entries) {return}
+	if menu.count >= len(menu.entries) {
+		if _, err := append(&menu.entries, entry); err != nil {
+			log.errorf("growing the document menu rows failed: %v", err)
+			return
+		}
+	}
 	row := item
 	row.payload = u32(menu.count)
 	if err := ui.menu_add(&menu.menu, row); err != nil {
@@ -921,7 +945,7 @@ document_link_open_in :: proc(
 	node := layout.find_content(tree, content)
 	if node == layout.INVALID_NODE {node = tree.focus}
 	if document_is_web(document.target) {
-		if !web_open_placed(app, w, node, document.target, placement) {
+		if web_open_placed(app, w, node, document.target, placement) == nil {
 			notify(app, .Error, "Could not open the web pane.")
 		}
 		return
@@ -951,7 +975,7 @@ document_link_open_in :: proc(
 		}
 	case .Web:
 		url, converted := html_file_url(file.target, heading)
-		if !converted || !web_open_placed(app, w, node, url, placement) {
+		if !converted || web_open_placed(app, w, node, url, placement) == nil {
 			notify(app, .Error, "Could not open the web pane.")
 		}
 	case .External:
@@ -973,7 +997,6 @@ document_menu_build :: proc(app: ^App, w: ^Window, select_first := false) {
 	_ = ui.submenu_close(&menu.submenu)
 	document_menu_text_clear(menu)
 	menu.count = 0
-	menu.entries = {}
 	switch mode in state.mode {
 	case Document_Menu_List:
 		document_menu_build_list(app, w, menu, state.content, mode)
@@ -1095,7 +1118,7 @@ document_menu_show_pin :: proc(app: ^App, w: ^Window, content: layout.Content, d
 @(private = "file")
 document_pick_start :: proc(app: ^App, w: ^Window, folders: bool) {
 	state := document_menu_state(w)
-	if state == nil || app.dialogs.document != nil {return}
+	if state == nil || file_dialog_shown(app, .Document) {return}
 	content := state.content
 	if !gesture_cancel(app, w) {return}
 	overlay_close(app, w)
@@ -1110,7 +1133,7 @@ document_pick_start :: proc(app: ^App, w: ^Window, folders: bool) {
 		notify(app, .Error, "Could not show the file dialog.")
 		return
 	}
-	app.dialogs.document = Document_Pick{{pick, w.id}, content}
+	app.dialogs.open[.Document] = File_Dialog{pick = pick, window = w.id, content = content}
 }
 
 // Pins what Add File or Add Folder chose, unless the pane has gone in the meantime.
@@ -1273,7 +1296,7 @@ document_actions_open :: proc(app: ^App, w: ^Window, index: int, x, y: f32) {
 	scopes, found := document_scopes(app, state.content)
 	for level in Document_Level {
 		if level == entry.level || !found || document_scope_list(scopes, level) == nil {continue}
-		move := Link_Choice{action = Link_Action(int(Link_Action.Move_Pane) + int(level))}
+		move := Link_Choice{action = DOCUMENT_LEVEL_MOVE[level]}
 		add(actions, link_choice_item(app, menu, move, document), move)
 	}
 	remove := Link_Choice{action = .Remove}
@@ -1304,8 +1327,9 @@ document_actions_choose :: proc(app: ^App, w: ^Window, choice: Link_Choice) {
 	case .Open, .Open_Shell, .Program, .Open_External, .Copy, .Open_Folder:
 		document_link_choose(app, w, choice)
 	case .Move_Pane, .Move_Tab, .Move_Group, .Move_Workspace:
+		level, named := document_move_level(choice.action)
+		if !named {return}
 		document_popout_close(app, w)
-		level := Document_Level(int(choice.action) - int(Link_Action.Move_Pane))
 		document_menu_move(app, w, actions.row, level)
 	case .Remove:
 		document_popout_close(app, w)
@@ -1706,7 +1730,10 @@ document_order_hover :: proc(app: ^App, w: ^Window, x, y: f32, left_held: bool) 
 		}
 		// A row lifted while the rows still settle carries on from where they are drawn.
 		if !menu.order_moving {
-			for i in 0 ..< len(menu.menu.items) {menu.order_positions[i] = {value = f32(i), target = f32(i)}}
+			if resize(&menu.order_positions, len(menu.menu.items)) != nil {return false}
+			for i in 0 ..< len(menu.menu.items) {
+				menu.order_positions[i] = {value = f32(i), target = f32(i)}
+			}
 		}
 		first, last := document_order_group(menu, press.row)
 		menu.order = Document_Order_Lift{press.row, first, last, press.row, press.grab}
@@ -1768,14 +1795,17 @@ document_order_commit :: proc(app: ^App, w: ^Window, lift: Document_Order_Lift) 
 	moved, _ := document_menu_entry(menu, lift.row)
 	onto, _ := document_menu_entry(menu, lift.to)
 	if !found || !document_reorder(scopes, moved.level, moved.target, onto.target) {return false}
-	drawn := menu.order_positions
+	from, to := lift.row, lift.to
+	lifted := menu.order_positions[from]
 	documents_changed(app)
 	document_menu_build(app, w)
 	// The rows between the two slots shifted one place as the list did.
-	from, to := lift.row, lift.to
-	step := from < to ? 1 : -1
-	for i := to; i != from; i -= step {menu.order_positions[i - step] = drawn[i]}
-	menu.order_positions[to] = drawn[from]
+	if from < to {
+		for i in from + 1 ..= to {menu.order_positions[i - 1] = menu.order_positions[i]}
+	} else {
+		for i := from - 1; i >= to; i -= 1 {menu.order_positions[i + 1] = menu.order_positions[i]}
+	}
+	menu.order_positions[to] = lifted
 	menu.order_moving = true
 	ui.menu_select(&menu.menu, to)
 	return true

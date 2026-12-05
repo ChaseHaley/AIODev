@@ -182,23 +182,25 @@ Pending_File :: struct {
 }
 
 // A Markdown file opens in a pane, scrolled to `heading` when it names one, and an HTML file that
-// html_opens_in_web admits in a web pane, at `heading`; any other file goes to the system, after a
-// confirmation when its type is active.
+// html_opens_in_web admits in a web pane, at `heading`; any other file, or every file when `external`, goes
+// to the system, after a confirmation when its type is active.
 @(private)
-target_open_file :: proc(app: ^App, w: ^Window, path, heading: string) {
+target_open_file :: proc(app: ^App, w: ^Window, path, heading: string, external := false) {
 	file, ok := localpath.prepare_open(path)
 	if !ok {target_unavailable(app); return}
 	if !file.confirm {
 		defer localpath.open_file_destroy(&file)
-		switch target_pane_kind(app, file.target) {
-		case .Markdown:
-			markdown_open_focused(app, w, file.target, heading)
-			return
-		case .Web:
-			// As with a web link, a page that cannot be placed goes to the system instead.
-			url, converted := html_file_url(file.target, heading)
-			if converted && web_open_focused(app, w, url) {return}
-		case .External:
+		if !external {
+			switch target_pane_kind(app, file.target) {
+			case .Markdown:
+				markdown_open_focused(app, w, file.target, heading)
+				return
+			case .Web:
+				// As with a web link, a page that cannot be placed goes to the system instead.
+				url, converted := html_file_url(file.target, heading)
+				if converted && web_open_focused(app, w, url) {return}
+			case .External:
+			}
 		}
 		if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
 		return
@@ -240,21 +242,9 @@ target_open_url :: proc(app: ^App, uri: string) -> bool {
 	return true
 }
 
-// Hands a file to the system instead of a pane. A type that needs confirming takes the usual
-// confirmation.
+// Hands a file to the system instead of a pane, after the same preparation and confirmation.
 target_open_external :: proc(app: ^App, w: ^Window, path: string) {
-	file, ok := localpath.prepare_open(path)
-	if !ok {
-		target_unavailable(app)
-		return
-	}
-	if file.confirm {
-		localpath.open_file_destroy(&file)
-		target_open(app, w, File_Target{path})
-		return
-	}
-	defer localpath.open_file_destroy(&file)
-	if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
+	target_open_file(app, w, path, "", external = true)
 }
 
 // approved is the confirmed target, or empty when no confirmation was shown.

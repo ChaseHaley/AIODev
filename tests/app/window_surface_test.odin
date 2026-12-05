@@ -102,9 +102,9 @@ closing_a_window_closes_its_file_dialog :: proc(t: ^testing.T) {
 	s := &f.state
 	first, second := s.windows[0], s.windows[1]
 	app.markdown_open_picker(s, second)
-	if !testing.expect(t, s.dialogs.markdown != nil) { return }
+	if !testing.expect(t, app.file_dialog_shown(s, .Markdown)) { return }
 	app.window_close(s, first)
-	testing.expect(t, s.dialogs.markdown != nil)
+	testing.expect(t, app.file_dialog_shown(s, .Markdown))
 	app.window_close(s, second)
-	testing.expect(t, s.dialogs.markdown == nil)
+	testing.expect(t, !app.file_dialog_shown(s, .Markdown))
 }

@@ -249,16 +249,21 @@ file_drop_one :: proc(
 			program = editor
 			if !file_drop_editor_found(app, editor, editor_found) {return .Refused}
 		}
-		line, ready := link_program_line(app, program, file.path)
-		if !ready {return .Refused}
 		directory := filepath.dir(file.path)
-		// A program that runs as a window of its own has no pane to place at the outline.
-		if program != editor && program.placement == .Own_Window {
-			if app.opener.program == nil || !app.opener.program(line, directory) {
-				notify(app, .Error, fmt.tprintf("Could not start %s.", program.name))
-				return .Refused
-			}
+		line, launch := link_program_launch(
+			app,
+			program,
+			file.path,
+			directory,
+			program.placement == .Own_Window,
+		)
+		switch launch {
+		case .Failed:
+			return .Refused
+		case .Window:
+			// A program that runs as a window of its own has no pane to place at the outline.
 			return .Started
+		case .Pane:
 		}
 		id, started := session_open(app, line, directory, "")
 		if !started {

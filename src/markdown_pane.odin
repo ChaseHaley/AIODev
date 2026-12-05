@@ -536,7 +536,7 @@ markdown_open_focused :: proc(app: ^App, w: ^Window, path, heading: string) {
 
 // Opens the Markdown picker. A content menu supplies where the chosen file must go.
 markdown_open_picker :: proc(app: ^App, w: ^Window, menu: Maybe(Profile_Menu_Mode) = nil) {
-	if app.dialogs.markdown != nil || !gesture_cancel(app, w) {return}
+	if file_dialog_shown(app, .Markdown) || !gesture_cancel(app, w) {return}
 	palette_close(app, w)
 	content, is_pane := window_focused_content(w)
 	if mode, from_menu := menu.?; from_menu {
@@ -550,7 +550,7 @@ markdown_open_picker :: proc(app: ^App, w: ^Window, menu: Maybe(Profile_Menu_Mod
 		notify(app, .Error, "Could not show the file dialog.")
 		return
 	}
-	app.dialogs.markdown = Markdown_Pick{{pick, w.id}, menu}
+	app.dialogs.open[.Markdown] = File_Dialog{pick = pick, window = w.id, menu = menu}
 }
 
 @(require_results)

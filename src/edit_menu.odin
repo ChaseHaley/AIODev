@@ -62,8 +62,7 @@ edit_menu_open_web_url :: proc(app: ^App, w: ^Window, pane_id: u32, x, y: f32) {
 	pane := web_find(app, pane_id)
 	if pane == nil {return}
 	if !pane.url_editing {
-		pane.url_editing = true
-		ui.field_select_all(&pane.url_field)
+		web_url_edit_begin(pane)
 	}
 	enabled: [Text_Edit_Command]bool
 	for command in EDIT_MENU_FIELD_ROWS {enabled[command] = field_edit_enabled(app, &pane.url_field, command)}

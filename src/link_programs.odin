@@ -23,6 +23,13 @@ link_program :: proc(app: ^App, index: int) -> (^settings.Opener, bool) {
 	return &app.settings.openers.items[ordered[index]], true
 }
 
+// Whether `program` offers itself for links to files, or to folders.
+@(require_results)
+link_program_offers :: proc(program: ^settings.Opener, folder: bool) -> bool {
+	if folder {return settings.Opener_Link.Folders in program.offers}
+	return settings.Opener_Link.Files in program.offers
+}
+
 // The first Link Programs entry, in Settings' order, that is offered for files: the first program row the
 // link menu lists for a file (link_choices, D-088). Nil when none is.
 @(require_results)
@@ -30,9 +37,41 @@ link_program_for_files :: proc(app: ^App) -> ^settings.Opener {
 	indices: [settings.OPENER_LIMIT]int
 	for index in link_programs_ordered(app, indices[:]) {
 		program := &app.settings.openers.items[index]
-		if .Files in program.offers {return program}
+		if link_program_offers(program, false) {return program}
 	}
 	return nil
+}
+
+// What running a Link Programs entry on a link did.
+Link_Program_Launch :: enum u8 {
+	// It starts in a pane, with the command line returned.
+	Pane,
+	// It started as a window of its own.
+	Window,
+	// It did not start; a notice has shown.
+	Failed,
+}
+
+// Runs `program` on `path` from `directory`: as a window of its own when `own_window`, else handing back
+// the command line a pane starts it with.
+@(require_results)
+link_program_launch :: proc(
+	app: ^App,
+	program: ^settings.Opener,
+	path, directory: string,
+	own_window: bool,
+) -> (
+	line: string,
+	launch: Link_Program_Launch,
+) {
+	prepared, ready := link_program_line(app, program, path)
+	if !ready {return "", .Failed}
+	if !own_window {return prepared, .Pane}
+	if app.opener.program == nil || !app.opener.program(prepared, directory) {
+		notify(app, .Error, fmt.tprintf("Could not start %s.", program.name))
+		return "", .Failed
+	}
+	return "", .Window
 }
 
 // The command line that runs `program` on `path`, in temporary memory, naming its executable by the path
