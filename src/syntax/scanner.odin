@@ -67,36 +67,21 @@ find_after :: proc(text: string, from: int, needle: string) -> int {
 	return len(text) if k < 0 else from + k + len(needle)
 }
 
-@(private)
-Quoted_Lines :: enum {
-	Trim_Cr,
-	Crlf_Continuation,
-}
-
-// C-family literals keep an unescaped CR and consume an escaped CRLF as one continuation.
+// The end of a literal opened at `q` by its own quote, an unescaped line break ending it unless
+// `multiline`; a CRLF that ends it leaves out the '\r'.
 @(private, require_results)
-quoted_end :: proc(
-	text: string,
-	q: int,
-	escape: u8,
-	multiline: bool,
-	lines: Quoted_Lines = .Trim_Cr,
-) -> int {
+quoted_end :: proc(text: string, q: int, escape: u8, multiline: bool) -> int {
 	n := len(text)
 	quote := text[q]
 	i := q + 1
 	for i < n {
 		c := text[i]
 		if c == escape && escape != 0 {
-			i += 1
-			if lines == .Crlf_Continuation && i + 1 < n && text[i] == '\r' && text[i + 1] == '\n' {
-				i += 1
-			}
-			i += 1
+			i += 2
 		} else if c == quote {
 			return i + 1
 		} else if c == '\n' && !multiline {
-			return trim_cr(text, q, i) if lines == .Trim_Cr else i
+			return trim_cr(text, q, i)
 		} else {
 			i += 1
 		}
