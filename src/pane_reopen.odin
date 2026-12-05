@@ -15,6 +15,7 @@ Closed_Item :: struct {
 	workspace, tab: u32,
 	// A pane rather than its whole tab.
 	pane:           bool,
+	// The encoded Closed_Record.
 	text:           string,
 }
 

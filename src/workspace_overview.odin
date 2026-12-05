@@ -174,6 +174,8 @@ workspace_overview_placed :: proc(app: ^App, w: ^Window) {
 	overview_flight_start(app, o, total)
 }
 
+// Starts the planned legs, whose shares total `total` switch units: they become shares of the whole
+// flight, which lasts the Switch Workspace duration in proportion to a switch to a neighbour.
 @(private)
 overview_flight_start :: proc(app: ^App, o: ^Workspace_Overview, total: f32) {
 	motion := settings.motion_resolve(&app.settings, .Workspace)

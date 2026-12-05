@@ -335,6 +335,7 @@ changes_open :: proc(app: ^App, w: ^Window, placement := Pane_Placement.Split_Au
 	}
 }
 
+// The work tree the shown diff's paths are relative to; "" until a read has answered.
 @(private)
 changes_worktree :: proc(pane: ^Changes_Pane) -> string {
 	#partial switch result in pane.model.content {

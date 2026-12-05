@@ -3107,6 +3107,7 @@ stacked_baselines :: proc(row: render.Rect, first, second: ^ui.Text, scale: f32)
 	return top + first.ascent, top + first.line_height + gap + second.ascent
 }
 
+// The reset button at a row's right edge, shared by Settings and the palette.
 reset_slot :: proc(row: render.Rect, s: f32) -> render.Rect {
 	size := ui.HEIGHT_COMPACT * s
 	return {row.x + row.width - ui.SPACE_2 * s - size, row.y + (row.height - size) / 2, size, size}

@@ -58,6 +58,7 @@ tab_bar_index_at :: proc(bar: Tab_Bar, x: f32) -> int {
 	return clamp(int(math.floor((x - bar.x) / bar.tab_width + 0.5)), 0, bar.count)
 }
 
+// Where a tab dropped after `bar`'s tabs goes, in the strip's usable `width` from its left edge.
 tab_drop_region :: proc(bar: Tab_Bar, width: f32) -> render.Rect {
 	return {bar.end, 0, max(0, bar.x + width - bar.end), bar.height}
 }

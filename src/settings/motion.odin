@@ -846,6 +846,7 @@ Motion_Curve_Remove :: struct {
 	name: string,
 }
 
+// Renames user curve `from` to `to`, and every context and saved preset naming it, in one revision.
 Motion_Curve_Rename :: struct {
 	from, to: string,
 }

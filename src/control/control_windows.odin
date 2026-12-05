@@ -53,6 +53,7 @@ Connection :: struct {
 	slot:              Slot,
 	// The id of the request that made this connection a stream; 0 while it is not one.
 	stream:            u64,
+	// A ring of unsent stream lines starting at first.
 	lines:             [MAX_STREAM_LINES][]u8,
 	first, count:      int,
 	bytes:             int,

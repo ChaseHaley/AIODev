@@ -111,6 +111,8 @@ tab_tray_fold_rect :: proc(closed, tray: render.Rect, open: f32) -> render.Rect 
 	return {left, top, right - left, bottom - top}
 }
 
+// Draws a folding group's tray at `rect`, from tab_tray_fold_rect, its corners and tint `open` of the way
+// from the folded chip's to the open tray's, so the tray hands over to the chip without a seam.
 tab_tray_fold_draw :: proc(
 	list: ^render.Draw_List,
 	rect: render.Rect,

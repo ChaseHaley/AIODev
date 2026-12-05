@@ -33,6 +33,7 @@ schema_description :: proc(key: string) -> string {
 	return entry != nil ? entry.description : ""
 }
 
+// The file line that set a schema key, or zero when the file leaves it at its default.
 setting_line :: proc(s: ^Settings, key: string) -> int {
 	index := schema_index(key)
 	return index < 0 ? 0 : s.lines[index]

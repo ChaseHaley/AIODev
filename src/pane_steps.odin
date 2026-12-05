@@ -7,6 +7,12 @@ import "aio:layout"
 // drag reach the same layouts and give the same refusals. A direction finds its neighbour as focus does
 // (pane_neighbour_toward), across the linked windows showing the tab.
 
+// Moves w's focused pane one place toward `direction`, smallest change first (layout.step_plan). It passes
+// its sibling that way, or enters the region past its row at the side it comes from, beside the neighbour
+// there. In a split across the move it turns to sit beside its neighbour across that split; at the end of
+// its row it docks along that edge of the next region out; at the tab's edge it becomes that half of the
+// tab. Only a pane already that half goes on, into a linked window showing the same tab. A floating pane
+// steps only within its float. Returns the window then holding the pane, or nil when nothing moved.
 pane_move_toward :: proc(app: ^App, w: ^Window, direction: layout.Direction) -> ^Window {
 	tree := window_tree(w)
 	if tree == nil {return nil}

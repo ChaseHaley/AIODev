@@ -163,6 +163,8 @@ changes_filter_plain :: proc(pane: ^Changes_Pane) -> string {
 	return joined
 }
 
+// Ends the list and an `@` being typed: the typed text stays and becomes a token, or a term when it is no
+// token.
 @(private)
 changes_filter_typing_end :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	if !pane.filter_typing {return}

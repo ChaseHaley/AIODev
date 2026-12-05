@@ -230,6 +230,7 @@ editor_chain_draw :: proc(
 			baseline, theme.text,
 		                       max(1, left - ui.SPACE_4 * s - x)); result != .Ok {return result}
 	}
+	// The line under a recording chip is drawn over the next row's top margin, after every row.
 	if chain.recording >= 0 {
 		if row, right, shown := editor_chain_row(p, l, chain.recording); shown {
 			top := row.y + (row.height + ui.HEIGHT_COMPACT * s) / 2 + ui.SPACE_1 * s

@@ -1509,6 +1509,7 @@ board_button_draw :: proc(
 	if render.rect_contains(rect, pointer.x, pointer.y) {
 		if ui.hover_rim_draw(list, theme, rect, radius, 1, s, pointer, false) != .None {return .Ok}
 	}
+	// Armed, the button deletes on this press.
 	label := armed ? "Delete" : row.value
 	strong := ui.text_styled(text, .Strong)
 	inset := ui.CONTROL_INSET * s

@@ -16,6 +16,7 @@ _ :: term
 
 
 when AIO_CONTROL {
+	// Names are vt-<session>-001.bin upward, so this bound is also the digits the name shows.
 	@(private)
 	CAPTURE_COUNTER_LIMIT :: 999
 

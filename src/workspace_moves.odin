@@ -35,6 +35,7 @@ Workspace_Tab_Transfer :: struct {
 	replacing:           ^Tab,
 }
 
+// What a workspace operation changed, for workspace_mutation_finish.
 Workspace_Change :: enum {
 	// Tabs or panes joined or left the workspace.
 	Structure,
@@ -329,6 +330,9 @@ workspace_tabs_transfer :: proc(app: ^App, transfer: Workspace_Tab_Transfer) {
 	tab_record_free(transfer.replacing)
 }
 
+// Completes a workspace operation once its focus has settled, calling each known follow-up directly: the
+// workspace's Settings page follows its pane, open pickers show the changed rows (keeping their scroll when
+// only the order changed), the layout is saved and every window redraws.
 workspace_mutation_finish :: proc(app: ^App, workspace: ^Workspace, changes: bit_set[Workspace_Change]) {
 	if .Structure in changes {
 		tab_groups_tidy(workspace)

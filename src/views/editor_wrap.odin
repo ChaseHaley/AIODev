@@ -130,6 +130,7 @@ editor_wrap_fit :: proc(p: ^Editor, l: Editor_Layout, text: ^ui.Text) {
 // A conflict chain lists its rows one line each.
 @(private)
 editor_tops_build :: proc(p: ^Editor) {
+	// Without room for them every line counts as one, as on a page never wrapped.
 	if resize(&p.tops, len(p.items) + 1) != nil {clear(&p.tops); return}
 	chained := editor_chained(p)
 	top: f32

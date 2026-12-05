@@ -486,6 +486,8 @@ Changes_Note :: struct {
 	label_name, label_colour, label_instruction: string,
 }
 
+// Adds a note of any kind on the selection; the selection ends. A label or a deletion needs no editor, so
+// this is how those are made.
 @(require_results)
 changes_comment_add :: proc(pane: ^Changes_Pane, note: Changes_Note) -> bool {
 	c := &pane.comments

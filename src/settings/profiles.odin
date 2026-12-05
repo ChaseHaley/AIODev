@@ -50,6 +50,7 @@ profile_destroy :: proc(profile: ^Profile, allocator: runtime.Allocator) {
 	}) {delete(field, allocator)}
 }
 
+// The string a text field stores; nil for Hidden, which is a flag.
 @(private)
 profile_text :: proc(profile: ^Profile, field: Profile_Field) -> ^string {
 	switch field {

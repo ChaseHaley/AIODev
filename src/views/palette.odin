@@ -1825,6 +1825,7 @@ draw_footer :: proc(
 	return .Ok
 }
 
+// The keys that apply to the current selection or open control, ending with the closing key.
 palette_key_hints :: proc(p: ^Palette, out: ^[PALETTE_HINT_CAP]ui.Key_Hint) -> int {
 	count := 0
 	add :: proc(out: ^[PALETTE_HINT_CAP]ui.Key_Hint, count: ^int, first, second, label: string) {

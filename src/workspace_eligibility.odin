@@ -1,5 +1,7 @@
 package main
 
+// A picker row, selection or deletion may act on a workspace only after its record is live, it
+// has stopped borrowing a preview runtime and its owning window has finished preparing.
 @(require_results)
 workspace_eligible :: proc(app: ^App, workspace: ^Workspace) -> bool {
 	if !workspace_registered(app, workspace) || !workspace_listed(workspace) {return false}
@@ -26,6 +28,8 @@ workspace_registered :: proc(app: ^App, workspace: ^Workspace) -> bool {
 	return workspace != nil && workspace_find(app, workspace.id) == workspace
 }
 
+// Walks the eligible workspaces in list order, from `start` and wrapping after the last, so a walk meets
+// each workspace once and a caller starting past its subject sees the list as a ring.
 Workspace_Walk :: struct {
 	app:   ^App,
 	index: int,
