@@ -143,8 +143,7 @@ changes_filter_text :: proc(pane: ^Changes_Pane) -> string {
 // field's atoms, so the caret and Backspace treat each as one character.
 @(private)
 changes_filter_parse :: proc(pane: ^Changes_Pane) {
-	from, to := -1, -1
-	if pane.filter_typing && pane.filter_pending >= 0 {from, to = pane.filter_pending, pane.filter_editor.cursor}
+	from, to := changes_filter_pending_span(pane)
 	ok, error := changes_filter_set(
 		&pane.filter, changes_filter_text(pane), pane.filter_library, &pane.filter_tokens, from, to,
 	)

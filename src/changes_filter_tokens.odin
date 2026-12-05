@@ -89,6 +89,14 @@ changes_filter_pending_find :: proc(text: string, cursor: int) -> int {
 	return open
 }
 
+// The span of the `@` being typed, as changes_filter_set takes it: from its `@` to the caret. -1, -1
+// when none is.
+@(private)
+changes_filter_pending_span :: proc(pane: ^Changes_Pane) -> (from, to: int) {
+	if !pane.filter_typing || pane.filter_pending < 0 {return -1, -1}
+	return pane.filter_pending, pane.filter_editor.cursor
+}
+
 @(private = "file")
 changes_filter_query :: proc(pane: ^Changes_Pane) -> string {
 	if pane.filter_pending < 0 {return ""}
@@ -148,8 +156,7 @@ changes_filter_picks_build :: proc(pane: ^Changes_Pane) {
 @(private)
 changes_filter_plain :: proc(pane: ^Changes_Pane) -> string {
 	text := changes_filter_text(pane)
-	from, to := -1, -1
-	if pane.filter_typing && pane.filter_pending >= 0 {from, to = pane.filter_pending, pane.filter_editor.cursor}
+	from, to := changes_filter_pending_span(pane)
 	words := make([dynamic]string, context.temp_allocator)
 	at := 0
 	for {
@@ -363,10 +370,7 @@ changes_filter_refuse :: proc(pane: ^Changes_Pane, w: ^Window, message: string) 
 @(private)
 changes_filter_ids_resolve :: proc(pane: ^Changes_Pane) {
 	text := changes_filter_text(pane)
-	pending_from, pending_to := -1, -1
-	if pane.filter_typing && pane.filter_pending >= 0 {
-		pending_from, pending_to = pane.filter_pending, pane.filter_editor.cursor
-	}
+	pending_from, pending_to := changes_filter_pending_span(pane)
 	resolved := strings.builder_make(context.temp_allocator)
 	buffer: [settings.SAVED_FILTER_ID_LEN + 8]u8
 	f := &pane.filter_editor
