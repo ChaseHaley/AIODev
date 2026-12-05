@@ -55,13 +55,29 @@ Missing_Target :: struct {}
 @(private)
 MARKDOWN_FILTER :: "*" + links.MARKDOWN_EXTENSION + ";*" + links.MARKDOWN_LONG_EXTENSION
 
+// The extensions that name a Markdown note and an HTML page, as a target's path looks at them.
+@(private, rodata)
+MARKDOWN_EXTENSIONS: [2]string = {links.MARKDOWN_EXTENSION, links.MARKDOWN_LONG_EXTENSION}
+@(private, rodata)
+HTML_EXTENSIONS: [2]string = {".html", ".htm"}
+
+// Whether `path` ends with one of `extensions`, ignoring case.
+@(private, require_results)
+ends_with_extension :: proc(path: string, extensions: []string) -> bool {
+	extension := filepath.ext(path)
+	for candidate in extensions {
+		if strings.equal_fold(extension, candidate) {return true}
+	}
+	return false
+}
+
 markdown_is_path :: proc(path: string) -> bool {
-	return links.ends_with_extension(path, links.MARKDOWN_EXTENSIONS[:])
+	return ends_with_extension(path, MARKDOWN_EXTENSIONS[:])
 }
 
 // Files a target opens in a web pane instead of the system's handler while pane.html_files is on.
 html_is_path :: proc(path: string) -> bool {
-	return links.ends_with_extension(path, links.HTML_EXTENSIONS[:])
+	return ends_with_extension(path, HTML_EXTENSIONS[:])
 }
 
 // Whether a file opens in a web pane rather than with the system's handler: an HTML file while
@@ -182,31 +198,42 @@ Pending_File :: struct {
 }
 
 // A Markdown file opens in a pane, scrolled to `heading` when it names one, and an HTML file that
-// html_opens_in_web admits in a web pane, at `heading`; any other file, or every file when `external`, goes
-// to the system, after a confirmation when its type is active.
+// html_opens_in_web admits in a web pane, at `heading`; any other file goes to the system, after a
+// confirmation when its type is active.
 @(private)
-target_open_file :: proc(app: ^App, w: ^Window, path, heading: string, external := false) {
+target_open_file :: proc(app: ^App, w: ^Window, path, heading: string) {
 	file, ok := localpath.prepare_open(path)
 	if !ok {target_unavailable(app); return}
 	if !file.confirm {
-		defer localpath.open_file_destroy(&file)
-		if !external {
-			switch target_pane_kind(app, file.target) {
-			case .Markdown:
-				markdown_open_focused(app, w, file.target, heading)
+		switch target_pane_kind(app, file.target) {
+		case .Markdown:
+			markdown_open_focused(app, w, file.target, heading)
+			localpath.open_file_destroy(&file)
+			return
+		case .Web:
+			// As with a web link, a page that cannot be placed goes to the system instead.
+			url, converted := html_file_url(file.target, heading)
+			if converted && web_open_focused(app, w, url) {
+				localpath.open_file_destroy(&file)
 				return
-			case .Web:
-				// As with a web link, a page that cannot be placed goes to the system instead.
-				url, converted := html_file_url(file.target, heading)
-				if converted && web_open_focused(app, w, url) {return}
-			case .External:
 			}
+		case .External:
 		}
-		if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
+	}
+	target_open_prepared(app, w, &file)
+}
+
+// Hands a prepared file to the system instead of a pane, after the confirmation its type asks for.
+// Takes the file.
+@(private)
+target_open_prepared :: proc(app: ^App, w: ^Window, file: ^localpath.Open_File) {
+	if file.confirm {
+		if !gesture_cancel(app, w) {localpath.open_file_destroy(file); return}
+		confirmation_ask(app, w, Pending_File{file^}, extended = true, focus = .Cancel)
 		return
 	}
-	if !gesture_cancel(app, w) {localpath.open_file_destroy(&file); return}
-	confirmation_ask(app, w, Pending_File{file}, extended = true, focus = .Cancel)
+	defer localpath.open_file_destroy(file)
+	if !target_open_approved(app, file.path, "") {notify(app, .Error, "Could not open the file.")}
 }
 
 pending_file_text :: proc(pending: Pending_File) -> Confirmation_Text {
@@ -244,7 +271,9 @@ target_open_url :: proc(app: ^App, uri: string) -> bool {
 
 // Hands a file to the system instead of a pane, after the same preparation and confirmation.
 target_open_external :: proc(app: ^App, w: ^Window, path: string) {
-	target_open_file(app, w, path, "", external = true)
+	file, ok := localpath.prepare_open(path)
+	if !ok {target_unavailable(app); return}
+	target_open_prepared(app, w, &file)
 }
 
 // approved is the confirmed target, or empty when no confirmation was shown.
