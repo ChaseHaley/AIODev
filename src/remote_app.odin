@@ -127,30 +127,51 @@ remote_sync :: proc(app: ^App) {
 	} else {
 		log.error("remote: initializing Web Push worker failed")
 	}
-	events.set_interest(&app.events, .Remote, REMOTE_EVENT_KINDS)
+	events.set_interest(&app.events, .Remote, remote_event_kinds())
 	log.infof("remote: listening on http://127.0.0.1:%d", port)
 }
 
+// Which kinds the phone hears about. A new kind must be decided here; the ones it omits are details
+// only the window sees. A variable, because Odin cannot index a constant with a runtime kind.
 @(private)
-REMOTE_EVENT_KINDS :: events.Kinds {
-	.Pane_Created,
-	.Pane_Closed,
-	.Pane_Exited,
-	.Pane_Title_Changed,
-	.Pane_Cwd_Changed,
-	.Pane_Status_Changed,
-	.Pane_Process_Changed,
-	.Tab_Created,
-	.Tab_Closed,
-	.Tab_Selected,
-	.Tab_Renamed,
-	.Workspace_Created,
-	.Workspace_Deleted,
-	.Workspace_Selected,
-	.Workspace_Renamed,
-	.Layout_Changed,
-	.Settings_Reloaded,
-	.Settings_Changed,
+REMOTE_EVENT_PUSH := [events.Kind]bool {
+	.Pane_Created         = true,
+	.Pane_Closed          = true,
+	.Pane_Exited          = true,
+	.Pane_Focused         = false,
+	.Pane_Title_Changed   = true,
+	.Pane_Cwd_Changed     = true,
+	.Pane_Bell            = false,
+	.Pane_Status_Changed  = true,
+	.Pane_Notification    = false,
+	.Pane_Resized         = false,
+	.Pane_Process_Changed = true,
+	.Tab_Created          = true,
+	.Tab_Closed           = true,
+	.Tab_Selected         = true,
+	.Tab_Renamed          = true,
+	.Workspace_Created    = true,
+	.Workspace_Deleted    = true,
+	.Workspace_Selected   = true,
+	.Workspace_Renamed    = true,
+	.Window_Created       = false,
+	.Window_Closed        = false,
+	.Window_Focused       = false,
+	.Layout_Changed       = true,
+	.Settings_Reloaded    = true,
+	.Settings_Changed     = true,
+	.Prompt_Closed        = false,
+	.App_Quitting         = false,
+}
+
+// The interests the event queue takes from the table above.
+@(private, require_results)
+remote_event_kinds :: proc() -> events.Kinds {
+	kinds: events.Kinds
+	for kind in events.Kind {
+		if REMOTE_EVENT_PUSH[kind] {kinds |= {kind}}
+	}
+	return kinds
 }
 
 remote_copy_tailscale_command :: proc(app: ^App) {
@@ -220,7 +241,7 @@ remote_events :: proc(app: ^App, pending: []events.Event) {
 	if remote.server_ws_count(server) == 0 {return}
 	relevant := false
 	for ev in pending {
-		if ev.kind in REMOTE_EVENT_KINDS {
+		if REMOTE_EVENT_PUSH[ev.kind] {
 			relevant = true
 			break
 		}
