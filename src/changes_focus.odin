@@ -113,6 +113,7 @@ changes_focus_neovim :: proc(app: ^App, id: u32) -> ^Neovim_Pane {
 @(require_results)
 changes_focus_typing :: proc(pane: ^Changes_Pane) -> bool {
 	s := &pane.state
+	if pane.comments.editing >= 0 {return false}
 	if pane.git.active && (pane.git.transient != .None || pane.git.sidebar_focused) {return false}
 	return pane.focus.active && !s.panel_open && !s.files_open && !s.tools_open && !s.filter_open
 }
@@ -413,7 +414,58 @@ changes_focus_apply :: proc(app: ^App, pane: ^Changes_Pane) {
 	focus.snapshot, focus.jump = !sides.on_disk, false
 	focus.exists = os.is_file(focus.file)
 	changes_focus_waiting_drop(focus)
+	changes_focus_sync_notes(app, pane)
 	mark_all_dirty(app)
+}
+
+// Sends all saved review notes for the currently displayed file to Focus mode's Neovim so diff.lua
+// draws gutter signs and compact virtual lines right under the annotated lines.
+changes_focus_sync_notes :: proc(app: ^App, pane: ^Changes_Pane) {
+	if !pane.focus.active || pane.focus.shown_path == "" {return}
+	np := changes_focus_neovim(app, pane.id)
+	if np == nil || !np.started || np.exited {return}
+	notes := make([dynamic]neovim.Diff_Note, 0, len(pane.comments.items), context.temp_allocator)
+	for item, i in pane.comments.items {
+		if item.path != pane.focus.shown_path {continue}
+		kind := "comment"
+		switch item.kind {
+		case .Comment: kind = "comment"
+		case .Delete:  kind = "delete"
+		case .Label:   kind = "label"
+		}
+		append(&notes, neovim.Diff_Note {
+			id    = i + 1,
+			old   = item.side == .Old,
+			first = item.first,
+			last  = item.last,
+			kind  = kind,
+			label = item.label_name,
+			text  = item.text,
+		})
+	}
+	if neovim.diff_notes_set(&np.client, notes[:]) != .None {
+		log.warn("syncing review notes to Neovim failed")
+	}
+}
+
+// Asks Focus mode's Neovim to capture the active visual selection or cursor line and open the D-100 editor.
+changes_focus_request_annotate :: proc(app: ^App, pane: ^Changes_Pane) {
+	if !pane.focus.active {return}
+	np := changes_focus_neovim(app, pane.id)
+	if np == nil || !np.started || np.exited {return}
+	if neovim.diff_annotate_request(&np.client) != .None {
+		log.warn("requesting Neovim annotation failed")
+	}
+}
+
+// Jumps Focus mode's Neovim cursor to `line` on the before (`old`) or after side.
+changes_focus_goto :: proc(app: ^App, pane: ^Changes_Pane, old: bool, line: i32) {
+	if !pane.focus.active {return}
+	np := changes_focus_neovim(app, pane.id)
+	if np == nil || !np.started || np.exited {return}
+	if neovim.diff_goto(&np.client, old, line) != .None {
+		log.warn("moving Neovim cursor to note line failed")
+	}
 }
 
 // The pane's Neovim had news: it drew, or quit. Its program status and title are not the pane's.
@@ -423,6 +475,13 @@ changes_focus_polled :: proc(app: ^App, np: ^Neovim_Pane, polled: neovim.Poll) {
 	if polled.flushed || polled.buffer_changed {
 		for w in app.windows {
 			for shown in w.panes {if shown.content == content {w.dirty = true}}
+		}
+	}
+	if polled.diff_annotate {
+		if pane := changes_find(app, np.host); pane != nil {
+			a := &np.client.diff.annotate
+			changes_comments_neovim_open(app, pane, a.path, a.old, a.first, a.last, a.quote, a.raw)
+			mark_all_dirty(app)
 		}
 	}
 	if polled.quit_cancelled {np.closing = false}

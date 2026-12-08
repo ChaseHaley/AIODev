@@ -17,9 +17,20 @@ FOCUS_SIDEBAR_SHARE :: f32(0.35)
 @(private = "file")
 FOCUS_SIDEBAR_MINIMUM :: f32(140)
 
+@(private = "file")
+FOCUS_EDITOR_WIDTH :: f32(560)
+@(private = "file")
+FOCUS_EDITOR_MIN_WIDTH :: f32(200)
+
 // Lays Focus mode out in `body`, the room under the header row and the filter bar.
 @(private)
-focus_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text, body: render.Rect) {
+focus_place :: proc(
+	g: ^Changes_Geometry,
+	view: ^Changes_View,
+	text: ^ui.Text,
+	state: ^Changes_State,
+	body: render.Rect,
+) {
 	s := g.scale
 	rest := body
 	if view.sidebar && !view.git_mode {
@@ -46,6 +57,27 @@ focus_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text, b
 		}
 	}
 	g.viewport = rest
+	if view.editing >= 0 && view.editor != nil && view.buffer != nil && rest.width > 0 && rest.height > 0 {
+		pad := ui.SPACE_3 * s
+		w := min(math.round(FOCUS_EDITOR_WIDTH * s), max(0, rest.width - 2 * pad))
+		if w >= FOCUS_EDITOR_MIN_WIDTH * s {
+			m := editor_metrics(s)
+			area := ui.text_area_height(view.editor, view.buffer, text, w - 2 * m.pad, s, 3, 10)
+			h := min(
+				m.header + m.tools + 2 * m.gap + math.round(area) + m.footer,
+				max(0, rest.height - 2 * pad),
+			)
+			if h > 0 {
+				g.focus_editor = {
+					math.round(rest.x + (rest.width - w) / 2),
+					math.round(rest.y + rest.height - pad - h),
+					w,
+					h,
+				}
+				if state != nil {state.rows.tag_width = editor_tag_width(view, text, s)}
+			}
+		}
+	}
 }
 
 // The list's scrolling rows: the list inside its padding, left of the hairline at its right edge.
@@ -160,15 +192,18 @@ focus_hit :: proc(g: Changes_Geometry, view: ^Changes_View, state: ^Changes_Stat
 		return {.Sidebar_Row, focus_row_at(g, state, view, y), 0}
 	}
 	if render.rect_contains(g.focus_edit, x, y) {return {.Focus_Edit, 0, 0}}
+	if view.editing >= 0 && render.rect_contains(g.focus_editor, x, y) {
+		return card_hit(g, view, state, view.editing, g.focus_editor, x, y)
+	}
 	if render.rect_contains(g.viewport, x, y) {return {.Viewport, 0, 0}}
 	return {}
 }
 
-// The list and the read-only bar; Neovim is the pane's.
+// The list, the read-only bar, and any open floating D-100 note editor; Neovim is the pane's.
 @(private)
 focus_draw :: proc(
 	list: ^render.Draw_List,
-	text: ^ui.Text,
+	text, mono: ^ui.Text,
 	theme: Theme,
 	g: Changes_Geometry,
 	view: ^Changes_View,
@@ -177,17 +212,38 @@ focus_draw :: proc(
 ) -> render.Build_Status {
 	if status := focus_list_draw(list, text, theme, g, view, state, pointer); status != .Ok {return status}
 	bar := g.focus_bar
-	if bar.width <= 0 || bar.height <= 0 {return .Ok}
-	s := g.scale
-	ui.draw_rect(list, {rect = bar, color = theme.surface})
-	ui.draw_rect(list, {rect = {bar.x, bar.y + bar.height - s, bar.width, s}, color = theme.border})
-	body := ui.text_styled(text, .Body)
-	x := bar.x + ui.SPACE_3 * s
-	room := (g.focus_edit.width > 0 ? g.focus_edit.x - ui.SPACE_2 * s : bar.x + bar.width - ui.SPACE_3 * s) - x
-	if status := ui.draw_fading_text(
-		&body, list, view.focus_note, x, ui.baseline_in(bar.y, bar.height, &body), theme.muted, room,
-	); status != .Ok {return status}
-	return ui.text_button_draw(list, &body, theme, g.focus_edit, view.focus_action, false, s, pointer)
+	if bar.width > 0 && bar.height > 0 {
+		s := g.scale
+		ui.draw_rect(list, {rect = bar, color = theme.surface})
+		ui.draw_rect(list, {rect = {bar.x, bar.y + bar.height - s, bar.width, s}, color = theme.border})
+		body := ui.text_styled(text, .Body)
+		x := bar.x + ui.SPACE_3 * s
+		room := (g.focus_edit.width > 0 ? g.focus_edit.x - ui.SPACE_2 * s : bar.x + bar.width - ui.SPACE_3 * s) - x
+		if status := ui.draw_fading_text(
+			&body, list, view.focus_note, x, ui.baseline_in(bar.y, bar.height, &body), theme.muted, room,
+		); status != .Ok {return status}
+		if status := ui.text_button_draw(list, &body, theme, g.focus_edit, view.focus_action, false, s, pointer);
+		   status != .Ok {return status}
+	}
+	if view.editing >= 0 && g.focus_editor.width > 0 && g.focus_editor.height > 0 {
+		body := ui.text_styled(text, .Body)
+		small := ui.text_styled(text, .Detail)
+		strong := ui.text_styled(text, .Strong)
+		paint := Diff_Paint {
+			list    = list,
+			mono    = mono,
+			small   = &small,
+			strong  = &strong,
+			body    = &body,
+			theme   = theme,
+			scale   = g.scale,
+			view    = view,
+			state   = state,
+			pointer = pointer,
+		}
+		return paint_editor_card(&paint, g.focus_editor, view.editing)
+	}
+	return .Ok
 }
 
 @(private = "file")

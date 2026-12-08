@@ -6,6 +6,28 @@ package neovim
 @(private)
 DIFF_LUA :: #load("diff.lua", string)
 
+// An annotation request sent from Neovim (`aiodev_diff_annotate`): the file path, side (before vs after),
+// 1-based line range, signed diff quote, and raw lines for `Suggest change`. Strings are owned.
+Diff_Annotate :: struct {
+	path:  string,
+	old:   bool,
+	first: i32,
+	last:  i32,
+	quote: string,
+	raw:   string,
+}
+
+// One saved review note sent to Neovim so diff.lua can draw gutter signs and virtual lines.
+Diff_Note :: struct {
+	id:    int,
+	old:   bool,
+	first: i32,
+	last:  i32,
+	kind:  string,
+	label: string,
+	text:  string,
+}
+
 // What the diff's Neovim last reported (`aiodev_diff`), for AIODev's harness and tests.
 Diff_State :: struct {
 	// Bumps with every report.
@@ -20,6 +42,8 @@ Diff_State :: struct {
 	changed_before, changed_after:  int,
 	// The after buffer's 'fileformat', owned.
 	format:                         string,
+	// Latest annotation request sent from Neovim (`aiodev_diff_annotate`).
+	annotate:                       Diff_Annotate,
 }
 
 // One file for the diff to show. `path` is the path the diff names it by, which names the scratch
@@ -73,6 +97,78 @@ diff_checktime :: proc(c: ^Client) -> Error {
 	msgpack_write_str(&c.sent, "aiodev_diff.checktime()")
 	msgpack_write_array(&c.sent, 0)
 	return transmit(c)
+}
+
+// Asks Neovim to capture the current visual selection or cursor line and send `aiodev_diff_annotate`.
+@(require_results)
+diff_annotate_request :: proc(c: ^Client) -> Error {
+	prepare(c)
+	context.allocator = c.allocator
+	if request_begin(c, "nvim_exec_lua", 2) != .None {return .Out_Of_Memory}
+	msgpack_write_str(&c.sent, "aiodev_diff.annotate()")
+	msgpack_write_array(&c.sent, 0)
+	return transmit(c)
+}
+
+// Sends the current file's review notes to diff.lua so Neovim draws gutter signs and virtual lines.
+@(require_results)
+diff_notes_set :: proc(c: ^Client, notes: []Diff_Note) -> Error {
+	prepare(c)
+	context.allocator = c.allocator
+	if request_begin(c, "nvim_exec_lua", 2) != .None {return .Out_Of_Memory}
+	msgpack_write_str(&c.sent, "aiodev_diff.set_notes(...)")
+	msgpack_write_array(&c.sent, 1)
+	msgpack_write_array(&c.sent, len(notes))
+	for note in notes {
+		msgpack_write_array(&c.sent, 7)
+		msgpack_write_int(&c.sent, i64(note.id))
+		msgpack_write_bool(&c.sent, note.old)
+		msgpack_write_int(&c.sent, i64(note.first))
+		msgpack_write_int(&c.sent, i64(note.last))
+		msgpack_write_str(&c.sent, note.kind)
+		msgpack_write_str(&c.sent, note.label)
+		msgpack_write_str(&c.sent, note.text)
+	}
+	return transmit(c)
+}
+
+// Moves Neovim's cursor to `line` on the before (`old`) or after window and centers it.
+@(require_results)
+diff_goto :: proc(c: ^Client, old: bool, line: i32) -> Error {
+	prepare(c)
+	context.allocator = c.allocator
+	if request_begin(c, "nvim_exec_lua", 2) != .None {return .Out_Of_Memory}
+	msgpack_write_str(&c.sent, "aiodev_diff.goto_line(...)")
+	msgpack_write_array(&c.sent, 2)
+	msgpack_write_bool(&c.sent, old)
+	msgpack_write_int(&c.sent, i64(max(line, 1)))
+	return transmit(c)
+}
+
+// `aiodev_diff_annotate` params: path, old, first, last, quote, raw.
+@(private)
+diff_annotate_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
+	params, params_error := msgpack_read(r)
+	if params_error != .None || params.kind != .Array || params.count != 6 {return}
+	path, path_err := msgpack_read(r)
+	old, old_err := msgpack_read(r)
+	first, first_err := msgpack_read(r)
+	last, last_err := msgpack_read(r)
+	quote, quote_err := msgpack_read(r)
+	raw, raw_err := msgpack_read(r)
+	if path_err != .None || path.kind != .String || old_err != .None || old.kind != .Boolean ||
+	   first_err != .None || first.kind != .Integer || last_err != .None || last.kind != .Integer ||
+	   quote_err != .None || quote.kind != .String || raw_err != .None || raw.kind != .String {
+		return
+	}
+	a := &c.diff.annotate
+	string_replace(c, &a.path, path.bytes)
+	string_replace(c, &a.quote, quote.bytes)
+	string_replace(c, &a.raw, raw.bytes)
+	a.old = old.boolean
+	a.first = i32(clamp(first.integer, 1, i64(max(i32))))
+	a.last = i32(clamp(last.integer, i64(a.first), i64(max(i32))))
+	c.events.diff_annotate = c.fault == .None
 }
 
 // `aiodev_diff` params: the after buffer's name, snapshot, diff windows, changed lines before and after,

@@ -28,6 +28,7 @@ Git_Section :: enum u8 {
 	Commits,
 	Committed,
 	Turn_Changes,
+	Notes,
 }
 
 Git_Transient :: enum u8 {
@@ -46,6 +47,7 @@ Git_Key_Action :: enum u8 {
 	Push,
 	Pull,
 	Stash,
+	Note,
 }
 
 Git_Row_Kind :: enum u8 {
@@ -55,9 +57,18 @@ Git_Row_Kind :: enum u8 {
 	Untracked_File,
 	Committed_File,
 	Turn_File,
+	Note,
 	Stash,
 	Commit,
 	Empty,
+}
+
+Git_Note_Row :: struct {
+	path:        string,
+	first, last: i32,
+	old:         bool,
+	kind:        Changes_Note_Kind,
+	label, text: string,
 }
 
 // One laid-out row in the Git sidebar. `index` is the section for Section_Header, else the index into the
@@ -83,6 +94,7 @@ Git_View_Data :: struct {
 	untracked:       []tr.Git_File,
 	commit_files:    []tr.Git_File,
 	turn_files:      []tr.Git_File,
+	notes:           []Git_Note_Row,
 	stashes:         []tr.Git_Stash,
 	commits:         []tr.Git_Commit,
 	branches:        []tr.Git_Branch,
@@ -130,7 +142,7 @@ Git_Geometry :: struct {
 }
 
 @(private = "file")
-GIT_SIDEBAR_WIDTH :: f32(356)
+GIT_SIDEBAR_WIDTH :: f32(368)
 @(private = "file")
 GIT_SIDEBAR_SHARE :: f32(0.40)
 @(private = "file")
@@ -152,6 +164,7 @@ GIT_KEY_SPECS :: [Git_Key_Action]struct {
 	.Push     = {"P", "Push"},
 	.Pull     = {"F", "Pull"},
 	.Stash    = {"z", "Stash"},
+	.Note     = {"n", "Note"},
 }
 
 @(private = "file")
@@ -163,6 +176,7 @@ GIT_SECTION_TITLES :: [Git_Section]string {
 	.Commits      = "Recent commits",
 	.Committed    = "Committed changes",
 	.Turn_Changes = "Turn changes",
+	.Notes        = "Review notes",
 }
 
 // Lays out the Neogit Reborn left sidebar and returns the remaining rectangle for the right Neovim viewport.
@@ -265,10 +279,10 @@ git_keys_place :: proc(gg: ^Git_Geometry, text: ^ui.Text, s: f32) {
 	small := ui.text_styled(text, .Detail)
 	btn_h := math.round(ui.HEIGHT_COMPACT * s)
 	pad_x := ui.SPACE_1 * s
-	x0 := bar.x + ui.SPACE_2 * s
+	x0 := bar.x + ui.SPACE_1 * s
 	x := x0
 	y := bar.y + math.round((bar.height - btn_h) / 2)
-	gap := ui.SPACE_1 * s
+	gap := math.round(2 * s)
 	right := bar.x + bar.width - ui.SPACE_1 * s
 	for spec, act in specs {
 		label_w := ui.text_width(&small, spec.key) + ui.SPACE_1 * s + ui.text_width(&small, spec.label)
@@ -463,6 +477,25 @@ git_rows_place :: proc(gg: ^Git_Geometry, git: ^Git_View_Data, text: ^ui.Text, s
 					append(&rows, r)
 					cursor += row_h
 				}
+			}
+		}
+	}
+
+	if len(git.notes) > 0 {
+		add_sec(&rows, &cursor, .Notes, sec_h, row_w, act_h, s, &small, "+ Note")
+		if git.sections[.Notes] {
+			for _, i in git.notes {
+				ay := cursor + math.round((row_h - act_btn) / 2)
+				r := Git_Row {
+					top         = cursor,
+					height      = row_h,
+					kind        = .Note,
+					index       = i,
+					action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
+					second_rect = {row_w - 2 * act_btn - ui.SPACE_2 * s, ay, act_btn, act_btn},
+				}
+				append(&rows, r)
+				cursor += row_h
 			}
 		}
 	}
@@ -902,7 +935,12 @@ git_row_draw :: proc(
 			strong, list, title, tx, ui.baseline_in(rr.y, rr.height, strong), theme.text, max(0, room),
 		); status != .Ok {return status}
 		if ar.width > 0 {
-			lbl := sec == .Staged ? "Unstage all" : (sec == .Stashes ? "+ Stash" : "Stage all")
+			lbl := "Stage all"
+			#partial switch sec {
+			case .Staged:  lbl = "Unstage all"
+			case .Stashes: lbl = "+ Stash"
+			case .Notes:   lbl = "+ Note"
+			}
 			return ui.text_button_draw(list, small, theme, ar, lbl, false, s, pointer)
 		}
 		return .Ok
@@ -960,6 +998,51 @@ git_row_draw :: proc(
 			return ui.draw_fading_text(
 				small, list, dir, dx, ui.baseline_in(rr.y, rr.height, small), theme.faint, room - (dx - tx),
 			)
+		}
+		return .Ok
+
+	case .Note:
+		if row.index < 0 || row.index >= len(git.notes) {return .Ok}
+		n := git.notes[row.index]
+		hit := Changes_Hit{.Git_Row, row_index, 0}
+		over_row := state.hover == hit || state.hover == {.Git_Row_Action, row_index, 0} ||
+			state.hover == {.Git_Row_Action, row_index, 1}
+		if over_row {
+			ui.draw_rect(list, {rect = rr, color = theme.hover, radius = ui.RADIUS_CONTROL * s})
+		}
+		nbuf: [16]u8
+		num := fmt.bprintf(nbuf[:], "#%d", row.index + 1)
+		tx := rr.x + pad
+		nw := ui.text_width(small, num)
+		badge_col := n.kind == .Delete ? theme.error : (n.kind == .Label ? theme.warning : theme.accent)
+		_ = ui.draw_text(small, list, num, tx, ui.baseline_in(rr.y, rr.height, small), badge_col)
+		tx += nw + ui.SPACE_1 * s
+
+		ar := git_row_subrect(g, state, row.action_rect)
+		sr := git_row_subrect(g, state, row.second_rect)
+		right := rr.x + rr.width - pad
+		if over_row && ar.width > 0 {
+			_ = ui.icon_button_draw(list, theme, ar, .Trash, 0, 0, s, pointer)
+			right = ar.x - ui.SPACE_1 * s
+			if sr.width > 0 {
+				_ = ui.icon_button_draw(list, theme, sr, .Pencil, 0, 0, s, pointer)
+				right = sr.x - ui.SPACE_1 * s
+			}
+		}
+		name, _ := git_split_path(n.path)
+		lbuf: [96]u8
+		loc := n.first == n.last ? fmt.bprintf(lbuf[:], "%s:%d", name, n.first) :
+			fmt.bprintf(lbuf[:], "%s:%d-%d", name, n.first, n.last)
+		lw := ui.text_width(small, loc)
+		loc_room := max(0, right - tx)
+		_ = ui.draw_fading_text(small, list, loc, tx, ui.baseline_in(rr.y, rr.height, small), theme.muted, loc_room)
+		tx += lw + ui.SPACE_2 * s
+		if tx < right {
+			snippet := n.text
+			if nl := strings.index_byte(snippet, '\n'); nl >= 0 {snippet = snippet[:nl]}
+			if snippet == "" {snippet = n.kind == .Delete ? "Delete" : n.label}
+			by := ui.baseline_in(rr.y, rr.height, body)
+			return ui.draw_fading_text(body, list, snippet, tx, by, theme.text, right - tx)
 		}
 		return .Ok
 
@@ -1193,6 +1276,7 @@ git_section_count :: proc(git: ^Git_View_Data, sec: Git_Section) -> int {
 	case .Commits:      return len(git.commits)
 	case .Committed:    return len(git.commit_files)
 	case .Turn_Changes: return len(git.turn_files)
+	case .Notes:        return len(git.notes)
 	}
 	return 0
 }

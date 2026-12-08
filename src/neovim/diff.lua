@@ -13,7 +13,13 @@ end
 
 -- The two scratch buffers, the two windows, the path the diff names the shown file by, and the work
 -- tree's file the right window shows (nil for a snapshot).
-local s = {}
+local s = {notes = {}}
+local ns = vim.api.nvim_create_namespace('aiodev_notes')
+
+vim.api.nvim_set_hl(0, 'AiodevNoteSign', {default = true, link = 'DiagnosticInfo'})
+vim.api.nvim_set_hl(0, 'AiodevNoteWarn', {default = true, link = 'DiagnosticWarn'})
+vim.api.nvim_set_hl(0, 'AiodevNoteDel', {default = true, link = 'DiagnosticError'})
+vim.api.nvim_set_hl(0, 'AiodevNoteText', {default = true, link = 'Comment'})
 
 local function valid(win)
 	return win ~= nil and vim.api.nvim_win_is_valid(win)
@@ -126,6 +132,77 @@ local function after_buffer(path, file, after)
 	return s.after
 end
 
+local function attach_keys(buf)
+	if not buf or not vim.api.nvim_buf_is_valid(buf) then return end
+	if vim.b[buf].aiodev_note_keys then return end
+	vim.b[buf].aiodev_note_keys = true
+	vim.keymap.set({'n', 'x'}, '<leader>c', function() M.annotate() end,
+		{buffer = buf, silent = true, desc = 'AIODev: Add review note'})
+	vim.keymap.set({'n', 'x'}, '<A-c>', function() M.annotate() end,
+		{buffer = buf, silent = true, desc = 'AIODev: Add review note'})
+end
+
+local function apply_notes()
+	if s.before and vim.api.nvim_buf_is_valid(s.before) then
+		vim.api.nvim_buf_clear_namespace(s.before, ns, 0, -1)
+	end
+	local rbuf = valid(s.right) and vim.api.nvim_win_get_buf(s.right) or nil
+	if rbuf and vim.api.nvim_buf_is_valid(rbuf) then
+		vim.api.nvim_buf_clear_namespace(rbuf, ns, 0, -1)
+	end
+	for _, n in ipairs(s.notes or {}) do
+		local id, is_old, first, last, kind, label, text = n[1], n[2], n[3], n[4], n[5], n[6], n[7]
+		local buf = is_old and s.before or rbuf
+		if buf and vim.api.nvim_buf_is_valid(buf) then
+			local total = vim.api.nvim_buf_line_count(buf)
+			if total > 0 then
+				local l1 = math.max(1, math.min(first, total))
+				local l2 = math.max(l1, math.min(last, total))
+				local hl = 'AiodevNoteSign'
+				if kind == 'delete' then
+					hl = 'AiodevNoteDel'
+				elseif kind == 'label' then
+					hl = 'AiodevNoteWarn'
+				end
+				for ln = l1, l2 do
+					pcall(vim.api.nvim_buf_set_extmark, buf, ns, ln - 1, 0, {
+						sign_text = '▎',
+						sign_hl_group = hl,
+						priority = 90,
+					})
+				end
+				local tag = string.format('#%d', id)
+				if kind == 'delete' then
+					tag = tag .. ' · Delete'
+				elseif kind == 'label' and label ~= '' then
+					tag = tag .. ' · ' .. label
+				end
+				local lines = {}
+				if text and text ~= '' then
+					lines = vim.split(text, '\n', {plain = true})
+				end
+				local vlines = {}
+				local first_body = lines[1] or ''
+				local chunks = {{'  ▎ ', hl}, {tag, hl}}
+				if first_body ~= '' then
+					chunks[#chunks + 1] = {'  ' .. first_body, 'AiodevNoteText'}
+				end
+				vlines[1] = chunks
+				local limit = math.min(#lines, 5)
+				for i = 2, limit do
+					local line_str = lines[i]
+					if i == limit and #lines > limit then line_str = line_str .. '…' end
+					vlines[#vlines + 1] = {{'  ▎ ', hl}, {'  ' .. line_str, 'AiodevNoteText'}}
+				end
+				pcall(vim.api.nvim_buf_set_extmark, buf, ns, l2 - 1, 0, {
+					virt_lines = vlines,
+					priority = 90,
+				})
+			end
+		end
+	end
+end
+
 -- Lays the tab page out again: the before window left of the after window, both in diff mode, with the
 -- cursor in the after window at `line`.
 local function arrange(buf, line)
@@ -138,8 +215,10 @@ local function arrange(buf, line)
 	local left = vim.api.nvim_get_current_win()
 	vim.cmd('silent hide buffer ' .. s.before)
 	vim.cmd('diffthis')
+	vim.wo[left].signcolumn = 'auto'
 	vim.api.nvim_set_current_win(right)
 	vim.cmd('diffthis')
+	vim.wo[right].signcolumn = 'auto'
 	s.left, s.right = left, right
 	if line > 0 then
 		vim.api.nvim_win_set_cursor(right, {math.min(line, vim.api.nvim_buf_line_count(buf)), 0})
@@ -171,6 +250,8 @@ function M.show(path, before, file, after, line)
 		vim.bo[s.before].modifiable = false
 	end
 	s.path, s.file = path, file
+	attach_keys(s.before)
+	attach_keys(buf)
 	if line > 0 or not same then
 		arrange(buf, line)
 	else
@@ -181,7 +262,71 @@ function M.show(path, before, file, after, line)
 			end
 		end
 	end
+	apply_notes()
 	later()
+end
+
+-- Replaces the review notes drawn as gutter signs and virtual lines for the currently shown file.
+function M.set_notes(notes)
+	s.notes = notes or {}
+	apply_notes()
+end
+
+-- Captures the active visual selection (or cursor line in Normal mode) in the active diff window and
+-- asks AIODev to open the D-100 note editor on those lines.
+function M.annotate()
+	if not channel or not s.path or s.path == '' then return end
+	local win = vim.api.nvim_get_current_win()
+	local is_old = valid(s.left) and win == s.left
+	if not is_old and valid(s.right) and win ~= s.right then
+		win = s.right
+	end
+	if not valid(win) then return end
+	local buf = vim.api.nvim_win_get_buf(win)
+	local total = vim.api.nvim_buf_line_count(buf)
+	if total <= 0 then return end
+	local mode = vim.fn.mode(1)
+	local l1, l2
+	if mode:sub(1, 1) == 'v' or mode:sub(1, 1) == 'V' or mode:sub(1, 1) == '\22' then
+		l1 = vim.fn.line('v')
+		l2 = vim.fn.line('.')
+		if l1 > l2 then l1, l2 = l2, l1 end
+		local esc = vim.api.nvim_replace_termcodes('<Esc>', true, false, true)
+		vim.api.nvim_feedkeys(esc, 'nx', false)
+	else
+		l1 = vim.fn.line('.')
+		l2 = l1
+	end
+	l1 = math.max(1, math.min(l1, total))
+	l2 = math.max(l1, math.min(l2, total))
+	local raw_lines = vim.api.nvim_buf_get_lines(buf, l1 - 1, l2, false)
+	local quote_lines = vim.api.nvim_win_call(win, function()
+		local out = {}
+		for i, text in ipairs(raw_lines) do
+			local ln = l1 + i - 1
+			local sign = ' '
+			if vim.fn.diff_hlID(ln, 1) ~= 0 then
+				sign = is_old and '-' or '+'
+			end
+			out[i] = sign .. text
+		end
+		return out
+	end)
+	vim.rpcnotify(channel, 'aiodev_diff_annotate', s.path, is_old, l1, l2,
+		table.concat(quote_lines, '\n'), table.concat(raw_lines, '\n'))
+end
+
+-- Moves Neovim's cursor to `line` on the before (`is_old`) or after side and centers the window.
+function M.goto_line(is_old, line)
+	local win = is_old and s.left or s.right
+	if not valid(win) then return end
+	local buf = vim.api.nvim_win_get_buf(win)
+	local total = vim.api.nvim_buf_line_count(buf)
+	if total <= 0 then return end
+	local target = math.max(1, math.min(line, total))
+	vim.api.nvim_set_current_win(win)
+	vim.api.nvim_win_set_cursor(win, {target, 0})
+	vim.cmd('normal! zz')
 end
 
 -- Reloads the work tree's file the after side is when it changed on disk and has no unsaved changes; a

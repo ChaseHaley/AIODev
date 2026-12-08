@@ -56,8 +56,19 @@ Changes_Comment :: struct {
 	file, first_line, last_line:                int,
 }
 
+// Line anchor captured from Focus mode's embedded Neovim (`aiodev_diff_annotate`) while a new note is
+// being written in the floating D-100 editor. Strings are owned.
+Changes_Neovim_Anchor :: struct {
+	active:         bool,
+	worktree, path: string,
+	side:           Comment_Side,
+	first, last:    i32,
+	quote, raw:     string,
+}
+
 Changes_Comments :: struct {
-	items:     [dynamic]Changes_Comment,
+	items:         [dynamic]Changes_Comment,
+	neovim_anchor: Changes_Neovim_Anchor,
 	selection: views.Changes_Selection,
 	anchor:    int,
 	dragging:  bool,
@@ -123,9 +134,19 @@ changes_comment_release :: proc(item: ^Changes_Comment) {
 	item^ = {}
 }
 
+@(private = "file")
+changes_neovim_anchor_clear :: proc(a: ^Changes_Neovim_Anchor) {
+	delete(a.worktree)
+	delete(a.path)
+	delete(a.quote)
+	delete(a.raw)
+	a^ = {}
+}
+
 changes_comments_destroy :: proc(c: ^Changes_Comments) {
 	for &item in c.items {changes_comment_release(&item)}
 	delete(c.items)
+	changes_neovim_anchor_clear(&c.neovim_anchor)
 	changes_comment_release(&c.held)
 	textedit.destroy(&c.buffer)
 	ui.text_area_destroy(&c.area)
@@ -335,6 +356,10 @@ changes_editor_span :: proc(pane: ^Changes_Pane) -> views.Changes_Span {
 		item := c.items[c.editing]
 		return {int(item.first), int(item.last), item.side == .Old}
 	}
+	if c.neovim_anchor.active {
+		a := &c.neovim_anchor
+		return {int(a.first), int(a.last), a.side == .Old}
+	}
 	s := c.selection
 	if !s.active || s.file < 0 || s.file >= len(files) {return {}}
 	side, low, high, found := changes_range_of(files[s.file], s.first, s.last, s.half)
@@ -380,6 +405,12 @@ changes_comments_sync :: proc(pane: ^Changes_Pane) -> bool {
 	view.editing = c.editing <= len(view.comments) ? c.editing : -1
 	view.editor, view.buffer, view.draft = &c.area, &c.buffer, c.draft
 	view.span = changes_editor_span(pane)
+	view.editor_path = ""
+	if c.editing >= 0 && c.editing < len(c.items) {
+		view.editor_path = c.items[c.editing].path
+	} else if c.editing == len(c.items) && c.neovim_anchor.active {
+		view.editor_path = c.neovim_anchor.path
+	}
 	view.select_lines, view.alt, view.selecting = c.select_lines, c.alt, c.dragging
 	if !c.selection.active {c.menu = false}
 	view.label_menu, view.label_row = c.menu, c.menu_row
@@ -494,6 +525,35 @@ changes_comment_add :: proc(pane: ^Changes_Pane, note: Changes_Note) -> bool {
 	c := &pane.comments
 	files := pane.model.view.files
 	s := c.selection
+	if !s.active && c.neovim_anchor.active {
+		a := &c.neovim_anchor
+		item := Changes_Comment {
+			side = a.side,
+			first = a.first,
+			last = a.last,
+			note = {kind = note.kind},
+			file = -1,
+		}
+		failed := false
+		item.worktree = changes_clone(a.worktree, &failed)
+		item.path = changes_clone(a.path, &failed)
+		item.quote = changes_clone(a.quote, &failed)
+		item.text = changes_clone(note.text, &failed)
+		item.label_name = changes_clone(note.label_name, &failed)
+		item.label_colour = changes_clone(note.label_colour, &failed)
+		item.label_instruction = changes_clone(note.label_instruction, &failed)
+		if failed {
+			changes_comment_release(&item)
+			return false
+		}
+		item.file, item.first_line, item.last_line = changes_anchor_find(files, a.worktree, item)
+		if _, err := append(&c.items, item); err != nil {
+			changes_comment_release(&item)
+			return false
+		}
+		changes_neovim_anchor_clear(&c.neovim_anchor)
+		return true
+	}
 	if !s.active || s.file < 0 || s.file >= len(files) {return false}
 	file := files[s.file]
 	side, low, high, found := changes_range_of(file, s.first, s.last, s.half)
@@ -563,12 +623,75 @@ changes_editor_close :: proc(app: ^App, pane: ^Changes_Pane, save: bool) {
 	c.editing = -1
 	_ = ui.text_area_release(&c.area)
 	text := strings.trim_space(textedit.to_string(&c.buffer))
-	if !save || (text == "" && draft == .Comment) {return}
+	if !save || (text == "" && draft == .Comment) {
+		changes_neovim_anchor_clear(&c.neovim_anchor)
+		return
+	}
 	if editing < len(c.items) {
 		changes_note_rewrite(app, &c.items[editing], text, draft)
+		changes_focus_sync_notes(app, pane)
 		return
 	}
 	if !changes_comment_add(pane, {text = text}) {notify(app, .Error, "Could not save the note.")}
+	changes_neovim_anchor_clear(&c.neovim_anchor)
+	changes_focus_sync_notes(app, pane)
+}
+
+// Opens the floating D-100 note editor anchored to lines captured from Focus mode's embedded Neovim.
+changes_comments_neovim_open :: proc(
+	app: ^App,
+	pane: ^Changes_Pane,
+	path: string,
+	old: bool,
+	first, last: i32,
+	quote, raw: string,
+) {
+	if path == "" {return}
+	changes_editor_close(app, pane, true)
+	c := &pane.comments
+	changes_neovim_anchor_clear(&c.neovim_anchor)
+	wt := pane.git.active ? changes_git_worktree(pane) : changes_worktree(pane)
+	failed := false
+	c.neovim_anchor = {
+		active   = true,
+		worktree = changes_clone(wt, &failed),
+		path     = changes_clone(path, &failed),
+		side     = old ? .Old : .New,
+		first    = first,
+		last     = last,
+		quote    = changes_clone(quote, &failed),
+		raw      = changes_clone(raw, &failed),
+	}
+	if failed || !textedit.reset(&c.buffer, "") {
+		changes_neovim_anchor_clear(&c.neovim_anchor)
+		notify(app, .Error, "Could not open the note editor.")
+		return
+	}
+	c.buffer.caret, c.buffer.anchor = 0, 0
+	ui.text_area_reset(&c.area)
+	c.draft = .Comment
+	c.editing = len(c.items)
+	pane.git.sidebar_focused = false
+	pane.git.transient = .None
+	_ = changes_comments_sync(pane)
+}
+
+changes_comments_edit_index :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
+	c := &pane.comments
+	if index < 0 || index >= len(c.items) {return}
+	changes_editor_close(app, pane, true)
+	changes_editor_open(pane, index)
+	pane.git.sidebar_focused = false
+	pane.git.transient = .None
+	_ = changes_comments_sync(pane)
+	w.dirty = true
+}
+
+changes_comments_remove_index :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: int) {
+	changes_comment_delete(pane, index)
+	_ = changes_comments_sync(pane)
+	changes_focus_sync_notes(app, pane)
+	w.dirty = true
 }
 
 @(private = "file")
@@ -638,6 +761,7 @@ changes_comments_send :: proc(app: ^App, pane: ^Changes_Pane) {
 		notify(app, .Info, notice)
 	}
 	changes_comments_clear(pane)
+	changes_focus_sync_notes(app, pane)
 }
 
 @(private = "file")
@@ -799,6 +923,20 @@ changes_fence_language :: proc(file: turns.Diff_File) -> string {
 	return dot > 0 ? name[dot + 1:] : ""
 }
 
+@(private = "file", require_results)
+changes_path_language :: proc(path: string) -> string {
+	name := path[strings.last_index_any(path, "/\\") + 1:]
+	dot := strings.last_index_byte(name, '.')
+	return dot > 0 ? name[dot + 1:] : ""
+}
+
+@(private = "file", require_results)
+changes_quote_raw :: proc(quote: string) -> string {
+	lines := strings.split(quote, "\n", context.temp_allocator)
+	for &line in lines {line = len(line) > 0 ? line[1:] : ""}
+	return strings.join(lines, "\n", context.temp_allocator)
+}
+
 @(private = "file")
 changes_editor_tool :: proc(pane: ^Changes_Pane, part: views.Changes_Part) {
 	c := &pane.comments
@@ -810,11 +948,21 @@ changes_editor_tool :: proc(pane: ^Changes_Pane, part: views.Changes_Part) {
 		_ = ui.text_area_wrap_selection(&c.buffer, "`", "`", "code")
 	case .Editor_Block:
 		from, to := textedit.selection(&c.buffer)
-		lang := found ? changes_fence_language(file) : ""
+		lang := ""
+		if found {
+			lang = changes_fence_language(file)
+		} else if pane.model.view.editor_path != "" {
+			lang = changes_path_language(pane.model.view.editor_path)
+		}
 		_ = ui.text_area_insert_block(&c.buffer, lang, string(c.buffer.text[from:to]))
 	case .Editor_Suggest:
-		if found && !changes_editor_span(pane).old {
+		if changes_editor_span(pane).old {return}
+		if found {
 			_ = ui.text_area_insert_block(&c.buffer, "suggestion", changes_new_side(file, first, last))
+		} else if c.neovim_anchor.active {
+			_ = ui.text_area_insert_block(&c.buffer, "suggestion", c.neovim_anchor.raw)
+		} else if c.editing >= 0 && c.editing < len(c.items) {
+			_ = ui.text_area_insert_block(&c.buffer, "suggestion", changes_quote_raw(c.items[c.editing].quote))
 		}
 	}
 }
@@ -955,6 +1103,7 @@ changes_comments_press :: proc(
 		changes_editor_open(pane, hit.index)
 	case .Comment_Remove:
 		changes_comment_delete(pane, hit.index)
+		changes_focus_sync_notes(app, pane)
 	case .Comment_Editor:
 		changes_editor_point(app, w, pane, e)
 	case .Editor_Untag:
@@ -971,6 +1120,7 @@ changes_comments_press :: proc(
 		changes_comments_copy(app, pane)
 	case .Discard:
 		changes_comments_clear(pane)
+		changes_focus_sync_notes(app, pane)
 	case:
 		return false
 	}

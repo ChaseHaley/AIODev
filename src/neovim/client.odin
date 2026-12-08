@@ -144,6 +144,8 @@ Poll :: struct {
 	markdown_move: bool,
 	// A rich-Markdown window ran zt, zz or zb (Markdown_State.aligns).
 	markdown_align: bool,
+	// Focus mode's Neovim asked AIODev to open the D-100 note editor (`aiodev_diff_annotate`).
+	diff_annotate: bool,
 }
 
 Mouse_Button :: enum u8 {
@@ -446,6 +448,9 @@ destroy :: proc(c: ^Client) {
 	markdown_state_destroy(c)
 	delete(c.diff.after, c.allocator)
 	delete(c.diff.format, c.allocator)
+	delete(c.diff.annotate.path, c.allocator)
+	delete(c.diff.annotate.quote, c.allocator)
+	delete(c.diff.annotate.raw, c.allocator)
 	delete(c.pool, c.allocator)
 	delete(c.views, c.allocator)
 	delete(c.screen.highlights, c.allocator)
@@ -664,6 +669,8 @@ notification_handle :: proc(c: ^Client, r: ^Msgpack_Reader) {
 		markdown_floats_handle(c, r)
 	case "aiodev_diff":
 		diff_report(c, r)
+	case "aiodev_diff_annotate":
+		diff_annotate_handle(c, r)
 	case "nvim_error_event":
 		params, params_error := msgpack_read(r)
 		if params_error != .None || params.kind != .Array || params.count != 2 {return}

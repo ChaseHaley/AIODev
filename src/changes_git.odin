@@ -35,6 +35,8 @@ Changes_Git :: struct {
 	commit_label:    string,
 	// Agent turns mode: summary rows built from `pane.model.view.files`.
 	turn_files:      [dynamic]turns.Git_File,
+	// Review notes summary rows built from `pane.comments.items`.
+	note_rows:       [dynamic]views.Git_Note_Row,
 	sections:        [views.Git_Section]bool,
 	transient:       views.Git_Transient,
 	transient_field: ui.Text_Field,
@@ -56,6 +58,7 @@ changes_git_init :: proc(git: ^Changes_Git) {
 		.Commits      = true,
 		.Committed    = true,
 		.Turn_Changes = true,
+		.Notes        = true,
 	}
 }
 
@@ -79,6 +82,7 @@ changes_git_free :: proc(git: ^Changes_Git) {
 	delete(git.selected_path)
 	delete(git.commit_files)
 	delete(git.turn_files)
+	delete(git.note_rows)
 	git^ = {}
 }
 
@@ -118,7 +122,7 @@ changes_git_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 }
 
 // Returns the active worktree directory for Git operations in `pane`.
-@(private = "file")
+@(private)
 changes_git_worktree :: proc(pane: ^Changes_Pane) -> string {
 	if pane.worktree_pick != "" {return pane.worktree_pick}
 	if wt := changes_worktree(pane); wt != "" {return wt}
@@ -288,6 +292,19 @@ changes_git_view :: proc(pane: ^Changes_Pane) {
 		}
 	}
 
+	clear(&git.note_rows)
+	for item in pane.comments.items {
+		append(&git.note_rows, views.Git_Note_Row {
+			path  = item.path,
+			first = item.first,
+			last  = item.last,
+			old   = item.side == .Old,
+			kind  = item.kind,
+			label = item.label_name,
+			text  = item.text,
+		})
+	}
+
 	view.git = views.Git_View_Data {
 		mode            = mode,
 		branch          = st.branch,
@@ -302,6 +319,7 @@ changes_git_view :: proc(pane: ^Changes_Pane) {
 		untracked       = st.untracked,
 		commit_files    = git.commit_files[:],
 		turn_files      = git.turn_files[:],
+		notes           = git.note_rows[:],
 		stashes         = st.stashes,
 		commits         = st.commits,
 		branches        = st.branches,
@@ -583,8 +601,13 @@ changes_git_press :: proc(
 	git := &pane.git
 	view := &pane.model.view
 
-	// Clicking inside the right Neovim viewport transfers keyboard focus to Neovim.
+	// Clicking inside the right Neovim viewport closes any floating note editor or transient and
+	// transfers keyboard focus back to Neovim.
 	if hit.part == .Viewport {
+		if pane.comments.editing >= 0 {
+			changes_editor_close(app, pane, true)
+			w.dirty = true
+		}
 		git.sidebar_focused = false
 		if git.transient != .None {
 			git.transient = .None
@@ -652,6 +675,10 @@ changes_git_press :: proc(
 				git.selected_path = strings.clone(view.git.turn_files[row.index].path)
 				changes_focus_open(app, w, pane, row.index)
 			}
+		case .Note:
+			if row.index >= 0 && row.index < len(pane.comments.items) {
+				changes_git_jump_note(app, w, pane, pane.comments.items[row.index])
+			}
 		case .Commit:
 			if row.index < len(view.git.commits) {
 				changes_git_open_commit(app, w, pane, view.git.commits[row.index])
@@ -680,6 +707,8 @@ changes_git_press :: proc(
 				}
 			case .Stashes:
 				changes_git_open_transient(pane, .Stash)
+			case .Notes:
+				changes_focus_request_annotate(app, pane)
 			}
 		case .Unstaged_File:
 			if row.index < len(view.git.unstaged) {
@@ -707,6 +736,14 @@ changes_git_press :: proc(
 			if row.index < len(view.git.turn_files) {
 				changes_git_post_op(app, pane, {op = .Stage_File, arg1 = view.git.turn_files[row.index].path})
 			}
+		case .Note:
+			if row.index >= 0 && row.index < len(pane.comments.items) {
+				if hit.line == 1 {
+					changes_comments_edit_index(app, w, pane, row.index)
+				} else {
+					changes_comments_remove_index(app, w, pane, row.index)
+				}
+			}
 		case .Stash:
 			if row.index < len(view.git.stashes) {
 				changes_git_post_op(app, pane, {op = .Stash_Pop, arg1 = view.git.stashes[row.index].ref})
@@ -724,6 +761,7 @@ changes_git_press :: proc(
 		case .Push:     changes_git_open_transient(pane, .Push)
 		case .Pull:     changes_git_post_op(app, pane, {op = .Pull})
 		case .Stash:    changes_git_open_transient(pane, .Stash)
+		case .Note:     changes_focus_request_annotate(app, pane)
 		}
 		return true
 
@@ -842,6 +880,8 @@ changes_git_key :: proc(
 		if modifiers == {.Shift} {changes_git_post_op(app, pane, {op = .Pull}); w.dirty = true; return true}
 	case .Z:
 		if modifiers == {} {changes_git_open_transient(pane, .Stash); w.dirty = true; return true}
+	case .N:
+		if modifiers == {} {changes_focus_request_annotate(app, pane); w.dirty = true; return true}
 	}
 	return false
 }
@@ -930,6 +970,51 @@ changes_git_step_file :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, step: 
 	w.dirty = true
 }
 
+// Jumps Neovim to a saved note's file and line (opening the file first if it is not currently shown).
+@(private = "file")
+changes_git_jump_note :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, item: Changes_Comment) {
+	if pane.focus.shown_path == item.path {
+		changes_focus_goto(app, pane, item.side == .Old, item.first)
+		return
+	}
+	git := &pane.git
+	for f in git.status.unstaged {
+		if f.path == item.path {
+			changes_git_open_sides(app, pane, .Unstaged_File, f.path)
+			pane.focus.line = int(item.first)
+			return
+		}
+	}
+	for f in git.status.staged {
+		if f.path == item.path {
+			changes_git_open_sides(app, pane, .Staged_File, f.path)
+			pane.focus.line = int(item.first)
+			return
+		}
+	}
+	for f in git.status.untracked {
+		if f.path == item.path {
+			changes_git_open_sides(app, pane, .Untracked_File, f.path)
+			pane.focus.line = int(item.first)
+			return
+		}
+	}
+	for f, i in git.commit_diff_files {
+		if views.changes_file_path(f) == item.path {
+			changes_git_open_commit_file(app, pane, i)
+			pane.focus.line = int(item.first)
+			return
+		}
+	}
+	for f, i in pane.model.view.files {
+		if views.changes_file_path(f) == item.path {
+			changes_focus_open(app, w, pane, i)
+			pane.focus.line = int(item.first)
+			return
+		}
+	}
+}
+
 when AIO_CONTROL {
 	@(private = "file")
 	git_row_screen_rect :: proc(p: ^Changes_Pane, g: views.Changes_Geometry, row: views.Git_Row) -> render.Rect {
@@ -969,6 +1054,7 @@ when AIO_CONTROL {
 		state_text(r, "changes.git_commit", git.selected_commit)
 		state_rect(r, "changes.git_sidebar_rect", g.git.sidebar)
 		state_rect(r, "changes.git_commit_back_rect", g.git.context_back_btn)
+		state_rect(r, "changes.git_note_btn_rect", g.git.key_btns[.Note])
 		for row in g.git.rows {
 			if row.kind == .Commit && row.index == 0 {
 				state_rect(r, "changes.git_commit0_rect", git_row_screen_rect(p, g, row))
@@ -978,6 +1064,8 @@ when AIO_CONTROL {
 				state_rect(r, "changes.git_commit_file1_rect", git_row_screen_rect(p, g, row))
 			} else if row.kind == .Turn_File && row.index == 0 {
 				state_rect(r, "changes.git_turn_file0_rect", git_row_screen_rect(p, g, row))
+			} else if row.kind == .Note && row.index == 0 {
+				state_rect(r, "changes.git_note0_rect", git_row_screen_rect(p, g, row))
 			}
 		}
 	}

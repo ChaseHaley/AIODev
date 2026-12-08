@@ -256,12 +256,12 @@ note_plan :: proc(
 	return p
 }
 
-@(private = "file")
+@(private)
 Editor_Metrics :: struct {
 	header, tools, gap, footer, button, pad: f32,
 }
 
-@(private = "file")
+@(private)
 editor_metrics :: proc(s: f32) -> Editor_Metrics {
 	return {
 		header = math.round(ui.HEIGHT_STANDARD * s),
@@ -368,6 +368,9 @@ changes_editor_of :: proc(
 	shown: bool,
 ) {
 	if view.editing < 0 || view.editor == nil || view.buffer == nil {return}
+	if view.focus && g.focus_editor.width > 0 && g.focus_editor.height > 0 {
+		return changes_editor_parts(g.focus_editor, state.rows.tag_width, g.scale), true
+	}
 	card := changes_card_rect(g, view, state, view.editing) or_return
 	return changes_editor_parts(card, state.rows.tag_width, g.scale), true
 }
@@ -657,8 +660,11 @@ editor_header_draw :: proc(
 	baseline := ui.baseline_in(head.y, head.height, p.strong)
 	if r := ui.draw_text(p.strong, p.list, loc, x, baseline, t.text); r != .Ok {return r}
 	x += ui.text_width(p.strong, loc) + ui.SPACE_2 * s
-	if file := editor_file(view); file >= 0 && file < len(view.files) {
-		path := view.files[file].new_path
+	path := view.editor_path
+	if file := editor_file(view); path == "" && file >= 0 && file < len(view.files) {
+		path = changes_file_path(view.files[file])
+	}
+	if path != "" {
 		name := path[strings.last_index_any(path, "/\\") + 1:]
 		width := min(ui.text_width(p.body, name), max(0, right - x))
 		name_baseline := ui.baseline_in(head.y, head.height, p.body)

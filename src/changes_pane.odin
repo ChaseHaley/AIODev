@@ -990,6 +990,7 @@ changes_text :: proc(app: ^App, w: ^Window, text: string) -> bool {
 		return true
 	}
 	if changes_git_text(w, pane, text) {return true}
+	if pane.comments.editing >= 0 && changes_comments_text(app, w, pane, text) {return true}
 	if neovim_focused(app, w) != nil {
 		neovim_text(app, w, text)
 		return true
@@ -1237,9 +1238,11 @@ changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 		return
 	}
 	if pane != nil && found && pane.state.panel_open && changes_search_key(app, w, pane, key.logical, e) {return}
+	if pane != nil && found && (!pane.focus.active || pane.comments.editing >= 0) &&
+	   changes_comments_key(app, w, pane, e) {
+		return
+	}
 	if pane != nil && found && changes_git_key(app, w, pane, key.logical, e) {return}
-	// The comment editor's keys come before shortcuts, as the Settings fields' do. Focus mode has no notes.
-	if pane != nil && found && !pane.focus.active && changes_comments_key(app, w, pane, e) {return}
 	if content_key_command(app, w, e, key) {return}
 	status_inbox_typed(w, e)
 	if pane == nil || !found {return}
@@ -1818,6 +1821,8 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		}
 	case .Focus_Edit:
 		changes_focus_current_toggle(app, pane)
+	case .Viewport:
+		if pane.comments.editing >= 0 {changes_editor_close(app, pane, true)}
 	case .Sticky_Header:
 		// The pinned header's file goes to the top, so what its press folds stays under the pointer: the
 		// file's own header, which takes over the pinned one's hover and press.

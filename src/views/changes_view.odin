@@ -159,6 +159,7 @@ Changes_View :: struct {
 	buffer:      ^textedit.Buffer,
 	draft:       Changes_Note_Kind,
 	span:        Changes_Span,
+	editor_path: string,
 	send:        Changes_Send_View,
 	// The Select lines toggle is on, and Alt is down: either makes a press pick whole lines, and the rows
 	// under the pointer show it.
@@ -497,7 +498,7 @@ Changes_Geometry :: struct {
 	// Focus mode: the file list at the left (empty while hidden or the pane is too narrow), its rows' height,
 	// the bar over Neovim that says its after side is read-only with the button that opens the work tree's
 	// file, and the rectangle Neovim draws in.
-	sidebar, focus_bar, focus_edit, viewport:       render.Rect,
+	sidebar, focus_bar, focus_edit, focus_editor, viewport: render.Rect,
 	sidebar_row:                                    f32,
 	// Neogit Reborn Git sidebar & transient popover geometry.
 	git:                                            Git_Geometry,
@@ -596,14 +597,12 @@ changes_geometry :: proc(
 	// Neovim when agent notes exist so users can still reply without leaving Neovim.
 	if view.focus {
 		focus_body := body
-		if view.git_mode {
-			send := min(changes_send_bar_height(view, s), focus_body.height)
-			if send > 0 {
-				g.send_bar = {focus_body.x, focus_body.y + focus_body.height - send, focus_body.width, send}
-				focus_body.height -= send
-			}
+		send := min(changes_send_bar_height(view, s), focus_body.height)
+		if send > 0 {
+			g.send_bar = {focus_body.x, focus_body.y + focus_body.height - send, focus_body.width, send}
+			focus_body.height -= send
 		}
-		focus_place(&g, view, text, focus_body)
+		focus_place(&g, view, text, state, focus_body)
 		return g
 	}
 	send := min(changes_send_bar_height(view, s), body.height)
@@ -961,8 +960,8 @@ changes_draw :: proc(
 	if view.focus {
 		ui.draw_rect(list, {rect = rule, color = t.border})
 		if status = filter_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
-		if status = focus_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
-		if view.git_mode && g.send_bar.height > 0 {
+		if status = focus_draw(list, text, mono, t, g, view, state, pointer); status != .Ok {return}
+		if g.send_bar.height > 0 {
 			if status = changes_send_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
 		}
 	} else {
