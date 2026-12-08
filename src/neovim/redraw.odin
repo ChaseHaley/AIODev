@@ -74,6 +74,7 @@ Back :: struct {
 	cursor_grid, cursor_row, cursor_column: int,
 	modes: [dynamic]Mode,
 	mode_index: int,
+	mode_seen, mode_normal: bool,
 	cursor_style_enabled, busy: bool,
 	default_foreground, default_background, default_special: Color,
 	highlights: [dynamic]Highlight,
@@ -734,10 +735,12 @@ mode_info_set :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
 @(private)
 mode_change :: proc(c: ^Client, r: ^Msgpack_Reader) -> bool {
 	t := tuple_open(r) or_return
-	tuple_bytes(&t) or_return
+	name := tuple_bytes(&t) or_return
 	index := tuple_int(&t) or_return
 	tuple_close(&t) or_return
 	c.back.mode_index = index
+	c.back.mode_seen = true
+	c.back.mode_normal = string(name) == "normal"
 	return true
 }
 
@@ -942,6 +945,7 @@ publish :: proc(c: ^Client) {
 	screen.highlights = highlights
 	screen.mode = {}
 	if back.mode_index >= 0 && back.mode_index < len(back.modes) {screen.mode = back.modes[back.mode_index]}
+	screen.mode_normal = !back.mode_seen || back.mode_normal
 	screen.cursor_style_enabled, screen.busy = back.cursor_style_enabled, back.busy
 	screen.default_foreground = back.default_foreground
 	screen.default_background = back.default_background

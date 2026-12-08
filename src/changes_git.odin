@@ -827,6 +827,9 @@ changes_git_key :: proc(
 	if !git.sidebar_focused {return false}
 	if modifiers != {} && modifiers != {.Shift} {return false}
 	#partial switch logical.key {
+	case .Tab:
+		changes_git_step_file(app, w, pane, modifiers == {.Shift} ? -1 : 1)
+		return true
 	case .C:
 		if modifiers == {} {changes_git_open_transient(pane, .Commit); w.dirty = true; return true}
 	case .B:
@@ -859,6 +862,72 @@ changes_git_wheel :: proc(
 	if !pane.git.active || !render.rect_contains(g.git.list, x, y) {return false}
 	if views.changes_scroll_git(&pane.state, g, delta) {w.dirty = true}
 	return true
+}
+
+// Steps to the next (+1) or previous (-1) file in the active Git sidebar mode (Working_Tree, Commit, or
+// Agent_Turns), wrapping around, expanding collapsed sections as needed, and revealing the row.
+changes_git_step_file :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, step: int) {
+	if !pane.git.active || step == 0 {return}
+	git := &pane.git
+	Item :: struct {
+		kind:  views.Git_Row_Kind,
+		index: int,
+		path:  string,
+	}
+	items := make([dynamic]Item, 0, 16, context.temp_allocator)
+	switch {
+	case git.selected_commit != "":
+		for file, i in git.commit_diff_files {
+			if !file.binary {append(&items, Item{.Committed_File, i, views.changes_file_path(file)})}
+		}
+	case views.changes_scope_turns(pane.scope):
+		for file, i in pane.model.view.files {
+			if !file.binary {append(&items, Item{.Turn_File, i, views.changes_file_path(file)})}
+		}
+	case:
+		for f, i in git.status.unstaged {append(&items, Item{.Unstaged_File, i, f.path})}
+		for f, i in git.status.staged {append(&items, Item{.Staged_File, i, f.path})}
+		for f, i in git.status.untracked {append(&items, Item{.Untracked_File, i, f.path})}
+	}
+	if len(items) == 0 {return}
+
+	cur := -1
+	for item, i in items {
+		if item.kind == git.selected_kind && item.path == git.selected_path {
+			cur = i
+			break
+		}
+	}
+	next := step > 0 ? 0 : len(items) - 1
+	if cur >= 0 {
+		next = (cur + step + len(items)) % len(items)
+	}
+	target := items[next]
+	#partial switch target.kind {
+	case .Unstaged_File:
+		git.sections[.Unstaged] = true
+		changes_git_open_sides(app, pane, .Unstaged_File, target.path)
+	case .Staged_File:
+		git.sections[.Staged] = true
+		changes_git_open_sides(app, pane, .Staged_File, target.path)
+	case .Untracked_File:
+		git.sections[.Untracked] = true
+		changes_git_open_sides(app, pane, .Untracked_File, target.path)
+	case .Committed_File:
+		git.sections[.Committed] = true
+		changes_git_open_commit_file(app, pane, target.index)
+	case .Turn_File:
+		git.sections[.Turn_Changes] = true
+		git.selected_kind = .Turn_File
+		delete(git.selected_path)
+		git.selected_path = strings.clone(target.path)
+		changes_focus_open(app, w, pane, target.index)
+	}
+	if shown, found := changes_pane_rect(w, pane.id); found {
+		g := changes_geometry_of(app, w, pane, shown)
+		_ = views.changes_git_reveal_selected(&pane.state, g, &pane.model.view)
+	}
+	w.dirty = true
 }
 
 when AIO_CONTROL {

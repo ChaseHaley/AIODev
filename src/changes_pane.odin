@@ -1175,8 +1175,19 @@ changes_pane_draw :: proc(
 changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 	pane_header_cancel(w)
 	// Focus mode's Neovim takes the keys while no popover of the pane has them, as a Neovim pane does: the
-	// app's shortcuts first, then Neovim.
-	if neovim_focused(app, w) != nil {
+	// app's shortcuts first, then Neovim. In Git mode while Neovim is in Normal mode, Tab / Shift+Tab
+	// cycles through the active sidebar's file list.
+	if np := neovim_focused(app, w); np != nil {
+		if pane := changes_focused(app, w); pane != nil && pane.git.active && e.key == .Tab {
+			mods := e.modifiers & {.Control, .Shift, .Alt, .Super}
+			if (mods == {} || mods == {.Shift}) && np.client.screen.mode_normal {
+				key_suppress(w, e)
+				if e.pressed {
+					changes_git_step_file(app, w, pane, mods == {.Shift} ? -1 : 1)
+				}
+				return
+			}
+		}
 		neovim_key(app, w, e)
 		return
 	}

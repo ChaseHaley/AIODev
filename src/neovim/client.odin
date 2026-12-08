@@ -110,6 +110,7 @@ Screen :: struct {
 	// shown.
 	cursor_screen_row, cursor_screen_column: int,
 	mode: Mode,
+	mode_normal: bool,
 	cursor_style_enabled: bool,
 	busy: bool,
 	default_foreground, default_background, default_special: Color,

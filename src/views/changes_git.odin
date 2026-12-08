@@ -607,6 +607,44 @@ changes_scroll_git :: proc(state: ^Changes_State, g: Changes_Geometry, delta: in
 	return state.git_scroll != before
 }
 
+changes_git_reveal_selected :: proc(state: ^Changes_State, g: Changes_Geometry, view: ^Changes_View) -> bool {
+	if g.git.list.height <= 0 {return false}
+	git := &view.git
+	for row in g.git.rows {
+		matched := false
+		#partial switch row.kind {
+		case .Unstaged_File:
+			matched = git.selected_kind == .Unstaged_File &&
+				row.index < len(git.unstaged) && git.unstaged[row.index].path == git.selected_path
+		case .Staged_File:
+			matched = git.selected_kind == .Staged_File &&
+				row.index < len(git.staged) && git.staged[row.index].path == git.selected_path
+		case .Untracked_File:
+			matched = git.selected_kind == .Untracked_File &&
+				row.index < len(git.untracked) && git.untracked[row.index].path == git.selected_path
+		case .Committed_File:
+			matched = git.selected_kind == .Committed_File &&
+				row.index < len(git.commit_files) && git.commit_files[row.index].path == git.selected_path
+		case .Turn_File:
+			matched = git.selected_kind == .Turn_File &&
+				row.index < len(git.turn_files) && git.turn_files[row.index].path == git.selected_path
+		}
+		if !matched {continue}
+		top := int(math.floor(row.top))
+		bot := int(math.ceil(row.top + row.height))
+		vis := int(g.git.list.height)
+		before := state.git_scroll
+		if top < before {
+			state.git_scroll = top
+		} else if bot > before + vis {
+			state.git_scroll = bot - vis
+		}
+		state.git_scroll = clamp(state.git_scroll, 0, git_list_limit(g))
+		return state.git_scroll != before
+	}
+	return false
+}
+
 changes_git_page :: proc(
 	state: ^Changes_State,
 	g: Changes_Geometry,
