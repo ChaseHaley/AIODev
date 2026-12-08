@@ -709,11 +709,6 @@ neovim_focus_changed :: proc(app: ^App, content: layout.Content, focused: bool) 
 	if neovim.set_focus(&pane.client, focused) != .None {neovim_lost(app)}
 }
 
-neovim_active :: proc(w: ^Window) -> bool {
-	content, ok := window_focused_content(w)
-	return ok && content.kind == .Neovim
-}
-
 // The running Neovim the window's typing goes to: the focused Neovim pane's, or the Neovim of the focused
 // Agent changes pane while its Focus mode has the keyboard.
 @(require_results)
@@ -1006,10 +1001,9 @@ neovim_cancel :: proc(app: ^App, w: ^Window) {
 neovim_wheel :: proc(app: ^App, w: ^Window, shown: layout.Pane_Rect, e: input.Mouse_Wheel_Event) -> bool {
 	x, y := f32(e.x), f32(e.y)
 	if y < pane_body_rect(w, shown).y {return false}
-	pane := neovim_find(app, shown.content.id)
-	if pane == nil {return false}
-	if neovim_md_wheel(app, w, pane, shown, e) {return true}
-	cell := neovim_cell_of(app, w, pane, shown, x, y)
+	pane, cell, ok := neovim_cell_at(app, w, x, y)
+	if !ok {return false}
+	if shown.content == {.Neovim, pane.id} && neovim_md_wheel(app, w, pane, shown, e) {return true}
 	vertical := wheel_lines(&pane.wheel_remainder.y, e.delta_y)
 	horizontal := wheel_lines(&pane.wheel_remainder.x, e.delta_x)
 	for _ in 0 ..< abs(vertical) {
@@ -1100,7 +1094,7 @@ when AIO_CONTROL {
 	// row, and every pane under neovim.pane.<id>.*.
 	neovim_state_report :: proc(r: ^State_Report, app: ^App, w: ^Window) {
 		state_value(r, "neovim.count", len(app.neovim_panes))
-		state_value(r, "neovim.active", neovim_active(w))
+		state_value(r, "neovim.active", neovim_focused(app, w) != nil)
 		focused: ^Neovim_Pane
 		if content, ok := window_focused_content(w); ok && content.kind == .Neovim {
 			focused = neovim_find(app, content.id)

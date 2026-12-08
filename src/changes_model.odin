@@ -874,6 +874,7 @@ changes_model_changed :: proc(app: ^App, pane: ^Changes_Pane) {
 			pane.agent, pane.worktree_pick,
 		)
 	}
+	if pane.git.active {changes_git_refresh(app, pane)}
 	view.revision += 1
 	mark_all_dirty(app)
 }
@@ -894,7 +895,8 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 		pane_id, request = r.pane, r.request
 	case Result_Plain:
 		pane_id, request = r.pane, r.request
-	case nil, Result_Counts, Result_Saved, Result_Live, Result_Deleted, Result_Failure, Result_Sides:
+	case nil, Result_Counts, Result_Saved, Result_Live, Result_Deleted, Result_Failure, Result_Sides,
+	     Result_Git_Status, Result_Git_Op:
 		return
 	}
 	pane := changes_find(app, pane_id)
@@ -919,7 +921,7 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 			changes_text_set(&model.watched, r.worktree)
 		}
 	case nil, Result_Counts, Result_Dirty, Result_Saved, Result_Live, Result_Deleted, Result_Failure,
-	     Result_Sides:
+	     Result_Sides, Result_Git_Status, Result_Git_Op:
 	}
 	changes_comments_reanchor(pane)
 	changes_list_refilter(pane, kept, highlighted)

@@ -88,6 +88,7 @@ aio = {}
 ---@overload fun(name: "pane.focus_right", fields?: aio.fields.pane.focus_right): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.focus_up", fields?: aio.fields.pane.focus_up): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.fullscreen", fields?: aio.fields.pane.fullscreen): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.git", fields?: aio.fields.pane.git): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.group_pane", fields?: aio.fields.pane.group_pane): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.group_split", fields?: aio.fields.pane.group_split): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.keep_open", fields?: aio.fields.pane.keep_open): aio.Reply?, string?, integer?
@@ -169,6 +170,7 @@ aio = {}
 ---@overload fun(name: "pane.tab_select_8", fields?: aio.fields.pane.tab_select_8): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.tab_select_9", fields?: aio.fields.pane.tab_select_9): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_changes_filters", fields?: aio.fields.pane.toggle_changes_filters): aio.Reply?, string?, integer?
+---@overload fun(name: "pane.toggle_git_view", fields?: aio.fields.pane.toggle_git_view): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_neovim_markdown", fields?: aio.fields.pane.toggle_neovim_markdown): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.toggle_web_navigator", fields?: aio.fields.pane.toggle_web_navigator): aio.Reply?, string?, integer?
 ---@overload fun(name: "pane.ungroup", fields?: aio.fields.pane.ungroup): aio.Reply?, string?, integer?
@@ -1808,6 +1810,20 @@ function aio.pane.focus_up(fields) end
 ---@return integer? status
 function aio.pane.fullscreen(fields) end
 
+---The fields of pane.git.
+---@class aio.fields.pane.git
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+---@field float? boolean opens a separate float; cannot be combined with --direction or --ratio; default: the command's usual placement
+
+---Open Git
+---
+---Opens AIODev's Git view (Neogit Reborn) beside the focused pane, with staged/unstaged status, commit, branch, worktree and stash controls paired with Neovim diffs and agent session scoping.
+---@param fields? aio.fields.pane.git
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.git(fields) end
+
 ---The fields of pane.group_pane.
 ---@class aio.fields.pane.group_pane
 ---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
@@ -2811,6 +2827,19 @@ function aio.pane.tab_select_9(fields) end
 ---@return string? message
 ---@return integer? status
 function aio.pane.toggle_changes_filters(fields) end
+
+---The fields of pane.toggle_git_view.
+---@class aio.fields.pane.toggle_git_view
+---@field pane? string|integer the pane to act on: a pane id, a pane name, here or focused; default: here (the pane aio runs in), or the focused pane outside AIODev
+
+---Toggle Git view
+---
+---Toggles the Neogit Reborn Git sidebar on or off for the focused Agent changes pane.
+---@param fields? aio.fields.pane.toggle_git_view
+---@return aio.Reply? reply
+---@return string? message
+---@return integer? status
+function aio.pane.toggle_git_view(fields) end
 
 ---The fields of pane.toggle_neovim_markdown.
 ---@class aio.fields.pane.toggle_neovim_markdown

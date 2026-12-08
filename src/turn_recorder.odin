@@ -823,6 +823,10 @@ turn_results :: proc(app: ^App) {
 		case Result_Sides:
 			// The pane's focus owns it from here.
 			changes_focus_sides(app, result)
+		case Result_Git_Status:
+			changes_git_status_result(app, result)
+		case Result_Git_Op:
+			changes_git_op_result(app, result)
 		case Result_Dirty:
 			changes_model_result(app, result)
 			turn_result_destroy(&result)

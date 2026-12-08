@@ -22,7 +22,7 @@ FOCUS_SIDEBAR_MINIMUM :: f32(140)
 focus_place :: proc(g: ^Changes_Geometry, view: ^Changes_View, text: ^ui.Text, body: render.Rect) {
 	s := g.scale
 	rest := body
-	if view.sidebar {
+	if view.sidebar && !view.git_mode {
 		width := math.round(min(FOCUS_SIDEBAR_WIDTH * s, body.width * FOCUS_SIDEBAR_SHARE))
 		if width >= FOCUS_SIDEBAR_MINIMUM * s {
 			g.sidebar = {body.x, body.y, width, body.height}

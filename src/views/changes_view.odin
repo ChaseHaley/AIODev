@@ -219,6 +219,10 @@ Changes_View :: struct {
 	file_rows:      []ui.Dropdown_Row,
 	file_index:     []int,
 	rows_serial:    int,
+	// Neogit Reborn Git mode: left collapsible Git status sidebar + bottom transient command deck beside
+	// the right Neovim / annotated diff surface (WORK-550).
+	git_mode:       bool,
+	git:            Git_View_Data,
 	// Bumps whenever the content changes, so the cached row layout refreshes.
 	revision:    u64,
 }
@@ -306,6 +310,18 @@ Changes_Part :: enum u8 {
 	// The row's file list and Focus mode toggles.
 	Sidebar_Button,
 	Neovim_Button,
+	// Neogit Reborn Git sidebar & transient command deck.
+	Git_Header_Button,
+	Git_Stage_Session,
+	Git_Row,
+	Git_Row_Action,
+	Git_Scroll,
+	Git_Key_Button,
+	Git_Transient_Close,
+	Git_Transient_Field,
+	Git_Transient_Flag,
+	Git_Transient_Action,
+	Git_Transient_Item,
 }
 
 // What a point is over. `index` is the bar for the strip parts and the turn for Turn_Row; the file for
@@ -403,6 +419,9 @@ Changes_State :: struct {
 	sidebar_scroll:           int,
 	sidebar_bar:              ui.Scroll_Drag,
 	sidebar_metrics:          ui.Dropdown_Metrics,
+	// Neogit Reborn Git sidebar scroll & scrollbar drag.
+	git_scroll:               int,
+	git_bar:                  ui.Scroll_Drag,
 }
 
 changes_state_destroy :: proc(state: ^Changes_State) {
@@ -479,6 +498,8 @@ Changes_Geometry :: struct {
 	// file, and the rectangle Neovim draws in.
 	sidebar, focus_bar, focus_edit, viewport:       render.Rect,
 	sidebar_row:                                    f32,
+	// Neogit Reborn Git sidebar & transient popover geometry.
+	git:                                            Git_Geometry,
 }
 
 @(private = "file")
@@ -567,9 +588,21 @@ changes_geometry :: proc(
 	}
 	body.height = max(0, area.y + area.height - body.y)
 	if g.filter_button.width > 0 || g.tools_button.width > 0 {filter_popover_place(&g, view, text)}
-	// Focus mode puts the file list and Neovim where the diff stream goes, and has no notes to send.
+	if view.git_mode {
+		body = git_sidebar_place(&g, view, text, body)
+	}
+	// Focus mode puts Neovim where the diff stream goes; in Git mode the send bar stays available below
+	// Neovim when agent notes exist so users can still reply without leaving Neovim.
 	if view.focus {
-		focus_place(&g, view, text, body)
+		focus_body := body
+		if view.git_mode {
+			send := min(changes_send_bar_height(view, s), focus_body.height)
+			if send > 0 {
+				g.send_bar = {focus_body.x, focus_body.y + focus_body.height - send, focus_body.width, send}
+				focus_body.height -= send
+			}
+		}
+		focus_place(&g, view, text, focus_body)
 		return g
 	}
 	send := min(changes_send_bar_height(view, s), body.height)
@@ -794,7 +827,15 @@ changes_hit :: proc(
 		return changes_files_listed(view) ? {.Files_Button, 0, 0} : {}
 	}
 	if render.rect_contains(g.filter_bar_clear, x, y) {return {.Filter_Bar_Clear, 0, 0}}
-	if view.focus {return focus_hit(g, view, state, x, y)}
+	if view.git_mode {
+		if ghit, inside := git_sidebar_hit(g, view, state, x, y); inside {return ghit}
+	}
+	if view.focus {
+		if g.send_bar.height > 0 && render.rect_contains(g.send_bar, x, y) {
+			return changes_diff_hit(g, view, state, x, y)
+		}
+		return focus_hit(g, view, state, x, y)
+	}
 	if render.rect_contains(g.notice_button, x, y) {return {.Notice_Button, 0, 0}}
 	if render.rect_contains(g.overview, x, y) {return {.Overview, 0, 0}}
 	return changes_diff_hit(g, view, state, x, y)
@@ -809,7 +850,9 @@ changes_animated :: proc(hit: Changes_Hit) -> bool {
 	     .Editor_Suggest, .Editor_Cancel, .Editor_Save, .Send, .Copy, .Discard, .Filter_Clear,
 	     .Filter_Bar_Clear, .Sticky_Header, .Strip_Older, .Strip_Newer, .Summary, .Files_Button, .Tools_Button,
 	     .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
-	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage, .Sidebar_Row, .Focus_Edit:
+	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage, .Sidebar_Row, .Focus_Edit,
+	     .Git_Header_Button, .Git_Stage_Session, .Git_Row, .Git_Row_Action, .Git_Key_Button,
+	     .Git_Transient_Close, .Git_Transient_Flag, .Git_Transient_Action, .Git_Transient_Item:
 		return true
 	}
 	return false
@@ -917,6 +960,9 @@ changes_draw :: proc(
 		ui.draw_rect(list, {rect = rule, color = t.border})
 		if status = filter_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
 		if status = focus_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+		if view.git_mode && g.send_bar.height > 0 {
+			if status = changes_send_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
+		}
 	} else {
 		// Focus mode leaves the diff's scroll and selection alone, so the overview comes back as it was.
 		state.diff_scroll = clamp(state.diff_scroll, 0, max(0, state.rows.total - int(g.diff.height)))
@@ -930,6 +976,9 @@ changes_draw :: proc(
 		if status = diff_draw(list, text, mono, t, g, view, state, pointer); status != .Ok {return}
 		if status = changes_send_bar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
 		overview_draw(list, t, g, view, state, pointer)
+	}
+	if view.git_mode {
+		if status = git_sidebar_draw(list, text, t, g, view, state, pointer); status != .Ok {return}
 	}
 	status, spinning = row_draw(list, text, t, g, view, state, pointer, spin_phase)
 	if status != .Ok {return}

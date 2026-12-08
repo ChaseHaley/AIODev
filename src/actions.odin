@@ -89,6 +89,8 @@ Action :: enum u32 {
 	Swap_Pane_Neovim,
 	Toggle_Neovim_Markdown,
 	Agent_Changes,
+	Git_Gui,
+	Toggle_Git_View,
 	Duplicate_Tab,
 	Move_Tab_Left,
 	Move_Tab_Right,
@@ -526,6 +528,14 @@ ACTIONS :: [Action]Command_Descriptor {
 		{keywords = "nvim vim markdown preview raw"},
 	},
 	.Agent_Changes = {"pane.agent_changes", "Open agent changes", nil, .Local, {accepted = {.Float}}},
+	.Git_Gui = {
+		"pane.git", "Open Git", nil, .Local,
+		{accepted = {.Float}, keywords = "git neogit status stage commit branch worktree diff"},
+	},
+	.Toggle_Git_View = {
+		"pane.toggle_git_view", "Toggle Git view", nil, .Local,
+		{keywords = "git neogit status sidebar agent changes"},
+	},
 	.Toggle_Changes_Filters = {
 		"pane.toggle_changes_filters", "Toggle Agent changes saved filters", nil, .Local,
 		{keywords = "agent changes diff filter saved all on off"},
@@ -1118,6 +1128,15 @@ COMMAND_HELP := #partial [Action]Command_Help {
 		"Opens Agent changes beside the focused pane, for that pane's agent. Each run opens another pane.",
 		nil,
 	},
+	.Git_Gui = {
+		"Opens AIODev's Git view (Neogit Reborn) beside the focused pane, with staged/unstaged status, " +
+		"commit, branch, worktree and stash controls paired with Neovim diffs and agent session scoping.",
+		nil,
+	},
+	.Toggle_Git_View = {
+		"Toggles the Neogit Reborn Git sidebar on or off for the focused Agent changes pane.",
+		nil,
+	},
 	.Toggle_Changes_Filters = {
 		"Turns every saved filter in the focused Agent changes pane's filter off while any is on, else every " +
 		"one on, as a right press on its filter button does.",
@@ -1490,6 +1509,8 @@ action_available :: proc(app: ^App, w: ^Window, action: Action) -> bool {
 	case .Toggle_Changes_Filters:
 		pane := changes_focused(app, w)
 		return pane != nil && len(pane.filter_tokens) > 0
+	case .Toggle_Git_View:
+		return changes_focused(app, w) != nil
 	case .Open_Neovim, .Swap_Pane_Neovim, .Toggle_Neovim_Markdown:
 		return neovim_installed(app)
 	}
@@ -1664,6 +1685,12 @@ command_execute :: proc(app: ^App, ctx: Command_Context, invocation: commands.In
 		neovim_markdown_toggle_command(app, w)
 	case .Agent_Changes:
 		changes_open(app, w, .Float in invocation.given ? .Float : .Split_Auto)
+	case .Git_Gui:
+		changes_git_open(app, w, .Float in invocation.given ? .Float : .Split_Auto)
+	case .Toggle_Git_View:
+		pane := changes_focused(app, w)
+		if pane == nil {return outcome_failure(.Failed, "the focused pane is not Agent changes")}
+		changes_git_toggle(app, w, pane)
 	case .Toggle_Changes_Filters:
 		pane := changes_focused(app, w)
 		if pane == nil {return outcome_failure(.Failed, "the focused pane is not Agent changes")}

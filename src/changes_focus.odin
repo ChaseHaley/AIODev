@@ -71,7 +71,7 @@ Changes_Focus_From :: struct {
 	worktree:    u64,
 }
 
-@(private = "file")
+@(private)
 changes_sides_key_delete :: proc(key: ^Changes_Sides_Key) {
 	delete(key.path)
 	delete(key.worktree)
@@ -113,6 +113,7 @@ changes_focus_neovim :: proc(app: ^App, id: u32) -> ^Neovim_Pane {
 @(require_results)
 changes_focus_typing :: proc(pane: ^Changes_Pane) -> bool {
 	s := &pane.state
+	if pane.git.active && (pane.git.transient != .None || pane.git.sidebar_focused) {return false}
 	return pane.focus.active && !s.panel_open && !s.files_open && !s.tools_open && !s.filter_open
 }
 
@@ -133,7 +134,7 @@ changes_focus_from :: proc(pane: ^Changes_Pane) -> Changes_Focus_From {
 changes_focus_find :: proc(pane: ^Changes_Pane, path: string) -> int {
 	if path == "" {return -1}
 	for file, i in pane.model.diff.files {
-		if changes_file_path(file) == path {return i}
+		if views.changes_file_path(file) == path {return i}
 	}
 	return -1
 }
@@ -162,7 +163,7 @@ changes_focus_open :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, index: in
 		changes_editor_close(app, pane, true)
 		changes_labels_close(pane)
 	}
-	path := changes_file_path(view.files[index])
+	path := views.changes_file_path(view.files[index])
 	if path != focus.path {
 		cloned := strings.clone(path)
 		delete(focus.path)
@@ -187,7 +188,7 @@ changes_focus_close :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	}
 	view := &pane.model.view
 	for file, i in view.files {
-		if changes_file_path(file) != pane.focus.path {continue}
+		if views.changes_file_path(file) != pane.focus.path {continue}
 		changes_scroll_to_file(app, w, pane, i)
 		break
 	}
@@ -204,7 +205,7 @@ changes_focus_reveal :: proc(app: ^App, id: u32) {
 
 // The pane's Neovim, made the first time Focus mode opens; a Neovim that quit is replaced. It starts once
 // the pane draws it, at the size it is drawn.
-@(private = "file")
+@(private)
 changes_focus_ensure :: proc(app: ^App, pane: ^Changes_Pane) -> ^Neovim_Pane {
 	focus := &pane.focus
 	if np := changes_focus_neovim(app, pane.id); np != nil {
@@ -231,7 +232,7 @@ changes_focus_ensure :: proc(app: ^App, pane: ^Changes_Pane) -> ^Neovim_Pane {
 changes_file_place :: proc(pane: ^Changes_Pane, index: int) -> (worktree, path: string) {
 	model := &pane.model
 	if index < 0 || index >= len(model.diff.files) {return}
-	path = changes_file_path(model.diff.files[index])
+	path = views.changes_file_path(model.diff.files[index])
 	#partial switch result in model.content {
 	case Result_Query:
 		if index < len(result.places) && result.places[index].worktree != "" {
@@ -261,6 +262,10 @@ changes_file_absolute :: proc(pane: ^Changes_Pane, index: int) -> string {
 changes_focus_sync :: proc(app: ^App, pane: ^Changes_Pane) {
 	focus := &pane.focus
 	if !focus.active {return}
+	if pane.git.active && pane.git.selected_path != "" {
+		changes_focus_checktime(app, pane)
+		return
+	}
 	model := &pane.model
 	index := changes_focus_find(pane, focus.path)
 	if index < 0 {
@@ -277,7 +282,7 @@ changes_focus_sync :: proc(app: ^App, pane: ^Changes_Pane) {
 			return
 		}
 		focus.picked = from
-		cloned := strings.clone(changes_file_path(model.diff.files[first]))
+		cloned := strings.clone(views.changes_file_path(model.diff.files[first]))
 		delete(focus.path)
 		focus.path, focus.jump, focus.current = cloned, true, false
 		index = first
@@ -450,6 +455,18 @@ changes_focus_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 		changes_focus_close(app, w, pane)
 		return
 	}
+	if pane.git.active && neovim_installed(app) {
+		pane.focus.active = true
+		if changes_focus_ensure(app, pane) != nil {
+			if pane.git.selected_path != "" {
+				changes_git_open_sides(app, pane, pane.git.selected_kind, pane.git.selected_path)
+			} else {
+				changes_git_select_first(app, pane)
+			}
+		}
+		w.dirty = true
+		return
+	}
 	view := &pane.model.view
 	index := -1
 	if shown, found := changes_pane_rect(w, pane.id); found {
@@ -485,7 +502,7 @@ changes_focus_view :: proc(pane: ^Changes_Pane) {
 	view.file_rows, view.file_index, view.rows_serial = model.file_rows, model.file_index, model.file_serial
 	view.focus_file = -1
 	for file, i in view.files {
-		if changes_file_path(file) == focus.path {
+		if views.changes_file_path(file) == focus.path {
 			view.focus_file = i
 			break
 		}
@@ -616,12 +633,13 @@ when AIO_CONTROL {
 		state_rect(r, "changes.focus_bar_rect", g.focus_bar)
 		state_rect(r, "changes.focus_edit_rect", g.focus_edit)
 		state_rect(r, "changes.viewport_rect", g.viewport)
+		changes_git_state(r, p, g)
 		if focus.active {
 			for file, i in view.files {
 				if i >= 20 {break}
 				row := views.changes_sidebar_row_rect(&p.state, g, view, i)
 				state_rect(r, state_key("changes.sidebar.%d.rect", i), row)
-				state_text(r, state_key("changes.sidebar.%d.path", i), changes_file_path(file))
+				state_text(r, state_key("changes.sidebar.%d.path", i), views.changes_file_path(file))
 			}
 		}
 		np := pane != nil ? changes_focus_neovim(app, pane.id) : nil

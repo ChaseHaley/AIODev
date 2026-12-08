@@ -130,9 +130,28 @@ Job_Sides :: struct {
 	path:        string,
 	before:      turns.Oid,
 	after:       turns.Oid,
+	// Optional revision specs (e.g. `HEAD:path`, `:0:path`) for Git GUI diffs when OIDs are not known.
+	spec_before: string,
+	spec_after:  string,
 	disk:        Sides_Disk,
 	// The before side's text is wanted; false keeps the one the pane shows.
 	read_before: bool,
+}
+
+// Reads the Git GUI status snapshot (branch, ahead/behind, staged/unstaged/untracked, stashes, commits,
+// branches) for a pane's worktree.
+Job_Git_Status :: struct {
+	pane:      u32,
+	request:   u64,
+	directory: string,
+	worktree:  string,
+}
+
+// Runs a write or sync Git operation (stage, unstage, discard, commit, fetch, pull, push, branch, worktree,
+// stash) for a pane off the main thread.
+Job_Git_Op :: struct {
+	pane: u32,
+	req:  turns.Git_Op_Request,
 }
 
 Turn_Job :: union {
@@ -149,6 +168,8 @@ Turn_Job :: union {
 	Job_Delete_All,
 	Job_Watch_Root,
 	Job_Sides,
+	Job_Git_Status,
+	Job_Git_Op,
 }
 
 // One recorded segment, or an open turn, as the turn list shows it. Only a turn with a changed file has a
@@ -333,6 +354,23 @@ Result_Failure :: struct {
 	what:  string,
 }
 
+// Git GUI status snapshot for a pane (Job_Git_Status). Everything lives in `memory`.
+Result_Git_Status :: struct {
+	pane:    u32,
+	request: u64,
+	error:   turns.Error,
+	status:  turns.Git_Status,
+	memory:  ^Turn_Memory,
+}
+
+// Outcome of a write/sync Git operation (Job_Git_Op). `reply` strings live in `memory`.
+Result_Git_Op :: struct {
+	pane:   u32,
+	op:     turns.Git_Op,
+	reply:  turns.Git_Op_Reply,
+	memory: ^Turn_Memory,
+}
+
 Turn_Result :: union {
 	Result_Query,
 	Result_Plain,
@@ -343,6 +381,8 @@ Turn_Result :: union {
 	Result_Deleted,
 	Result_Failure,
 	Result_Sides,
+	Result_Git_Status,
+	Result_Git_Op,
 }
 
 // The worker looks at its view watches this often when no job arrives.
@@ -697,9 +737,9 @@ turn_worker_destroy :: proc(worker: ^Turn_Worker) {
 tw_job_urgent :: proc(job: Turn_Job) -> bool {
 	urgent: bool
 	switch _ in job {
-	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_Stop, Job_Delete_All, Job_Watch_Root:
+	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_Stop, Job_Delete_All, Job_Watch_Root, Job_Git_Op:
 		urgent = true
-	case Job_Query, Job_Plain, Job_View_Watch, Job_View_Unwatch, Job_Maintain:
+	case Job_Query, Job_Plain, Job_Sides, Job_Git_Status, Job_View_Watch, Job_View_Unwatch, Job_Maintain:
 	}
 	return urgent
 }
@@ -716,7 +756,7 @@ tw_job_reader :: proc(job: Turn_Job) -> (pane: u32, sides: bool, ok: bool) {
 	case Job_Sides:
 		return j.pane, true, true
 	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_View_Watch, Job_View_Unwatch,
-	     Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root:
+	     Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root, Job_Git_Status, Job_Git_Op:
 	}
 	return 0, false, false
 }
@@ -795,6 +835,10 @@ turn_result_destroy :: proc(result: ^Turn_Result) {
 	case Result_Plain:
 		tw_memory_free(value.memory)
 	case Result_Sides:
+		tw_memory_free(value.memory)
+	case Result_Git_Status:
+		tw_memory_free(value.memory)
+	case Result_Git_Op:
 		tw_memory_free(value.memory)
 	case Result_Saved:
 		for key in value.repositories {delete(key, value.allocator)}
@@ -960,6 +1004,32 @@ tw_job_dup :: proc(job: Turn_Job, allocator: mem.Allocator) -> (dup: Turn_Job, o
 		c.path = tw_dup(j.path, allocator) or_return
 		c.before = tw_dup(j.before, allocator) or_return
 		c.after = tw_dup(j.after, allocator) or_return
+		c.spec_before = tw_dup(j.spec_before, allocator) or_return
+		c.spec_after = tw_dup(j.spec_after, allocator) or_return
+		return c, true
+	case Job_Git_Status:
+		c := Job_Git_Status{pane = j.pane, request = j.request}
+		defer if !ok {
+			delete(c.directory, allocator)
+			delete(c.worktree, allocator)
+		}
+		c.directory = tw_dup(j.directory, allocator) or_return
+		c.worktree = tw_dup(j.worktree, allocator) or_return
+		return c, true
+	case Job_Git_Op:
+		c := Job_Git_Op{pane = j.pane, req = {op = j.req.op, flag1 = j.req.flag1, flag2 = j.req.flag2}}
+		defer if !ok {tw_job_free_git_op(&c, allocator)}
+		c.req.worktree = tw_dup(j.req.worktree, allocator) or_return
+		c.req.arg1 = tw_dup(j.req.arg1, allocator) or_return
+		c.req.arg2 = tw_dup(j.req.arg2, allocator) or_return
+		if len(j.req.paths) > 0 {
+			paths, perr := make([]string, len(j.req.paths), allocator)
+			if perr != nil {return nil, false}
+			c.req.paths = paths
+			for p, i in j.req.paths {
+				c.req.paths[i] = tw_dup(p, allocator) or_return
+			}
+		}
 		return c, true
 	case Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All:
 		return j, true
@@ -1020,6 +1090,16 @@ tw_job_free_sides :: proc(job: ^Job_Sides, allocator: mem.Allocator) {
 	delete(job.path, allocator)
 	delete(job.before, allocator)
 	delete(job.after, allocator)
+	delete(job.spec_before, allocator)
+	delete(job.spec_after, allocator)
+}
+
+@(private = "file")
+tw_job_free_git_op :: proc(job: ^Job_Git_Op, allocator: mem.Allocator) {
+	delete(job.req.worktree, allocator)
+	delete(job.req.arg1, allocator)
+	delete(job.req.arg2, allocator)
+	tw_free_all(job.req.paths, allocator)
 }
 
 @(private = "file")
@@ -1043,6 +1123,11 @@ tw_job_free :: proc(job: ^Turn_Job, allocator: mem.Allocator) {
 		delete(j.directory, allocator)
 	case Job_Sides:
 		tw_job_free_sides(&j, allocator)
+	case Job_Git_Status:
+		delete(j.directory, allocator)
+		delete(j.worktree, allocator)
+	case Job_Git_Op:
+		tw_job_free_git_op(&j, allocator)
 	case Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All:
 	}
 	job^ = nil
@@ -1102,8 +1187,8 @@ tw_main :: proc(t: ^thread.Thread) {
 				switch _ in queued {
 				case Job_Begin, Job_Edit, Job_Tool, Job_End:
 					tw_run(state, queued)
-				case Job_Query, Job_Plain, Job_View_Watch, Job_View_Unwatch, Job_Maintain, Job_Stop,
-				     Job_Delete_All, Job_Watch_Root:
+				case Job_Query, Job_Plain, Job_Sides, Job_Git_Status, Job_Git_Op, Job_View_Watch,
+				     Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root:
 				}
 				tw_job_free(&queued, worker.allocator)
 			}
@@ -1210,6 +1295,10 @@ tw_run :: proc(state: ^Tw_State, job: Turn_Job) {
 		tw_watch_root(state, j)
 	case Job_Sides:
 		tw_sides(state, j)
+	case Job_Git_Status:
+		tw_git_status(state, j)
+	case Job_Git_Op:
+		tw_git_op(state, j)
 	}
 }
 
@@ -3433,8 +3522,8 @@ tw_query_fill :: proc(
 		ambiguous[i] = uncertain[file.new_path] || uncertain[file.old_path]
 		path := file.status == .Deleted || file.new_path == "" ? file.old_path : file.new_path
 		if at, found := entry_of[path]; found {
-			places[i].worktree = tw_copy(sides[at].worktree, arena) or_return
-			places[i].path = tw_copy(sides[at].path, arena) or_return
+			places[i].worktree = turns.git_clone(sides[at].worktree, arena) or_return
+			places[i].path = turns.git_clone(sides[at].path, arena) or_return
 		}
 	}
 	result.marked = marked
@@ -3482,6 +3571,15 @@ tw_sides_fill :: proc(
 			result.on_disk = hashed == job.after
 		}
 	}
+	if job.spec_before != "" || job.spec_after != "" {
+		if job.read_before && job.spec_before != "" {
+			result.before = turns.git_show_blob(job.worktree, job.spec_before, arena, state.cancel) or_return
+		}
+		if !result.on_disk && job.spec_after != "" {
+			result.after = turns.git_show_blob(job.worktree, job.spec_after, arena, state.cancel) or_return
+		}
+		return .None
+	}
 	oids := [2]turns.Oid{job.read_before ? job.before : "", result.on_disk ? "" : job.after}
 	if oids[0] == "" && oids[1] == "" {return .None}
 	contents: []string
@@ -3495,6 +3593,47 @@ tw_sides_fill :: proc(
 	}
 	result.before, result.after = contents[0], contents[1]
 	return .None
+}
+
+@(private = "file")
+tw_git_status :: proc(state: ^Tw_State, job: Job_Git_Status) {
+	result := Result_Git_Status {
+		pane    = job.pane,
+		request = job.request,
+	}
+	memory := tw_memory_make(state.allocator)
+	if memory == nil {
+		result.error = .Out_Of_Memory
+	} else {
+		result.memory = memory
+		arena := vmem.arena_allocator(&memory.arena)
+		wt := job.worktree
+		if wt == "" {
+			repo, rerr := turns.repository_find(job.directory, context.temp_allocator, state.cancel)
+			if rerr != .None {
+				result.error = rerr
+				tw_post(state, result)
+				return
+			}
+			wt = repo.worktree
+		}
+		result.status, result.error = turns.git_status_read(wt, arena, state.cancel)
+	}
+	tw_post(state, result)
+}
+
+@(private = "file")
+tw_git_op :: proc(state: ^Tw_State, job: Job_Git_Op) {
+	result := Result_Git_Op {
+		pane = job.pane,
+		op   = job.req.op,
+	}
+	memory := tw_memory_make(state.allocator)
+	if memory != nil {
+		result.memory = memory
+		result.reply = turns.git_op_run(job.req, vmem.arena_allocator(&memory.arena), state.cancel)
+	}
+	tw_post(state, result)
 }
 
 // Takes in what the open turns of the repository have changed, so their rows are up to date.

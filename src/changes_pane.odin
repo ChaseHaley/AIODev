@@ -164,6 +164,8 @@ Changes_Pane :: struct {
 	edge_tick:  time.Tick,
 	// One file in the pane's own Neovim instead of the diff stream (WORK-550).
 	focus:      Changes_Focus,
+	// Neogit Reborn Git sidebar, status sections and transient command deck (WORK-550).
+	git:        Changes_Git,
 }
 
 // App embeds it; this file owns it, and changes_app_destroy releases it.
@@ -199,6 +201,7 @@ changes_pane_free :: proc(pane: ^Changes_Pane) {
 	delete(pane.worktree_search.bytes)
 	changes_filter_release(pane)
 	changes_focus_free(&pane.focus)
+	changes_git_free(&pane.git)
 	free(pane)
 }
 
@@ -257,6 +260,7 @@ changes_pane_create :: proc(
 	pane.model.view.first, pane.model.view.last = -1, -1
 	pane.comments.editing, pane.model.view.editing = -1, -1
 	ui.dropdown_init(&pane.dropdown)
+	changes_git_init(&pane.git)
 	_ = changes_filter_library_set(pane, app.settings.turns.saved_filters)
 	_ = ui.field_set(&pane.filter_editor, filter)
 	changes_filter_parse(pane)
@@ -418,6 +422,7 @@ changes_geometry_of :: proc(
 	pane.model.view.neovim = neovim_installed(app)
 	changes_filter_view(pane)
 	changes_focus_view(pane)
+	changes_git_view(pane)
 	g := views.changes_geometry(pane_body_rect(w, shown), w.scale, &pane.model.view, &w.ui_text, &pane.state)
 	if pane.focus.active {return g}
 	mono := &w.diff_text
@@ -984,6 +989,7 @@ changes_text :: proc(app: ^App, w: ^Window, text: string) -> bool {
 		changes_search_type(w, pane, text)
 		return true
 	}
+	if changes_git_text(w, pane, text) {return true}
 	if neovim_focused(app, w) != nil {
 		neovim_text(app, w, text)
 		return true
@@ -1220,6 +1226,7 @@ changes_key :: proc(app: ^App, w: ^Window, e: input.Key_Event) {
 		return
 	}
 	if pane != nil && found && pane.state.panel_open && changes_search_key(app, w, pane, key.logical, e) {return}
+	if pane != nil && found && changes_git_key(app, w, pane, key.logical, e) {return}
 	// The comment editor's keys come before shortcuts, as the Settings fields' do. Focus mode has no notes.
 	if pane != nil && found && !pane.focus.active && changes_comments_key(app, w, pane, e) {return}
 	if content_key_command(app, w, e, key) {return}
@@ -1299,6 +1306,7 @@ changes_wheel :: proc(
 			&pane.dropdown, changes_dropdown_choices(pane), changes_dropdown_anchor(pane, g), rows, w.scale,
 		)
 		w.dirty = true
+	case changes_git_wheel(w, pane, g, x, y, delta):
 	case pane.focus.active:
 		// Neovim takes the wheel over its viewport before this; the file list scrolls by its rows.
 		if render.rect_contains(g.sidebar, x, y) && views.changes_scroll_sidebar(&pane.state, g, view, delta) {
@@ -1478,6 +1486,16 @@ changes_hover :: proc(app: ^App, w: ^Window, owner: Pointer_Target, e: input.Mou
 		w.dirty = true
 		return
 	}
+	if pane.state.git_bar.active {
+		bar, visible := views.changes_git_scrollbar(&pane.state, g)
+		if visible && .Left in e.buttons {
+			pane.state.git_scroll = ui.scrollbar_drag(pane.state.git_bar, bar, y)
+		} else {
+			pane.state.git_bar = {}
+		}
+		w.dirty = true
+		return
+	}
 	if pane.state.h_bar.active {
 		bar, visible := views.changes_h_scrollbar(g, view, &pane.state)
 		if visible && .Left in e.buttons {
@@ -1601,6 +1619,10 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 	pane_focus(app, w, shown.node)
 	// Focus mode's Neovim takes its presses, of every button, while no popover covers it.
 	if np, origin := changes_focus_viewport_at(app, w, shown, x, y); np != nil {
+		if pane.git.active {
+			pane.git.sidebar_focused = false
+			if pane.git.transient != .None {pane.git.transient = .None}
+		}
 		neovim_press_at(app, w, np, origin, e)
 		w.dirty = true
 		return
@@ -1695,6 +1717,7 @@ changes_press :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) {
 		changes_panel_close(w, pane)
 		return
 	}
+	if changes_git_press(app, w, pane, shown, g, hit, x, y, extend, e.time_ns) {return}
 	#partial switch hit.part {
 	case .Summary:
 		changes_panel_set(app, w, pane, true)
@@ -1851,6 +1874,8 @@ changes_release :: proc(app: ^App, w: ^Window, e: input.Mouse_Button_Event) -> b
 		if pane.state.overview_drag.active {pane.state.overview_drag, cleared = {}, true}
 		if pane.state.h_bar.active {pane.state.h_bar, cleared = {}, true}
 		if pane.state.sidebar_bar.active {pane.state.sidebar_bar, cleared = {}, true}
+		if pane.state.git_bar.active {pane.state.git_bar, cleared = {}, true}
+		if ui.field_release(&pane.git.transient_field) {cleared = true}
 		if pane.state.press != {} {pane.state.press, cleared = {}, true}
 		if pane.dragging != .None {pane.dragging, cleared = .None, true}
 		if ui.field_release(&pane.filter_editor) {cleared = true}
@@ -1909,6 +1934,9 @@ changes_scroll_hold_page :: proc(
 	case .Changes_Sidebar:
 		if !pane.focus.active {return}
 		result = views.changes_sidebar_page(&pane.state, g, &pane.model.view, x, y, hold.side)
+	case .Changes_Git:
+		if !pane.git.active {return}
+		result = views.changes_git_page(&pane.state, g, x, y, hold.side)
 	case .None, .Pane, .Rail, .Palette_Results, .Palette_Choices:
 		return
 	case .Settings_Page, .Settings_Strip, .Settings_Choices:
@@ -1996,7 +2024,7 @@ changes_tooltip :: proc(app: ^App, w: ^Window, x, y: f32) -> string {
 	case .Sidebar_Row:
 		// A row whose name or folder is shortened names its full path.
 		if views.changes_sidebar_row_cut(&pane.state, g, view, &w.ui_text, hit.index) {
-			return changes_file_path(view.files[hit.index])
+			return views.changes_file_path(view.files[hit.index])
 		}
 	case .Tools_Button:
 		return pane.focus.active ? "Filter, file list and overview" : "Layout, fold and filter"

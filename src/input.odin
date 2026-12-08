@@ -532,8 +532,8 @@ on_wheel :: proc(app: ^App, w: ^Window, e: input.Mouse_Wheel_Event) {
 			if page := web_find(app, pointed.content.id); page != nil {
 				consumed = web_wheel(app, w, page, pointed, e)
 			}
-		case .Neovim: consumed = neovim_wheel(app, w, pointed, e)
-		case .Settings, .Markdown, .Changes, .Terminal:
+		case .Neovim, .Changes: consumed = neovim_wheel(app, w, pointed, e)
+		case .Settings, .Markdown, .Terminal:
 		}
 	}
 	if consumed {return}
