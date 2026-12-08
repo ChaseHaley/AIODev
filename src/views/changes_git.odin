@@ -75,6 +75,7 @@ Git_View_Data :: struct {
 	selected_kind:    Git_Row_Kind,
 	selected_path:    string,
 	selected_commit:  string,
+	commit_banner:    string,
 	// When scoped to an agent session, paths touched by that agent (empty when unscoped).
 	agent_scoped:     bool,
 	agent_label:      string,
@@ -113,6 +114,9 @@ Git_Geometry :: struct {
 	tr_tertiary:       render.Rect,
 	tr_list:           render.Rect,
 	tr_items:          []render.Rect,
+	// Commit inspection banner over the right diff area when a commit is selected.
+	commit_bar:        render.Rect,
+	commit_back:       render.Rect,
 }
 
 @(private = "file")
@@ -207,6 +211,23 @@ git_sidebar_place :: proc(
 	// Floating transient popover anchored above keys_bar
 	if view.git.transient != .None {
 		git_transient_place(gg, view, text, s)
+	}
+	// Commit inspection banner across the top of the right column when viewing a commit's full diff.
+	if view.git.commit_banner != "" && rest.height > 0 && rest.width > 0 {
+		bar_h := min(math.round(CHANGES_ROW_HEIGHT * s), rest.height)
+		gg.commit_bar = {rest.x, rest.y, rest.width, bar_h}
+		body_t := ui.text_styled(text, .Body)
+		back_lbl :: "Back to working tree"
+		bw := math.ceil(ui.text_width(&body_t, back_lbl) + 2 * ui.SPACE_3 * s)
+		bh := min(math.round(ui.HEIGHT_COMPACT * s), bar_h)
+		gg.commit_back = {
+			rest.x + rest.width - ui.SPACE_2 * s - bw,
+			rest.y + math.round((bar_h - bh) / 2),
+			bw,
+			bh,
+		}
+		rest.y += bar_h
+		rest.height -= bar_h
 	}
 	return rest
 }
@@ -593,6 +614,8 @@ git_sidebar_hit :: proc(
 		}
 		return {.Git_Transient_Close, -1, 0}, true
 	}
+	if render.rect_contains(gg.commit_back, x, y) {return {.Git_Commit_Back, 0, 0}, true}
+	if render.rect_contains(gg.commit_bar, x, y) {return {}, true}
 	if !render.rect_contains(gg.sidebar, x, y) {return {}, false}
 	if render.rect_contains(gg.fetch_btn, x, y) {return {.Git_Header_Button, 0, 0}, true}
 	if render.rect_contains(gg.pull_btn, x, y) {return {.Git_Header_Button, 1, 0}, true}
@@ -647,7 +670,32 @@ git_sidebar_draw :: proc(
 	if view.git.transient != .None {
 		if status := git_transient_draw(list, text, theme, g, view, state, pointer); status != .Ok {return status}
 	}
-	return .Ok
+	return git_commit_bar_draw(list, text, theme, g, view, pointer)
+}
+
+@(private = "file")
+git_commit_bar_draw :: proc(
+	list: ^render.Draw_List,
+	text: ^ui.Text,
+	theme: Theme,
+	g: Changes_Geometry,
+	view: ^Changes_View,
+	pointer: [2]f32,
+) -> render.Build_Status {
+	bar := g.git.commit_bar
+	if bar.width <= 0 || bar.height <= 0 || view.git.commit_banner == "" {return .Ok}
+	s := g.scale
+	ui.draw_rect(list, {rect = bar, color = theme.surface})
+	ui.draw_rect(list, {rect = {bar.x, bar.y + bar.height - s, bar.width, s}, color = theme.border})
+	body := ui.text_styled(text, .Body)
+	x := bar.x + ui.SPACE_3 * s
+	room := max(0, g.git.commit_back.x - ui.SPACE_2 * s - x)
+	if status := ui.draw_fading_text(
+		&body, list, view.git.commit_banner, x, ui.baseline_in(bar.y, bar.height, &body), theme.text, room,
+	); status != .Ok {return status}
+	return ui.text_button_draw(
+		list, &body, theme, g.git.commit_back, "Back to working tree", false, s, pointer,
+	)
 }
 
 @(private = "file")

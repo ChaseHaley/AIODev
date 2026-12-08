@@ -77,6 +77,15 @@ git_gui_stage_commit_branch_and_stash_roundtrip :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(st3.commits), 2)
 	testing.expect_value(t, st3.commits[0].subject, "edit a")
 
+	// Commit diff returns full patch for both root and child commits.
+	cpatch, cerr := turns.diff_commit_patch(dir, st3.commits[0].hash, a)
+	testing.expect_value(t, cerr, turns.Error.None)
+	cdiff, cok := turns.diff_parse(cpatch, a)
+	testing.expect(t, cok)
+	testing.expect_value(t, len(cdiff.files), 1)
+	testing.expect_value(t, cdiff.files[0].new_path, "a.txt")
+	testing.expect(t, cdiff.files[0].old_oid != "" && cdiff.files[0].new_oid != "")
+
 	r3 := turns.git_op_run({op = .Create_Branch, worktree = dir, arg1 = "feat/demo"}, a)
 	testing.expect(t, r3.ok, r3.message)
 	st4, err4 := turns.git_status_read(dir, a)

@@ -322,6 +322,7 @@ Changes_Part :: enum u8 {
 	Git_Transient_Flag,
 	Git_Transient_Action,
 	Git_Transient_Item,
+	Git_Commit_Back,
 }
 
 // What a point is over. `index` is the bar for the strip parts and the turn for Turn_Row; the file for
@@ -852,7 +853,8 @@ changes_animated :: proc(hit: Changes_Hit) -> bool {
 	     .Toolbar_Delete, .Toolbar_Comment, .Toolbar_Label, .Label_Row,
 	     .Label_Edit, .Filter_At, .Filter_Save, .Filter_Manage, .Sidebar_Row, .Focus_Edit,
 	     .Git_Header_Button, .Git_Stage_Session, .Git_Row, .Git_Row_Action, .Git_Key_Button,
-	     .Git_Transient_Close, .Git_Transient_Flag, .Git_Transient_Action, .Git_Transient_Item:
+	     .Git_Transient_Close, .Git_Transient_Flag, .Git_Transient_Action, .Git_Transient_Item,
+	     .Git_Commit_Back:
 		return true
 	}
 	return false

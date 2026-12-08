@@ -154,6 +154,14 @@ Job_Git_Op :: struct {
 	req:  turns.Git_Op_Request,
 }
 
+// Reads the full syntax-highlighted diff of a single commit for inspection in the Git view.
+Job_Git_Commit_Diff :: struct {
+	pane:     u32,
+	request:  u64,
+	worktree: string,
+	hash:     string,
+}
+
 Turn_Job :: union {
 	Job_Begin,
 	Job_Edit,
@@ -170,6 +178,7 @@ Turn_Job :: union {
 	Job_Sides,
 	Job_Git_Status,
 	Job_Git_Op,
+	Job_Git_Commit_Diff,
 }
 
 // One recorded segment, or an open turn, as the turn list shows it. Only a turn with a changed file has a
@@ -371,6 +380,19 @@ Result_Git_Op :: struct {
 	memory: ^Turn_Memory,
 }
 
+// Full diff of one commit for Git view inspection (Job_Git_Commit_Diff). Everything lives in `memory`.
+Result_Git_Commit_Diff :: struct {
+	pane:       u32,
+	request:    u64,
+	error:      turns.Error,
+	hash:       string,
+	worktree:   string,
+	patch:      string,
+	diff:       turns.Diff,
+	highlights: []syntax.File_Lines,
+	memory:     ^Turn_Memory,
+}
+
 Turn_Result :: union {
 	Result_Query,
 	Result_Plain,
@@ -383,6 +405,7 @@ Turn_Result :: union {
 	Result_Sides,
 	Result_Git_Status,
 	Result_Git_Op,
+	Result_Git_Commit_Diff,
 }
 
 // The worker looks at its view watches this often when no job arrives.
@@ -739,7 +762,8 @@ tw_job_urgent :: proc(job: Turn_Job) -> bool {
 	switch _ in job {
 	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_Stop, Job_Delete_All, Job_Watch_Root, Job_Git_Op:
 		urgent = true
-	case Job_Query, Job_Plain, Job_Sides, Job_Git_Status, Job_View_Watch, Job_View_Unwatch, Job_Maintain:
+	case Job_Query, Job_Plain, Job_Sides, Job_Git_Status, Job_Git_Commit_Diff, Job_View_Watch,
+	     Job_View_Unwatch, Job_Maintain:
 	}
 	return urgent
 }
@@ -752,6 +776,8 @@ tw_job_reader :: proc(job: Turn_Job) -> (pane: u32, sides: bool, ok: bool) {
 	case Job_Query:
 		return j.pane, false, true
 	case Job_Plain:
+		return j.pane, false, true
+	case Job_Git_Commit_Diff:
 		return j.pane, false, true
 	case Job_Sides:
 		return j.pane, true, true
@@ -839,6 +865,8 @@ turn_result_destroy :: proc(result: ^Turn_Result) {
 	case Result_Git_Status:
 		tw_memory_free(value.memory)
 	case Result_Git_Op:
+		tw_memory_free(value.memory)
+	case Result_Git_Commit_Diff:
 		tw_memory_free(value.memory)
 	case Result_Saved:
 		for key in value.repositories {delete(key, value.allocator)}
@@ -1031,6 +1059,15 @@ tw_job_dup :: proc(job: Turn_Job, allocator: mem.Allocator) -> (dup: Turn_Job, o
 			}
 		}
 		return c, true
+	case Job_Git_Commit_Diff:
+		c := Job_Git_Commit_Diff{pane = j.pane, request = j.request}
+		defer if !ok {
+			delete(c.worktree, allocator)
+			delete(c.hash, allocator)
+		}
+		c.worktree = tw_dup(j.worktree, allocator) or_return
+		c.hash = tw_dup(j.hash, allocator) or_return
+		return c, true
 	case Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All:
 		return j, true
 	}
@@ -1128,6 +1165,9 @@ tw_job_free :: proc(job: ^Turn_Job, allocator: mem.Allocator) {
 		delete(j.worktree, allocator)
 	case Job_Git_Op:
 		tw_job_free_git_op(&j, allocator)
+	case Job_Git_Commit_Diff:
+		delete(j.worktree, allocator)
+		delete(j.hash, allocator)
 	case Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All:
 	}
 	job^ = nil
@@ -1187,8 +1227,9 @@ tw_main :: proc(t: ^thread.Thread) {
 				switch _ in queued {
 				case Job_Begin, Job_Edit, Job_Tool, Job_End:
 					tw_run(state, queued)
-				case Job_Query, Job_Plain, Job_Sides, Job_Git_Status, Job_Git_Op, Job_View_Watch,
-				     Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root:
+				case Job_Query, Job_Plain, Job_Sides, Job_Git_Status, Job_Git_Op, Job_Git_Commit_Diff,
+				     Job_View_Watch, Job_View_Unwatch, Job_Maintain, Job_Stop, Job_Delete_All,
+				     Job_Watch_Root:
 				}
 				tw_job_free(&queued, worker.allocator)
 			}
@@ -1299,6 +1340,8 @@ tw_run :: proc(state: ^Tw_State, job: Turn_Job) {
 		tw_git_status(state, j)
 	case Job_Git_Op:
 		tw_git_op(state, j)
+	case Job_Git_Commit_Diff:
+		tw_git_commit_diff(state, j)
 	}
 }
 
@@ -3634,6 +3677,42 @@ tw_git_op :: proc(state: ^Tw_State, job: Job_Git_Op) {
 		result.reply = turns.git_op_run(job.req, vmem.arena_allocator(&memory.arena), state.cancel)
 	}
 	tw_post(state, result)
+}
+
+@(private = "file")
+tw_git_commit_diff :: proc(state: ^Tw_State, job: Job_Git_Commit_Diff) {
+	result := Result_Git_Commit_Diff {
+		pane    = job.pane,
+		request = job.request,
+	}
+	memory := tw_memory_make(state.allocator)
+	if memory == nil {
+		result.error = .Out_Of_Memory
+	} else {
+		result.memory = memory
+		result.error = tw_git_commit_diff_fill(state, job, &result, vmem.arena_allocator(&memory.arena))
+	}
+	tw_post(state, result)
+}
+
+@(private = "file")
+tw_git_commit_diff_fill :: proc(
+	state: ^Tw_State,
+	job: Job_Git_Commit_Diff,
+	result: ^Result_Git_Commit_Diff,
+	arena: mem.Allocator,
+) -> turns.Error {
+	result.hash = turns.git_clone(job.hash, arena) or_return
+	result.worktree = turns.git_clone(job.worktree, arena) or_return
+	patch := turns.diff_commit_patch(job.worktree, job.hash, arena, state.cancel) or_return
+	result.patch = patch
+	diff, parsed := turns.diff_parse(patch, arena)
+	if !parsed {return .Failed}
+	turns.diff_refine(&diff)
+	result.diff = diff
+	source := Tw_Source{worktree = job.worktree, disk = false}
+	result.highlights = tw_highlights(state, diff, source, arena)
+	return .None
 }
 
 // Takes in what the open turns of the repository have changed, so their rows are up to date.

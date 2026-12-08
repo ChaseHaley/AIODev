@@ -386,25 +386,25 @@ git_parse_track :: proc(track: string) -> (ahead, behind: int) {
 	return
 }
 
-// Diffs a single commit `hash` against its parent (or the empty tree for a root commit).
+// Returns the unified patch of a single commit `hash` against its first parent (or the empty tree for a
+// root commit), with full blob OIDs for syntax highlighting and Neovim diffing.
 @(require_results)
-diff_commit :: proc(
+diff_commit_patch :: proc(
 	worktree, hash: string,
 	allocator: runtime.Allocator,
 	cancel: ^Git_Cancel = nil,
 ) -> (
-	diff: Diff,
+	patch: string,
 	err: Error,
 ) {
 	args := [?]string{
-		"diff-tree", "--root", "-p", "--no-color", "--full-index", "-M", "-C", "--histogram", hash,
+		"diff-tree", "--root", "-m", "--first-parent", "-p", "--no-color",
+		"--full-index", "-M", "-C", "--histogram", hash,
 	}
 	out := git_run(args[:], {cwd = worktree, cancel = cancel}, context.allocator) or_return
 	defer git_output_destroy(&out, context.allocator)
-	if out.code != 0 {return {}, git_failure(args[:], out)}
-	parsed, ok := diff_parse(string(out.stdout), allocator)
-	if !ok {return {}, .Out_Of_Memory}
-	return parsed, .None
+	if out.code != 0 {return "", git_failure(args[:], out)}
+	return git_clone(string(out.stdout), allocator)
 }
 
 // Reads a blob named by a git revision spec (such as `HEAD:src/foo.odin` or `:0:src/foo.odin`) from

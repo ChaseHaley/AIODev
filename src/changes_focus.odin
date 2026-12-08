@@ -241,6 +241,8 @@ changes_file_place :: proc(pane: ^Changes_Pane, index: int) -> (worktree, path: 
 		return result.worktree, path
 	case Result_Plain:
 		return result.worktree, path
+	case Result_Git_Commit_Diff:
+		return result.worktree, path
 	}
 	return
 }
@@ -290,7 +292,8 @@ changes_focus_sync :: proc(app: ^App, pane: ^Changes_Pane) {
 	file := model.diff.files[index]
 	worktree, place := changes_file_place(pane, index)
 	disk := Sides_Disk.Compare
-	if focus.current || model.shown == .Uncommitted || model.shown == .Unstaged {disk = .Always}
+	working_diff := pane.git.selected_commit == "" && (model.shown == .Uncommitted || model.shown == .Unstaged)
+	if focus.current || working_diff {disk = .Always}
 	key := Changes_Sides_Key {
 		path       = focus.path,
 		worktree   = worktree,
@@ -455,7 +458,7 @@ changes_focus_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 		changes_focus_close(app, w, pane)
 		return
 	}
-	if pane.git.active && neovim_installed(app) {
+	if pane.git.active && pane.git.selected_commit == "" && neovim_installed(app) {
 		pane.focus.active = true
 		if changes_focus_ensure(app, pane) != nil {
 			if pane.git.selected_path != "" {
@@ -519,6 +522,9 @@ changes_focus_view :: proc(pane: ^Changes_Pane) {
 		view.focus_note = missing
 	case model.shown == .Staged:
 		view.focus_note = "Read-only: the staged version, which differs from the file"
+		view.focus_action = CHANGES_FOCUS_EDIT_LABEL
+	case pane.git.active && pane.git.selected_commit != "":
+		view.focus_note = "Read-only: commit snapshot"
 		view.focus_action = CHANGES_FOCUS_EDIT_LABEL
 	case:
 		view.focus_note = "Read-only: the file has changed since these turns"
