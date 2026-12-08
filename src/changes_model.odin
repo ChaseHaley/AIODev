@@ -770,26 +770,6 @@ changes_fill_plain :: proc(app: ^App, pane: ^Changes_Pane, r: ^Result_Plain) {
 	changes_notice_set(model, notice, detail)
 }
 
-@(private = "file")
-changes_fill_commit :: proc(pane: ^Changes_Pane, r: ^Result_Git_Commit_Diff) {
-	model, view := &pane.model, &pane.model.view
-	changes_view_release(model)
-	view.first, view.last, view.omitted = -1, -1, 0
-	pane.anchor, pane.cursor = -1, -1
-	model.loaded, model.shown = true, pane.scope
-	view.revision += 1
-	if !changes_view_alloc(model, 0, len(r.diff.files)) {
-		changes_notice_set(model, .Failed, "Out of memory.")
-		return
-	}
-	if !changes_files_fill(pane, {files = r.diff.files, highlights = r.highlights}) {
-		changes_notice_set(model, .Failed, "Out of memory.")
-		return
-	}
-	notice, detail := changes_notice_of(r.error, false, false, 0, len(r.diff.files))
-	changes_notice_set(model, notice, detail)
-}
-
 @(require_results)
 changes_own_agent :: proc(pane: ^Changes_Pane) -> int {
 	for agent, i in pane.model.agents {
@@ -853,13 +833,7 @@ changes_plain_mode :: proc(scope: views.Changes_Scope) -> turns.Plain_Mode {
 // The scope or the selection changed, or the content the pane shows may have: asks the worker for
 // what the pane should show now. The answer arrives in changes_model_result.
 changes_model_changed :: proc(app: ^App, pane: ^Changes_Pane) {
-	if pane.git.selected_commit != "" {
-		delete(pane.git.selected_commit)
-		delete(pane.git.commit_banner)
-		pane.git.selected_commit = ""
-		pane.git.commit_banner = ""
-		pane.git.was_focus_before_commit = false
-	}
+	if pane.git.selected_commit != "" {changes_git_clear_commit(&pane.git)}
 	model, view := &pane.model, &pane.model.view
 	view.scope = pane.scope
 	changes_agent_learn(app, pane)
@@ -926,10 +900,8 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 		pane_id, request = r.pane, r.request
 	case Result_Plain:
 		pane_id, request = r.pane, r.request
-	case Result_Git_Commit_Diff:
-		pane_id, request = r.pane, r.request
 	case nil, Result_Counts, Result_Saved, Result_Live, Result_Deleted, Result_Failure, Result_Sides,
-	     Result_Git_Status, Result_Git_Op:
+	     Result_Git_Status, Result_Git_Op, Result_Git_Commit_Diff:
 		return
 	}
 	pane := changes_find(app, pane_id)
@@ -953,10 +925,8 @@ changes_model_result :: proc(app: ^App, result: Turn_Result) {
 			turn_worker_view_watch(app, pane.id, r.worktree)
 			changes_text_set(&model.watched, r.worktree)
 		}
-	case Result_Git_Commit_Diff:
-		changes_fill_commit(pane, &r)
 	case nil, Result_Counts, Result_Dirty, Result_Saved, Result_Live, Result_Deleted, Result_Failure,
-	     Result_Sides, Result_Git_Status, Result_Git_Op:
+	     Result_Sides, Result_Git_Status, Result_Git_Op, Result_Git_Commit_Diff:
 	}
 	changes_comments_reanchor(pane)
 	changes_list_refilter(pane, kept, highlighted)

@@ -382,15 +382,14 @@ Result_Git_Op :: struct {
 
 // Full diff of one commit for Git view inspection (Job_Git_Commit_Diff). Everything lives in `memory`.
 Result_Git_Commit_Diff :: struct {
-	pane:       u32,
-	request:    u64,
-	error:      turns.Error,
-	hash:       string,
-	worktree:   string,
-	patch:      string,
-	diff:       turns.Diff,
-	highlights: []syntax.File_Lines,
-	memory:     ^Turn_Memory,
+	pane:     u32,
+	request:  u64,
+	error:    turns.Error,
+	hash:     string,
+	worktree: string,
+	patch:    string,
+	diff:     turns.Diff,
+	memory:   ^Turn_Memory,
 }
 
 Turn_Result :: union {
@@ -777,12 +776,11 @@ tw_job_reader :: proc(job: Turn_Job) -> (pane: u32, sides: bool, ok: bool) {
 		return j.pane, false, true
 	case Job_Plain:
 		return j.pane, false, true
-	case Job_Git_Commit_Diff:
-		return j.pane, false, true
 	case Job_Sides:
 		return j.pane, true, true
 	case Job_Begin, Job_Edit, Job_Tool, Job_End, Job_View_Watch, Job_View_Unwatch,
-	     Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root, Job_Git_Status, Job_Git_Op:
+	     Job_Maintain, Job_Stop, Job_Delete_All, Job_Watch_Root, Job_Git_Status, Job_Git_Op,
+	     Job_Git_Commit_Diff:
 	}
 	return 0, false, false
 }
@@ -3708,10 +3706,7 @@ tw_git_commit_diff_fill :: proc(
 	result.patch = patch
 	diff, parsed := turns.diff_parse(patch, arena)
 	if !parsed {return .Failed}
-	turns.diff_refine(&diff)
 	result.diff = diff
-	source := Tw_Source{worktree = job.worktree, disk = false}
-	result.highlights = tw_highlights(state, diff, source, arena)
 	return .None
 }
 

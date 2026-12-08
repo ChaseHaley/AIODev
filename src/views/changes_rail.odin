@@ -138,13 +138,13 @@ changes_row_button_entry :: proc(view: ^Changes_View, button: Row_Button) -> Row
 			checked = view.sidebar,
 		}
 	case .Neovim:
-		label := view.focus ? (view.git_mode ? "Annotate diff" : "Back to overview") : "Diff in Neovim"
+		label := view.focus ? "Back to overview" : "Diff in Neovim"
 		return {
 			icon    = view.focus ? .Collapse : .Expand,
 			label   = label,
 			tooltip = label,
-			shown   = view.focus || view.neovim,
-			enabled = view.focus || view.git_mode || changes_focusable_file(view) >= 0,
+			shown   = !view.git_mode && (view.focus || view.neovim),
+			enabled = view.focus || changes_focusable_file(view) >= 0,
 			lit     = view.focus,
 		}
 	}

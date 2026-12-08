@@ -8,9 +8,17 @@ import "core:strings"
 import "cosmos:ui"
 
 // Neogit Reborn Git sidebar & bottom transient command deck inside the Agent changes pane (WORK-550).
-// Left column: branch/sync header, optional agent-session staging banner, collapsible Unstaged / Staged /
-// Untracked / Stashes / Recent commits sections scrolled with the shared scrollbar, and bottom transient
-// key buttons (c Commit, b Branch, w Worktree, P Push, F Pull, z Stash) opening a transient popover above.
+// The right side is always the embedded Neovim diff; the left sidebar swaps its change sections to match
+// what is being inspected:
+//   - Working_Tree: Unstaged changes, Staged changes, Untracked files, Stashes, Recent commits
+//   - Commit:       Context back bar, Committed changes (for the chosen commit), Recent commits
+//   - Agent_Turns:  Context bar (Stage files / Working tree), Turn changes (for the chosen agent/turns)
+
+Git_Sidebar_Mode :: enum u8 {
+	Working_Tree,
+	Commit,
+	Agent_Turns,
+}
 
 Git_Section :: enum u8 {
 	Unstaged,
@@ -18,6 +26,8 @@ Git_Section :: enum u8 {
 	Untracked,
 	Stashes,
 	Commits,
+	Committed,
+	Turn_Changes,
 }
 
 Git_Transient :: enum u8 {
@@ -43,51 +53,53 @@ Git_Row_Kind :: enum u8 {
 	Unstaged_File,
 	Staged_File,
 	Untracked_File,
+	Committed_File,
+	Turn_File,
 	Stash,
 	Commit,
 	Empty,
 }
 
-// One laid-out row in the Neogit status buffer. `index` is the section for Section_Header, else the index
-// into the matching slice of Git_View_Data.
+// One laid-out row in the Git sidebar. `index` is the section for Section_Header, else the index into the
+// matching slice of Git_View_Data.
 Git_Row :: struct {
 	top, height: f32,
 	kind:        Git_Row_Kind,
 	index:       int,
-	action_rect: render.Rect, // Stage all / Unstage all / + Stash on header, or + / - / Pop on item
+	action_rect: render.Rect, // Stage all / Unstage all / + Stash on header, or + / x / Pop on item
 	second_rect: render.Rect, // Discard on unstaged / untracked item
 }
 
 Git_View_Data :: struct {
-	branch:           string,
-	head_short:       string,
-	upstream:         string,
-	ahead, behind:    int,
-	loading:          bool,
-	busy:             bool,
-	unstaged:         []tr.Git_File,
-	staged:           []tr.Git_File,
-	untracked:        []tr.Git_File,
-	stashes:          []tr.Git_Stash,
-	commits:          []tr.Git_Commit,
-	branches:         []tr.Git_Branch,
-	// Which worktree / file / section is currently selected in the sidebar.
-	selected_kind:    Git_Row_Kind,
-	selected_path:    string,
-	selected_commit:  string,
-	commit_banner:    string,
-	// When scoped to an agent session, paths touched by that agent (empty when unscoped).
-	agent_scoped:     bool,
-	agent_label:      string,
-	agent_match_count: int,
+	mode:            Git_Sidebar_Mode,
+	branch:          string,
+	head_short:      string,
+	upstream:        string,
+	ahead, behind:   int,
+	loading:         bool,
+	busy:            bool,
+	unstaged:        []tr.Git_File,
+	staged:          []tr.Git_File,
+	untracked:       []tr.Git_File,
+	commit_files:    []tr.Git_File,
+	turn_files:      []tr.Git_File,
+	stashes:         []tr.Git_Stash,
+	commits:         []tr.Git_Commit,
+	branches:        []tr.Git_Branch,
+	// Active selection in the sidebar.
+	selected_kind:   Git_Row_Kind,
+	selected_path:   string,
+	selected_commit: string,
+	// Context banner inside the sidebar when in Commit or Agent_Turns mode.
+	context_label:   string,
 	// Collapsible section open states.
-	sections:         [Git_Section]bool,
+	sections:        [Git_Section]bool,
 	// Open transient popover and its inputs/flags.
-	transient:        Git_Transient,
-	transient_field:  ^ui.Text_Field,
-	amend:            bool,
-	no_verify:        bool,
-	force_lease:      bool,
+	transient:       Git_Transient,
+	transient_field: ^ui.Text_Field,
+	amend:           bool,
+	no_verify:       bool,
+	force_lease:     bool,
 }
 
 Git_Geometry :: struct {
@@ -96,7 +108,8 @@ Git_Geometry :: struct {
 	fetch_btn:         render.Rect,
 	pull_btn:          render.Rect,
 	push_btn:          render.Rect,
-	agent_bar:         render.Rect,
+	context_bar:       render.Rect,
+	context_back_btn:  render.Rect,
 	stage_session_btn: render.Rect,
 	list:              render.Rect,
 	rows:              []Git_Row,
@@ -114,9 +127,6 @@ Git_Geometry :: struct {
 	tr_tertiary:       render.Rect,
 	tr_list:           render.Rect,
 	tr_items:          []render.Rect,
-	// Commit inspection banner over the right diff area when a commit is selected.
-	commit_bar:        render.Rect,
-	commit_back:       render.Rect,
 }
 
 @(private = "file")
@@ -146,14 +156,16 @@ GIT_KEY_SPECS :: [Git_Key_Action]struct {
 
 @(private = "file")
 GIT_SECTION_TITLES :: [Git_Section]string {
-	.Unstaged  = "Unstaged changes",
-	.Staged    = "Staged changes",
-	.Untracked = "Untracked files",
-	.Stashes   = "Stashes",
-	.Commits   = "Recent commits",
+	.Unstaged     = "Unstaged changes",
+	.Staged       = "Staged changes",
+	.Untracked    = "Untracked files",
+	.Stashes      = "Stashes",
+	.Commits      = "Recent commits",
+	.Committed    = "Committed changes",
+	.Turn_Changes = "Turn changes",
 }
 
-// Lays out the Neogit Reborn left sidebar and returns the remaining rectangle for the right diff pane.
+// Lays out the Neogit Reborn left sidebar and returns the remaining rectangle for the right Neovim viewport.
 @(private)
 git_sidebar_place :: proc(
 	g: ^Changes_Geometry,
@@ -182,18 +194,23 @@ git_sidebar_place :: proc(
 	y += head_h
 	git_header_buttons_place(gg, &view.git, text, s)
 
-	// Optional Agent session staging strip
-	if view.git.agent_scoped && bottom - y > head_h {
-		bar_h := math.round(ui.HEIGHT_TOOLBAR * s)
-		gg.agent_bar = {side.x, y, inner_w, bar_h}
+	// Mode context strip when viewing a commit or agent turns
+	if view.git.mode != .Working_Tree && bottom - y > head_h {
+		bar_h := math.round(CHANGES_ROW_HEIGHT * s)
+		gg.context_bar = {side.x, y, inner_w, bar_h}
 		small := ui.text_styled(text, .Detail)
-		btn_w := math.ceil(ui.text_width(&small, "Stage session") + 2 * ui.SPACE_2 * s)
 		btn_h := math.round(ui.HEIGHT_COMPACT * s)
-		gg.stage_session_btn = {
-			side.x + inner_w - ui.SPACE_2 * s - btn_w,
-			y + math.round((bar_h - btn_h) / 2),
-			btn_w,
-			btn_h,
+		top := y + math.round((bar_h - btn_h) / 2)
+		right := side.x + inner_w - ui.SPACE_2 * s
+
+		back_lbl :: "Working tree"
+		bw := math.ceil(ui.text_width(&small, back_lbl) + 2 * ui.SPACE_2 * s)
+		gg.context_back_btn = {right - bw, top, bw, btn_h}
+		right -= bw + ui.SPACE_1 * s
+
+		if view.git.mode == .Agent_Turns && len(view.git.turn_files) > 0 {
+			sw := math.ceil(ui.text_width(&small, "Stage all") + 2 * ui.SPACE_2 * s)
+			gg.stage_session_btn = {right - sw, top, sw, btn_h}
 		}
 		y += bar_h
 	}
@@ -211,23 +228,6 @@ git_sidebar_place :: proc(
 	// Floating transient popover anchored above keys_bar
 	if view.git.transient != .None {
 		git_transient_place(gg, view, text, s)
-	}
-	// Commit inspection banner across the top of the right column when viewing a commit's full diff.
-	if view.git.commit_banner != "" && rest.height > 0 && rest.width > 0 {
-		bar_h := min(math.round(CHANGES_ROW_HEIGHT * s), rest.height)
-		gg.commit_bar = {rest.x, rest.y, rest.width, bar_h}
-		body_t := ui.text_styled(text, .Body)
-		back_lbl :: "Back to working tree"
-		bw := math.ceil(ui.text_width(&body_t, back_lbl) + 2 * ui.SPACE_3 * s)
-		bh := min(math.round(ui.HEIGHT_COMPACT * s), bar_h)
-		gg.commit_back = {
-			rest.x + rest.width - ui.SPACE_2 * s - bw,
-			rest.y + math.round((bar_h - bh) / 2),
-			bw,
-			bh,
-		}
-		rest.y += bar_h
-		rest.height -= bar_h
 	}
 	return rest
 }
@@ -267,17 +267,13 @@ git_keys_place :: proc(gg: ^Git_Geometry, text: ^ui.Text, s: f32) {
 	pad_x := ui.SPACE_1 * s
 	x0 := bar.x + ui.SPACE_2 * s
 	x := x0
-	y := bar.y + ui.SPACE_1 * s
+	y := bar.y + math.round((bar.height - btn_h) / 2)
 	gap := ui.SPACE_1 * s
 	right := bar.x + bar.width - ui.SPACE_1 * s
 	for spec, act in specs {
 		label_w := ui.text_width(&small, spec.key) + ui.SPACE_1 * s + ui.text_width(&small, spec.label)
 		w := math.ceil(label_w + 2 * pad_x)
-		if x > x0 && x + w > right {
-			x = x0
-			y += btn_h + gap
-		}
-		if y + btn_h > bar.y + bar.height {break}
+		if x + w > right {break}
 		gg.key_btns[act] = {x, y, w, btn_h}
 		x += w + gap
 	}
@@ -320,105 +316,154 @@ git_rows_place :: proc(gg: ^Git_Geometry, git: ^Git_View_Data, text: ^ui.Text, s
 		cursor^ += sec_h
 	}
 
-	// Unstaged
-	add_sec(&rows, &cursor, .Unstaged, sec_h, row_w, act_h, s, &small,
-		len(git.unstaged) > 0 ? "Stage all" : "")
-	if git.sections[.Unstaged] {
-		if len(git.unstaged) == 0 {
-			append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Unstaged)})
-			cursor += row_h
-		} else {
-			for _, i in git.unstaged {
-				ay := cursor + math.round((row_h - act_btn) / 2)
-				r := Git_Row {
-					top         = cursor,
-					height      = row_h,
-					kind        = .Unstaged_File,
-					index       = i,
-					action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
-					second_rect = {row_w - 2 * act_btn - ui.SPACE_2 * s, ay, act_btn, act_btn},
+	switch git.mode {
+	case .Working_Tree:
+		// Unstaged
+		add_sec(&rows, &cursor, .Unstaged, sec_h, row_w, act_h, s, &small,
+			len(git.unstaged) > 0 ? "Stage all" : "")
+		if git.sections[.Unstaged] {
+			if len(git.unstaged) == 0 {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Unstaged)})
+				cursor += row_h
+			} else {
+				for _, i in git.unstaged {
+					ay := cursor + math.round((row_h - act_btn) / 2)
+					r := Git_Row {
+						top         = cursor,
+						height      = row_h,
+						kind        = .Unstaged_File,
+						index       = i,
+						action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
+						second_rect = {row_w - 2 * act_btn - ui.SPACE_2 * s, ay, act_btn, act_btn},
+					}
+					append(&rows, r)
+					cursor += row_h
 				}
-				append(&rows, r)
+			}
+		}
+
+		// Staged
+		add_sec(&rows, &cursor, .Staged, sec_h, row_w, act_h, s, &small,
+			len(git.staged) > 0 ? "Unstage all" : "")
+		if git.sections[.Staged] {
+			if len(git.staged) == 0 {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Staged)})
+				cursor += row_h
+			} else {
+				for _, i in git.staged {
+					ay := cursor + math.round((row_h - act_btn) / 2)
+					r := Git_Row {
+						top         = cursor,
+						height      = row_h,
+						kind        = .Staged_File,
+						index       = i,
+						action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
+					}
+					append(&rows, r)
+					cursor += row_h
+				}
+			}
+		}
+
+		// Untracked
+		add_sec(&rows, &cursor, .Untracked, sec_h, row_w, act_h, s, &small, "")
+		if git.sections[.Untracked] {
+			if len(git.untracked) == 0 {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Untracked)})
+				cursor += row_h
+			} else {
+				for _, i in git.untracked {
+					ay := cursor + math.round((row_h - act_btn) / 2)
+					r := Git_Row {
+						top         = cursor,
+						height      = row_h,
+						kind        = .Untracked_File,
+						index       = i,
+						action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
+						second_rect = {row_w - 2 * act_btn - ui.SPACE_2 * s, ay, act_btn, act_btn},
+					}
+					append(&rows, r)
+					cursor += row_h
+				}
+			}
+		}
+
+		// Stashes
+		add_sec(&rows, &cursor, .Stashes, sec_h, row_w, act_h, s, &small, "+ Stash")
+		if git.sections[.Stashes] {
+			if len(git.stashes) == 0 {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Stashes)})
+				cursor += row_h
+			} else {
+				pop_w := math.ceil(ui.text_width(&small, "Pop") + 2 * ui.SPACE_2 * s)
+				for _, i in git.stashes {
+					ay := cursor + math.round((row_h - act_h) / 2)
+					r := Git_Row {
+						top         = cursor,
+						height      = row_h,
+						kind        = .Stash,
+						index       = i,
+						action_rect = {row_w - pop_w - ui.SPACE_1 * s, ay, pop_w, act_h},
+					}
+					append(&rows, r)
+					cursor += row_h
+				}
+			}
+		}
+
+		// Recent commits
+		add_sec(&rows, &cursor, .Commits, sec_h, row_w, act_h, s, &small, "")
+		if git.sections[.Commits] {
+			for _, i in git.commits {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Commit, index = i})
 				cursor += row_h
 			}
 		}
-	}
 
-	// Staged
-	add_sec(&rows, &cursor, .Staged, sec_h, row_w, act_h, s, &small,
-		len(git.staged) > 0 ? "Unstage all" : "")
-	if git.sections[.Staged] {
-		if len(git.staged) == 0 {
-			append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Staged)})
-			cursor += row_h
-		} else {
-			for _, i in git.staged {
-				ay := cursor + math.round((row_h - act_btn) / 2)
-				r := Git_Row {
-					top         = cursor,
-					height      = row_h,
-					kind        = .Staged_File,
-					index       = i,
-					action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
+	case .Commit:
+		// Swapped section: Committed changes for the selected commit, plus Recent commits below.
+		add_sec(&rows, &cursor, .Committed, sec_h, row_w, act_h, s, &small, "")
+		if git.sections[.Committed] {
+			if len(git.commit_files) == 0 {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Committed)})
+				cursor += row_h
+			} else {
+				for _, i in git.commit_files {
+					append(&rows, Git_Row{top = cursor, height = row_h, kind = .Committed_File, index = i})
+					cursor += row_h
 				}
-				append(&rows, r)
+			}
+		}
+		add_sec(&rows, &cursor, .Commits, sec_h, row_w, act_h, s, &small, "")
+		if git.sections[.Commits] {
+			for _, i in git.commits {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Commit, index = i})
 				cursor += row_h
 			}
 		}
-	}
 
-	// Untracked
-	add_sec(&rows, &cursor, .Untracked, sec_h, row_w, act_h, s, &small, "")
-	if git.sections[.Untracked] {
-		if len(git.untracked) == 0 {
-			append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Untracked)})
-			cursor += row_h
-		} else {
-			for _, i in git.untracked {
-				ay := cursor + math.round((row_h - act_btn) / 2)
-				r := Git_Row {
-					top         = cursor,
-					height      = row_h,
-					kind        = .Untracked_File,
-					index       = i,
-					action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
-					second_rect = {row_w - 2 * act_btn - ui.SPACE_2 * s, ay, act_btn, act_btn},
-				}
-				append(&rows, r)
+	case .Agent_Turns:
+		// Swapped section: Turn changes for the selected agent session / turn range.
+		add_sec(&rows, &cursor, .Turn_Changes, sec_h, row_w, act_h, s, &small,
+			len(git.turn_files) > 0 ? "Stage all" : "")
+		if git.sections[.Turn_Changes] {
+			if len(git.turn_files) == 0 {
+				append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Turn_Changes)})
 				cursor += row_h
-			}
-		}
-	}
-
-	// Stashes
-	add_sec(&rows, &cursor, .Stashes, sec_h, row_w, act_h, s, &small, "+ Stash")
-	if git.sections[.Stashes] {
-		if len(git.stashes) == 0 {
-			append(&rows, Git_Row{top = cursor, height = row_h, kind = .Empty, index = int(Git_Section.Stashes)})
-			cursor += row_h
-		} else {
-			pop_w := math.ceil(ui.text_width(&small, "Pop") + 2 * ui.SPACE_2 * s)
-			for _, i in git.stashes {
-				ay := cursor + math.round((row_h - act_h) / 2)
-				r := Git_Row {
-					top         = cursor,
-					height      = row_h,
-					kind        = .Stash,
-					index       = i,
-					action_rect = {row_w - pop_w - ui.SPACE_1 * s, ay, pop_w, act_h},
+			} else {
+				for _, i in git.turn_files {
+					ay := cursor + math.round((row_h - act_btn) / 2)
+					r := Git_Row {
+						top         = cursor,
+						height      = row_h,
+						kind        = .Turn_File,
+						index       = i,
+						action_rect = {row_w - act_btn - ui.SPACE_1 * s, ay, act_btn, act_btn},
+					}
+					append(&rows, r)
+					cursor += row_h
 				}
-				append(&rows, r)
-				cursor += row_h
 			}
-		}
-	}
-
-	// Recent commits
-	add_sec(&rows, &cursor, .Commits, sec_h, row_w, act_h, s, &small, "")
-	if git.sections[.Commits] {
-		for _, i in git.commits {
-			append(&rows, Git_Row{top = cursor, height = row_h, kind = .Commit, index = i})
-			cursor += row_h
 		}
 	}
 
@@ -614,12 +659,11 @@ git_sidebar_hit :: proc(
 		}
 		return {.Git_Transient_Close, -1, 0}, true
 	}
-	if render.rect_contains(gg.commit_back, x, y) {return {.Git_Commit_Back, 0, 0}, true}
-	if render.rect_contains(gg.commit_bar, x, y) {return {}, true}
 	if !render.rect_contains(gg.sidebar, x, y) {return {}, false}
 	if render.rect_contains(gg.fetch_btn, x, y) {return {.Git_Header_Button, 0, 0}, true}
 	if render.rect_contains(gg.pull_btn, x, y) {return {.Git_Header_Button, 1, 0}, true}
 	if render.rect_contains(gg.push_btn, x, y) {return {.Git_Header_Button, 2, 0}, true}
+	if render.rect_contains(gg.context_back_btn, x, y) {return {.Git_Commit_Back, 0, 0}, true}
 	if render.rect_contains(gg.stage_session_btn, x, y) {return {.Git_Stage_Session, 0, 0}, true}
 	for rect, act in gg.key_btns {
 		if render.rect_contains(rect, x, y) {return {.Git_Key_Button, int(act), 0}, true}
@@ -660,42 +704,16 @@ git_sidebar_draw :: proc(
 	if side.width <= 0 || side.height <= 0 {return .Ok}
 	s := g.scale
 
-	// Right divider border
 	ui.draw_rect(list, {rect = {side.x + side.width - s, side.y, s, side.height}, color = theme.border})
 
-	if status := git_header_draw(list, text, theme, g, view, state, pointer); status != .Ok {return status}
-	if status := git_agent_bar_draw(list, text, theme, g, view, pointer); status != .Ok {return status}
+	if status := git_header_draw(list, text, theme, g, view, pointer); status != .Ok {return status}
+	if status := git_context_bar_draw(list, text, theme, g, view, pointer); status != .Ok {return status}
 	if status := git_list_draw(list, text, theme, g, view, state, pointer); status != .Ok {return status}
 	if status := git_keys_draw(list, text, theme, g, view, state, pointer); status != .Ok {return status}
 	if view.git.transient != .None {
 		if status := git_transient_draw(list, text, theme, g, view, state, pointer); status != .Ok {return status}
 	}
-	return git_commit_bar_draw(list, text, theme, g, view, pointer)
-}
-
-@(private = "file")
-git_commit_bar_draw :: proc(
-	list: ^render.Draw_List,
-	text: ^ui.Text,
-	theme: Theme,
-	g: Changes_Geometry,
-	view: ^Changes_View,
-	pointer: [2]f32,
-) -> render.Build_Status {
-	bar := g.git.commit_bar
-	if bar.width <= 0 || bar.height <= 0 || view.git.commit_banner == "" {return .Ok}
-	s := g.scale
-	ui.draw_rect(list, {rect = bar, color = theme.surface})
-	ui.draw_rect(list, {rect = {bar.x, bar.y + bar.height - s, bar.width, s}, color = theme.border})
-	body := ui.text_styled(text, .Body)
-	x := bar.x + ui.SPACE_3 * s
-	room := max(0, g.git.commit_back.x - ui.SPACE_2 * s - x)
-	if status := ui.draw_fading_text(
-		&body, list, view.git.commit_banner, x, ui.baseline_in(bar.y, bar.height, &body), theme.text, room,
-	); status != .Ok {return status}
-	return ui.text_button_draw(
-		list, &body, theme, g.git.commit_back, "Back to working tree", false, s, pointer,
-	)
+	return .Ok
 }
 
 @(private = "file")
@@ -705,7 +723,6 @@ git_header_draw :: proc(
 	theme: Theme,
 	g: Changes_Geometry,
 	view: ^Changes_View,
-	state: ^Changes_State,
 	pointer: [2]f32,
 ) -> render.Build_Status {
 	gg := g.git
@@ -727,7 +744,6 @@ git_header_draw :: proc(
 	push_buf, pull_buf: [24]u8
 	push_lbl := git.ahead > 0 ? fmt.bprintf(push_buf[:], "Push %d", git.ahead) : "Push"
 	pull_lbl := git.behind > 0 ? fmt.bprintf(pull_buf[:], "Pull %d", git.behind) : "Pull"
-	_ = state
 	if status := ui.text_button_draw(list, &small, theme, gg.fetch_btn, "Fetch", false, s, pointer);
 	   status != .Ok {return status}
 	if status := ui.text_button_draw(list, &small, theme, gg.pull_btn, pull_lbl, false, s, pointer);
@@ -736,7 +752,7 @@ git_header_draw :: proc(
 }
 
 @(private = "file")
-git_agent_bar_draw :: proc(
+git_context_bar_draw :: proc(
 	list: ^render.Draw_List,
 	text: ^ui.Text,
 	theme: Theme,
@@ -744,21 +760,25 @@ git_agent_bar_draw :: proc(
 	view: ^Changes_View,
 	pointer: [2]f32,
 ) -> render.Build_Status {
-	bar := g.git.agent_bar
+	bar := g.git.context_bar
 	if bar.width <= 0 || bar.height <= 0 {return .Ok}
 	s := g.scale
 	ui.draw_rect(list, {rect = bar, color = theme.selection})
 	ui.draw_rect(list, {rect = {bar.x, bar.y + bar.height - s, bar.width, s}, color = theme.border})
 	small := ui.text_styled(text, .Detail)
 	x := bar.x + ui.SPACE_2 * s
-	buf: [96]u8
-	msg := fmt.bprintf(buf[:], "Scoped: %s (%d)", view.git.agent_label, view.git.agent_match_count)
-	room := max(0, g.git.stage_session_btn.x - ui.SPACE_1 * s - x)
+	right := g.git.stage_session_btn.width > 0 ? g.git.stage_session_btn.x : g.git.context_back_btn.x
+	room := max(0, right - ui.SPACE_1 * s - x)
 	if status := ui.draw_fading_text(
-		&small, list, msg, x, ui.baseline_in(bar.y, bar.height, &small), theme.text, room,
+		&small, list, view.git.context_label, x, ui.baseline_in(bar.y, bar.height, &small), theme.text, room,
 	); status != .Ok {return status}
+	if g.git.stage_session_btn.width > 0 {
+		if status := ui.text_button_draw(
+			list, &small, theme, g.git.stage_session_btn, "Stage all", false, s, pointer,
+		); status != .Ok {return status}
+	}
 	return ui.text_button_draw(
-		list, &small, theme, g.git.stage_session_btn, "Stage session", false, s, pointer,
+		list, &small, theme, g.git.context_back_btn, "Working tree", false, s, pointer,
 	)
 }
 
@@ -844,7 +864,7 @@ git_row_draw :: proc(
 			strong, list, title, tx, ui.baseline_in(rr.y, rr.height, strong), theme.text, max(0, room),
 		); status != .Ok {return status}
 		if ar.width > 0 {
-			lbl := sec == .Unstaged ? "Stage all" : (sec == .Staged ? "Unstage all" : "+ Stash")
+			lbl := sec == .Staged ? "Unstage all" : (sec == .Stashes ? "+ Stash" : "Stage all")
 			return ui.text_button_draw(list, small, theme, ar, lbl, false, s, pointer)
 		}
 		return .Ok
@@ -854,7 +874,7 @@ git_row_draw :: proc(
 			small, list, "None", rr.x + ui.SPACE_4 * s, ui.baseline_in(rr.y, rr.height, small), theme.faint,
 		)
 
-	case .Unstaged_File, .Staged_File, .Untracked_File:
+	case .Unstaged_File, .Staged_File, .Untracked_File, .Committed_File, .Turn_File:
 		file := git_row_file(git, row)
 		selected := git.selected_kind == row.kind && git.selected_path == file.path
 		hit := Changes_Hit{.Git_Row, row_index, 0}
@@ -866,22 +886,18 @@ git_row_draw :: proc(
 			pressed  = state.press == hit && state.hover == hit,
 		}
 		_ = ui.navigation_row_surface_draw(list, theme, rr, nav, s, pointer)
-		// Status letter badge
 		mark, col := git_file_mark(file, theme)
 		bx := rr.x + pad
 		bw := ui.text_width(small, mark)
 		_ = ui.draw_text(small, list, mark, bx, ui.baseline_in(rr.y, rr.height, small), col)
 
-		// Action icon buttons on hover or selection
 		ar := git_row_subrect(g, state, row.action_rect)
 		sr := git_row_subrect(g, state, row.second_rect)
 		right := rr.x + rr.width - pad
-		if over_row || selected {
-			if ar.width > 0 {
-				ico: ui.Icon = row.kind == .Staged_File ? .Close : .Add
-				_ = ui.icon_button_draw(list, theme, ar, ico, 0, 0, s, pointer)
-				right = ar.x - ui.SPACE_1 * s
-			}
+		if (over_row || selected) && ar.width > 0 {
+			ico: ui.Icon = row.kind == .Staged_File ? .Close : .Add
+			_ = ui.icon_button_draw(list, theme, ar, ico, 0, 0, s, pointer)
+			right = ar.x - ui.SPACE_1 * s
 			if sr.width > 0 {
 				_ = ui.icon_button_draw(list, theme, sr, .Undo, 0, 0, s, pointer)
 				right = sr.x - ui.SPACE_1 * s
@@ -894,7 +910,6 @@ git_row_draw :: proc(
 			right -= sw + ui.SPACE_2 * s
 		}
 
-		// File name + dimmed parent dir
 		name, dir := git_split_path(file.path)
 		tx := bx + max(bw, 12 * s) + ui.SPACE_1 * s
 		room := max(0, right - tx)
@@ -931,7 +946,7 @@ git_row_draw :: proc(
 
 	case .Commit:
 		c := git.commits[row.index]
-		selected := git.selected_kind == .Commit && git.selected_commit == c.hash
+		selected := git.mode == .Commit && git.selected_commit == c.hash
 		hit := Changes_Hit{.Git_Row, row_index, 0}
 		nav := ui.Navigation_Row {
 			selected = selected,
@@ -1046,7 +1061,6 @@ git_transient_draw :: proc(
 		); status != .Ok {return status}
 	}
 
-	// Action buttons
 	if gg.tr_primary.width > 0 {
 		lbl := "Commit staged"
 		switch git.transient {
@@ -1076,7 +1090,6 @@ git_transient_draw :: proc(
 		   status != .Ok {return status}
 	}
 
-	// Scrollable branch / worktree rows inside transient
 	for item, i in gg.tr_items {
 		hit := Changes_Hit{.Git_Transient_Item, i, 0}
 		if git.transient == .Branch && i < len(git.branches) {
@@ -1135,11 +1148,13 @@ git_toggle_pill_draw :: proc(
 @(private = "file")
 git_section_count :: proc(git: ^Git_View_Data, sec: Git_Section) -> int {
 	switch sec {
-	case .Unstaged:  return len(git.unstaged)
-	case .Staged:    return len(git.staged)
-	case .Untracked: return len(git.untracked)
-	case .Stashes:   return len(git.stashes)
-	case .Commits:   return len(git.commits)
+	case .Unstaged:     return len(git.unstaged)
+	case .Staged:       return len(git.staged)
+	case .Untracked:    return len(git.untracked)
+	case .Stashes:      return len(git.stashes)
+	case .Commits:      return len(git.commits)
+	case .Committed:    return len(git.commit_files)
+	case .Turn_Changes: return len(git.turn_files)
 	}
 	return 0
 }
@@ -1150,6 +1165,8 @@ git_row_file :: proc(git: ^Git_View_Data, row: Git_Row) -> tr.Git_File {
 	case .Unstaged_File:  return git.unstaged[row.index]
 	case .Staged_File:    return git.staged[row.index]
 	case .Untracked_File: return git.untracked[row.index]
+	case .Committed_File: return git.commit_files[row.index]
+	case .Turn_File:      return git.turn_files[row.index]
 	}
 	return {}
 }

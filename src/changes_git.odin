@@ -10,56 +10,75 @@ import "core:fmt"
 import "core:strings"
 
 // Neogit Reborn Git mode inside the Agent changes pane (WORK-550): real Git status (Unstaged, Staged,
-// Untracked, Stashes, Recent commits), per-file and per-agent-session staging/unstaging/discarding,
-// Magit-style bottom transient command popovers (Commit, Branch, Worktree, Push/Sync, Stash), and live
-// editable Neovim diffs beside the status tree with one-click switching to D-100 agent annotations.
+// Untracked, Stashes, Recent commits), swappable sidebar section sets for commit inspection ("Committed
+// changes") and agent turn inspection ("Turn changes"), Magit-style bottom transient command popovers
+// (Commit, Branch, Worktree, Push/Sync, Stash), and an always-on embedded Neovim diff viewport on the right.
 
 Changes_Git :: struct {
-	active:             bool,
+	active:          bool,
 	// True after clicking the Git sidebar or while a transient is open, so c/b/w/P/F/z work as Neogit keys
 	// without stealing typing from Neovim when the user clicks inside the diff viewport.
-	sidebar_focused:    bool,
-	request, answered:  u64,
-	loading, busy:      bool,
+	sidebar_focused: bool,
+	request, answered: u64,
+	loading, busy:   bool,
 	// Owns the Result_Git_Status arena whose slices `status` borrows from.
-	result:             Turn_Result,
-	status:             turns.Git_Status,
-	sections:           [views.Git_Section]bool,
-	transient:          views.Git_Transient,
-	transient_field:    ui.Text_Field,
-	amend:              bool,
-	no_verify:          bool,
-	force_lease:        bool,
-	selected_kind:           views.Git_Row_Kind,
-	selected_path:           string,
-	selected_commit:         string,
-	commit_banner:           string,
-	was_focus_before_commit: bool,
-	// Filtered copies used when scoped to an agent session's turns.
-	filtered_unstaged:  [dynamic]turns.Git_File,
-	filtered_staged:    [dynamic]turns.Git_File,
-	filtered_untracked: [dynamic]turns.Git_File,
+	result:          Turn_Result,
+	status:          turns.Git_Status,
+	// Commit inspection: owns Result_Git_Commit_Diff arena; `commit_diff_files` and `commit_files` borrow it.
+	commit_request, commit_answered: u64,
+	commit_loading:  bool,
+	commit_result:   Turn_Result,
+	commit_diff_files: []turns.Diff_File,
+	commit_worktree: string,
+	commit_files:    [dynamic]turns.Git_File,
+	commit_index:    int,
+	commit_label:    string,
+	// Agent turns mode: summary rows built from `pane.model.view.files`.
+	turn_files:      [dynamic]turns.Git_File,
+	sections:        [views.Git_Section]bool,
+	transient:       views.Git_Transient,
+	transient_field: ui.Text_Field,
+	amend:           bool,
+	no_verify:       bool,
+	force_lease:     bool,
+	selected_kind:   views.Git_Row_Kind,
+	selected_path:   string,
+	selected_commit: string,
 }
 
 changes_git_init :: proc(git: ^Changes_Git) {
+	git.commit_index = -1
 	git.sections = {
-		.Unstaged  = true,
-		.Staged    = true,
-		.Untracked = true,
-		.Stashes   = false,
-		.Commits   = true,
+		.Unstaged     = true,
+		.Staged       = true,
+		.Untracked    = true,
+		.Stashes      = false,
+		.Commits      = true,
+		.Committed    = true,
+		.Turn_Changes = true,
 	}
 }
 
+changes_git_clear_commit :: proc(git: ^Changes_Git) {
+	turn_result_destroy(&git.commit_result)
+	git.commit_diff_files = nil
+	git.commit_worktree = ""
+	clear(&git.commit_files)
+	delete(git.selected_commit)
+	delete(git.commit_label)
+	git.selected_commit = ""
+	git.commit_label = ""
+	git.commit_index = -1
+	git.commit_loading = false
+}
+
 changes_git_free :: proc(git: ^Changes_Git) {
+	changes_git_clear_commit(git)
 	turn_result_destroy(&git.result)
 	delete(git.transient_field.bytes)
 	delete(git.selected_path)
-	delete(git.selected_commit)
-	delete(git.commit_banner)
-	delete(git.filtered_unstaged)
-	delete(git.filtered_staged)
-	delete(git.filtered_untracked)
+	delete(git.commit_files)
+	delete(git.turn_files)
 	git^ = {}
 }
 
@@ -85,8 +104,13 @@ changes_git_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	pane.git.active = !pane.git.active
 	if pane.git.active {
 		pane.git.sidebar_focused = true
+		if neovim_installed(app) {
+			pane.focus.active = true
+			_ = changes_focus_ensure(app, pane)
+		}
 		changes_git_refresh(app, pane)
 	} else {
+		changes_git_clear_commit(&pane.git)
 		pane.git.transient = .None
 		pane.git.sidebar_focused = false
 	}
@@ -135,9 +159,50 @@ changes_git_status_result :: proc(app: ^App, result: Turn_Result) {
 	turn_result_destroy(&pane.git.result)
 	pane.git.result = result
 	pane.git.status = gs.status
-	// Auto-select the first available file in Neovim if nothing is open yet.
-	if pane.git.active && pane.focus.active && pane.git.selected_path == "" && pane.git.selected_commit == "" {
+	// Auto-select the first available working-tree file in Neovim if nothing is open yet.
+	if pane.git.active && pane.focus.active && pane.git.selected_path == "" &&
+	   pane.git.selected_commit == "" && !views.changes_scope_turns(pane.scope) {
 		changes_git_select_first(app, pane)
+	}
+	mark_all_dirty(app)
+}
+
+// Receives a completed Job_Git_Commit_Diff from the turn worker, updates the sidebar's Committed changes
+// section, and opens the commit's first non-binary file in Neovim.
+changes_git_commit_result :: proc(app: ^App, result: Turn_Result) {
+	result := result
+	res, ok := result.(Result_Git_Commit_Diff)
+	pane := changes_find(app, res.pane) if ok else nil
+	if pane == nil || res.request != pane.git.commit_request {
+		turn_result_destroy(&result)
+		return
+	}
+	pane.git.commit_loading = false
+	pane.git.commit_answered = res.request
+	if res.error != .None {
+		turn_result_destroy(&result)
+		notify(app, .Error, "Could not load commit changes.")
+		mark_all_dirty(app)
+		return
+	}
+	turn_result_destroy(&pane.git.commit_result)
+	pane.git.commit_result = result
+	pane.git.commit_diff_files = res.diff.files
+	pane.git.commit_worktree = res.worktree
+	clear(&pane.git.commit_files)
+	first := -1
+	for file, i in res.diff.files {
+		append(&pane.git.commit_files, turns.Git_File {
+			path     = views.changes_file_path(file),
+			old_path = views.changes_file_old_path(file),
+			status   = file.status,
+			added    = file.added,
+			removed  = file.removed,
+		})
+		if first < 0 && !file.binary {first = i}
+	}
+	if first >= 0 {
+		changes_git_open_commit_file(app, pane, first, false)
 	}
 	mark_all_dirty(app)
 }
@@ -164,10 +229,14 @@ changes_git_op_result :: proc(app: ^App, result: Turn_Result) {
 			_ = ui.field_set(&pane.git.transient_field, "")
 			pane.git.amend, pane.git.no_verify, pane.git.force_lease = false, false, false
 		}
+		if go.op == .Commit {
+			delete(pane.git.selected_path)
+			pane.git.selected_path = ""
+		}
 		changes_model_changed(app, pane)
 		changes_git_refresh(app, pane)
-		// Refresh Neovim diff if a file is currently shown.
-		if pane.focus.active && pane.git.selected_path != "" {
+		if pane.focus.active && pane.git.selected_commit == "" &&
+		   !views.changes_scope_turns(pane.scope) && pane.git.selected_path != "" {
 			changes_git_open_sides(app, pane, pane.git.selected_kind, pane.git.selected_path)
 		}
 	}
@@ -189,8 +258,8 @@ changes_git_post_op :: proc(app: ^App, pane: ^Changes_Pane, req: turns.Git_Op_Re
 	}
 }
 
-// Populates `pane.model.view.git_mode` and `pane.model.view.git`, applying Agent session scoping when the
-// pane is viewing an Agent or All-agents turn scope.
+// Populates `pane.model.view.git_mode` and `pane.model.view.git`, selecting the active sidebar section set:
+// Commit (Committed changes + Recent commits), Agent_Turns (Turn changes), or Working_Tree.
 changes_git_view :: proc(pane: ^Changes_Pane) {
 	git := &pane.git
 	view := &pane.model.view
@@ -198,80 +267,56 @@ changes_git_view :: proc(pane: ^Changes_Pane) {
 	if !git.active {return}
 
 	st := &git.status
-	agent_scoped := views.changes_scope_turns(pane.scope)
-	unstaged := st.unstaged
-	staged := st.staged
-	untracked := st.untracked
-	match_count := 0
-
-	if agent_scoped {
-		clear(&git.filtered_unstaged)
-		clear(&git.filtered_staged)
-		clear(&git.filtered_untracked)
-		// Match files that appear in the active agent / turn-range diff.
-		for f in st.unstaged {
-			if changes_git_in_agent_diff(pane, f.path) {
-				append(&git.filtered_unstaged, f)
-				match_count += 1
-			}
+	mode := views.Git_Sidebar_Mode.Working_Tree
+	context_label := ""
+	switch {
+	case git.selected_commit != "":
+		mode = .Commit
+		context_label = git.commit_label
+	case views.changes_scope_turns(pane.scope):
+		mode = .Agent_Turns
+		context_label = view.source_label != "" ? view.source_label : "Agent turns"
+		clear(&git.turn_files)
+		for file in view.files {
+			append(&git.turn_files, turns.Git_File {
+				path     = views.changes_file_path(file),
+				old_path = views.changes_file_old_path(file),
+				status   = file.status,
+				added    = file.added,
+				removed  = file.removed,
+			})
 		}
-		for f in st.staged {
-			if changes_git_in_agent_diff(pane, f.path) {
-				append(&git.filtered_staged, f)
-				match_count += 1
-			}
-		}
-		for f in st.untracked {
-			if changes_git_in_agent_diff(pane, f.path) {
-				append(&git.filtered_untracked, f)
-				match_count += 1
-			}
-		}
-		unstaged = git.filtered_unstaged[:]
-		staged = git.filtered_staged[:]
-		untracked = git.filtered_untracked[:]
 	}
 
 	view.git = views.Git_View_Data {
-		branch            = st.branch,
-		head_short        = st.head_short,
-		upstream          = st.upstream,
-		ahead             = st.ahead,
-		behind            = st.behind,
-		loading           = git.loading,
-		busy              = git.busy,
-		unstaged          = unstaged,
-		staged            = staged,
-		untracked         = untracked,
-		stashes           = st.stashes,
-		commits           = st.commits,
-		branches          = st.branches,
-		selected_kind     = git.selected_kind,
-		selected_path     = git.selected_path,
-		selected_commit   = git.selected_commit,
-		commit_banner     = git.commit_banner,
-		agent_scoped      = agent_scoped,
-		agent_label       = view.source_label != "" ? view.source_label : "Agent",
-		agent_match_count = match_count,
-		sections          = git.sections,
-		transient         = git.transient,
-		transient_field   = &git.transient_field,
-		amend             = git.amend,
-		no_verify         = git.no_verify,
-		force_lease       = git.force_lease,
+		mode            = mode,
+		branch          = st.branch,
+		head_short      = st.head_short,
+		upstream        = st.upstream,
+		ahead           = st.ahead,
+		behind          = st.behind,
+		loading         = git.loading || git.commit_loading,
+		busy            = git.busy,
+		unstaged        = st.unstaged,
+		staged          = st.staged,
+		untracked       = st.untracked,
+		commit_files    = git.commit_files[:],
+		turn_files      = git.turn_files[:],
+		stashes         = st.stashes,
+		commits         = st.commits,
+		branches        = st.branches,
+		selected_kind   = git.selected_kind,
+		selected_path   = git.selected_path,
+		selected_commit = git.selected_commit,
+		context_label   = context_label,
+		sections        = git.sections,
+		transient       = git.transient,
+		transient_field = &git.transient_field,
+		amend           = git.amend,
+		no_verify       = git.no_verify,
+		force_lease     = git.force_lease,
 	}
 	view.sidebar = !pane.focus.sidebar_hidden
-}
-
-@(private = "file")
-changes_git_in_agent_diff :: proc(pane: ^Changes_Pane, rel_path: string) -> bool {
-	for file in pane.model.diff.files {
-		p := views.changes_file_path(file)
-		if p == rel_path || strings.has_suffix(p, strings.concatenate({"/", rel_path}, context.temp_allocator)) {
-			return true
-		}
-	}
-	return false
 }
 
 @(private)
@@ -286,75 +331,146 @@ changes_git_select_first :: proc(app: ^App, pane: ^Changes_Pane) {
 	}
 }
 
-// Opens a commit from Recent commits and loads all of its changed files into the diff stream on the right.
-// Any file header's Diff in Neovim button can then inspect that commit file in Neovim side by side.
+// Opens a commit from Recent commits: swaps the left sidebar to "Committed changes" + "Recent commits",
+// stays in Neovim Focus mode, and loads the commit's changed files off-thread.
 changes_git_open_commit :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, c: turns.Git_Commit) {
 	git := &pane.git
-	if git.selected_commit == "" {
-		git.was_focus_before_commit = pane.focus.active
-	}
+	changes_git_clear_commit(git)
 	delete(git.selected_path)
-	delete(git.selected_commit)
-	delete(git.commit_banner)
 	git.selected_path = ""
 	git.selected_commit = strings.clone(c.hash)
-	git.commit_banner = fmt.aprintf("Commit %s · %s · %s · %s", c.short_hash, c.subject, c.author, c.ago)
+	git.commit_label = fmt.aprintf("%s · %s", c.short_hash, c.subject)
 	git.selected_kind = .Commit
-	if pane.focus.active {changes_focus_close(app, w, pane)}
-	pane.state.diff_scroll = 0
-	pane.model.request += 1
+	pane.state.git_scroll = 0
+	if neovim_installed(app) {
+		pane.focus.active = true
+		_ = changes_focus_ensure(app, pane)
+	}
 	wt := changes_git_worktree(pane)
 	if wt == "" {return}
+	git.commit_request += 1
+	git.commit_loading = true
 	_ = turn_post(app, Job_Git_Commit_Diff {
 		pane     = pane.id,
-		request  = pane.model.request,
+		request  = git.commit_request,
 		worktree = wt,
 		hash     = c.hash,
 	})
 	w.dirty = true
 }
 
-// Leaves commit inspection and returns to the working tree diff (restoring Neovim Focus mode if it was open).
-changes_git_close_commit :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, restore_focus := true) {
+// Opens file `index` of the inspected commit in the embedded Neovim diff view.
+changes_git_open_commit_file :: proc(
+	app: ^App,
+	pane: ^Changes_Pane,
+	index: int,
+	keep_current := false,
+) {
 	git := &pane.git
-	if git.selected_commit == "" {return}
-	delete(git.selected_commit)
-	delete(git.commit_banner)
-	git.selected_commit = ""
-	git.commit_banner = ""
-	restore := restore_focus && git.was_focus_before_commit && neovim_installed(app)
-	git.was_focus_before_commit = false
-	changes_model_changed(app, pane)
-	if restore {
-		pane.focus.active = true
-		if changes_focus_ensure(app, pane) != nil {
-			changes_git_select_first(app, pane)
-		}
+	if index < 0 || index >= len(git.commit_diff_files) {return}
+	file := git.commit_diff_files[index]
+	if file.binary {return}
+	path := views.changes_file_path(file)
+	git.commit_index = index
+	git.selected_kind = .Committed_File
+	delete(git.selected_path)
+	git.selected_path = strings.clone(path)
+
+	wt := git.commit_worktree != "" ? git.commit_worktree : changes_git_worktree(pane)
+	if wt == "" {return}
+	if neovim_installed(app) {pane.focus.active = true}
+	if !pane.focus.active || changes_focus_ensure(app, pane) == nil {return}
+
+	focus := &pane.focus
+	delete(focus.path)
+	focus.path = strings.clone(path)
+	delete(focus.file)
+	focus.file = strings.concatenate({wt, "/", path})
+	focus.line = changes_first_line(file)
+	focus.jump = !keep_current
+	if !keep_current {focus.current = false}
+	focus.read_before = true
+	focus.request += 1
+	disk := focus.current ? Sides_Disk.Always : Sides_Disk.Compare
+
+	changes_sides_key_delete(&focus.asked)
+	focus.asked = {
+		path     = strings.clone(path),
+		worktree = strings.clone(wt),
+		place    = strings.clone(path),
+		before   = strings.clone(file.old_oid),
+		after    = strings.clone(file.new_oid),
+		disk     = disk,
 	}
-	w.dirty = true
+
+	_ = turn_post(app, Job_Sides {
+		pane        = pane.id,
+		request     = focus.request,
+		directory   = pane.directory,
+		worktree    = wt,
+		path        = path,
+		before      = file.old_oid,
+		after       = file.new_oid,
+		disk        = disk,
+		read_before = true,
+	})
 }
 
-// Opens a file from the Neogit status sidebar in Focus mode's embedded Neovim with the exact before/after
-// sides for its section (Unstaged: index vs disk; Staged: HEAD vs index; Untracked: empty vs disk).
-changes_git_open_sides :: proc(app: ^App, pane: ^Changes_Pane, kind: views.Git_Row_Kind, path: string) {
+changes_git_reopen_commit_file :: proc(app: ^App, pane: ^Changes_Pane) {
+	if pane.git.commit_index >= 0 {
+		changes_git_open_commit_file(app, pane, pane.git.commit_index, true)
+	}
+}
+
+// Returns from Commit or Agent_Turns sidebar mode back to Working_Tree mode.
+changes_git_close_commit :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane) {
 	git := &pane.git
 	if git.selected_commit != "" {
-		delete(git.selected_commit)
-		delete(git.commit_banner)
-		git.selected_commit = ""
-		git.commit_banner = ""
-		if git.was_focus_before_commit && neovim_installed(app) {pane.focus.active = true}
-		git.was_focus_before_commit = false
-		changes_model_changed(app, pane)
+		changes_git_clear_commit(git)
+		delete(git.selected_path)
+		git.selected_path = ""
+		pane.state.git_scroll = 0
+		if views.changes_scope_turns(pane.scope) {
+			changes_focus_sync(app, pane)
+		} else {
+			changes_git_select_first(app, pane)
+		}
+		w.dirty = true
+		return
 	}
+	if views.changes_scope_turns(pane.scope) {
+		pane.scope = .Uncommitted
+		delete(git.selected_path)
+		git.selected_path = ""
+		pane.state.git_scroll = 0
+		changes_model_changed(app, pane)
+		changes_git_select_first(app, pane)
+		w.dirty = true
+	}
+}
+
+// Opens a working-tree file from the Neogit status sidebar in Neovim with the exact before/after sides for
+// its section (Unstaged: index vs disk; Staged: HEAD vs index; Untracked: empty vs disk).
+changes_git_open_sides :: proc(
+	app: ^App,
+	pane: ^Changes_Pane,
+	kind: views.Git_Row_Kind,
+	path: string,
+	keep_current := false,
+) {
+	git := &pane.git
+	if git.selected_commit != "" {changes_git_clear_commit(git)}
 	delete(git.selected_path)
 	git.selected_path = strings.clone(path)
 	git.selected_kind = kind
 
 	wt := changes_git_worktree(pane)
-	if wt == "" || !pane.focus.active {return}
-	if changes_focus_ensure(app, pane) == nil {return}
+	if wt == "" {return}
+	if neovim_installed(app) {pane.focus.active = true}
+	if !pane.focus.active || changes_focus_ensure(app, pane) == nil {return}
 
+	focus := &pane.focus
+	if !keep_current {focus.current = false}
 	spec_before, spec_after: string
 	disk := Sides_Disk.Always
 	#partial switch kind {
@@ -364,20 +480,18 @@ changes_git_open_sides :: proc(app: ^App, pane: ^Changes_Pane, kind: views.Git_R
 	case .Staged_File:
 		spec_before = strings.concatenate({"HEAD:", path}, context.temp_allocator)
 		spec_after = strings.concatenate({":0:", path}, context.temp_allocator)
-		disk = .Compare
+		disk = focus.current ? .Always : .Compare
 	case .Untracked_File:
 		spec_before = ""
 		disk = .Always
 	}
 
-	focus := &pane.focus
 	delete(focus.path)
 	focus.path = strings.clone(path)
 	delete(focus.file)
 	focus.file = strings.concatenate({wt, "/", path})
 	focus.line = 1
-	focus.jump = true
-	focus.current = false
+	focus.jump = !keep_current
 	focus.read_before = true
 	focus.request += 1
 
@@ -389,7 +503,7 @@ changes_git_open_sides :: proc(app: ^App, pane: ^Changes_Pane, kind: views.Git_R
 		disk     = disk,
 	}
 
-	job := Job_Sides {
+	_ = turn_post(app, Job_Sides {
 		pane        = pane.id,
 		request     = focus.request,
 		directory   = pane.directory,
@@ -399,8 +513,7 @@ changes_git_open_sides :: proc(app: ^App, pane: ^Changes_Pane, kind: views.Git_R
 		spec_after  = spec_after,
 		disk        = disk,
 		read_before = true,
-	}
-	_ = turn_post(app, job)
+	})
 }
 
 @(private = "file")
@@ -492,10 +605,11 @@ changes_git_press :: proc(
 
 	case .Git_Stage_Session:
 		git.sidebar_focused = true
-		paths := make([dynamic]string, 0, len(view.git.unstaged) + len(view.git.untracked), context.temp_allocator)
-		for f in view.git.unstaged {append(&paths, f.path)}
-		for f in view.git.untracked {append(&paths, f.path)}
-		changes_git_post_op(app, pane, {op = .Stage_Paths, paths = paths[:]})
+		paths := make([dynamic]string, 0, len(view.git.turn_files), context.temp_allocator)
+		for f in view.git.turn_files {append(&paths, f.path)}
+		if len(paths) > 0 {
+			changes_git_post_op(app, pane, {op = .Stage_Paths, paths = paths[:]})
+		}
 		return true
 
 	case .Git_Scroll:
@@ -519,33 +633,24 @@ changes_git_press :: proc(
 			git.sections[sec] = !git.sections[sec]
 		case .Unstaged_File:
 			if row.index < len(view.git.unstaged) {
-				path := view.git.unstaged[row.index].path
-				if pane.focus.active || git.was_focus_before_commit {
-					changes_git_open_sides(app, pane, .Unstaged_File, path)
-				} else {
-					changes_git_close_commit(app, w, pane, false)
-					changes_git_scroll_overview(app, w, pane, path)
-				}
+				changes_git_open_sides(app, pane, .Unstaged_File, view.git.unstaged[row.index].path)
 			}
 		case .Staged_File:
 			if row.index < len(view.git.staged) {
-				path := view.git.staged[row.index].path
-				if pane.focus.active || git.was_focus_before_commit {
-					changes_git_open_sides(app, pane, .Staged_File, path)
-				} else {
-					changes_git_close_commit(app, w, pane, false)
-					changes_git_scroll_overview(app, w, pane, path)
-				}
+				changes_git_open_sides(app, pane, .Staged_File, view.git.staged[row.index].path)
 			}
 		case .Untracked_File:
 			if row.index < len(view.git.untracked) {
-				path := view.git.untracked[row.index].path
-				if pane.focus.active || git.was_focus_before_commit {
-					changes_git_open_sides(app, pane, .Untracked_File, path)
-				} else {
-					changes_git_close_commit(app, w, pane, false)
-					changes_git_scroll_overview(app, w, pane, path)
-				}
+				changes_git_open_sides(app, pane, .Untracked_File, view.git.untracked[row.index].path)
+			}
+		case .Committed_File:
+			changes_git_open_commit_file(app, pane, row.index)
+		case .Turn_File:
+			if row.index < len(view.git.turn_files) {
+				git.selected_kind = .Turn_File
+				delete(git.selected_path)
+				git.selected_path = strings.clone(view.git.turn_files[row.index].path)
+				changes_focus_open(app, w, pane, row.index)
 			}
 		case .Commit:
 			if row.index < len(view.git.commits) {
@@ -564,20 +669,14 @@ changes_git_press :: proc(
 			sec := views.Git_Section(row.index)
 			#partial switch sec {
 			case .Unstaged:
-				if view.git.agent_scoped {
-					paths := make([dynamic]string, 0, len(view.git.unstaged), context.temp_allocator)
-					for f in view.git.unstaged {append(&paths, f.path)}
-					changes_git_post_op(app, pane, {op = .Stage_Paths, paths = paths[:]})
-				} else {
-					changes_git_post_op(app, pane, {op = .Stage_All})
-				}
+				changes_git_post_op(app, pane, {op = .Stage_All})
 			case .Staged:
-				if view.git.agent_scoped {
-					paths := make([dynamic]string, 0, len(view.git.staged), context.temp_allocator)
-					for f in view.git.staged {append(&paths, f.path)}
-					changes_git_post_op(app, pane, {op = .Unstage_Paths, paths = paths[:]})
-				} else {
-					changes_git_post_op(app, pane, {op = .Unstage_All})
+				changes_git_post_op(app, pane, {op = .Unstage_All})
+			case .Turn_Changes:
+				paths := make([dynamic]string, 0, len(view.git.turn_files), context.temp_allocator)
+				for f in view.git.turn_files {append(&paths, f.path)}
+				if len(paths) > 0 {
+					changes_git_post_op(app, pane, {op = .Stage_Paths, paths = paths[:]})
 				}
 			case .Stashes:
 				changes_git_open_transient(pane, .Stash)
@@ -604,11 +703,15 @@ changes_git_press :: proc(
 					changes_git_post_op(app, pane, {op = .Stage_File, arg1 = path})
 				}
 			}
+		case .Turn_File:
+			if row.index < len(view.git.turn_files) {
+				changes_git_post_op(app, pane, {op = .Stage_File, arg1 = view.git.turn_files[row.index].path})
+			}
 		case .Stash:
 			if row.index < len(view.git.stashes) {
 				changes_git_post_op(app, pane, {op = .Stash_Pop, arg1 = view.git.stashes[row.index].ref})
 			}
-		case .Commit, .Empty:
+		case .Committed_File, .Commit, .Empty:
 		}
 		return true
 
@@ -629,7 +732,7 @@ changes_git_press :: proc(
 		return true
 
 	case .Git_Commit_Back:
-		changes_git_close_commit(app, w, pane, true)
+		changes_git_close_commit(app, w, pane)
 		return true
 
 	case .Git_Transient_Field:
@@ -680,20 +783,6 @@ changes_git_press :: proc(
 		return true
 	}
 	return false
-}
-
-@(private = "file")
-changes_git_scroll_overview :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane, path: string) {
-	delete(pane.git.selected_path)
-	pane.git.selected_path = strings.clone(path)
-	view := &pane.model.view
-	for file, i in view.files {
-		p := views.changes_file_path(file)
-		if p == path || strings.has_suffix(p, strings.concatenate({"/", path}, context.temp_allocator)) {
-			changes_scroll_to_file(app, w, pane, i)
-			return
-		}
-	}
 }
 
 // Handles keyboard input for the Neogit transient field and Neogit single-key commands (c, b, w, P, F, z)
@@ -773,38 +862,54 @@ changes_git_wheel :: proc(
 }
 
 when AIO_CONTROL {
+	@(private = "file")
+	git_row_screen_rect :: proc(p: ^Changes_Pane, g: views.Changes_Geometry, row: views.Git_Row) -> render.Rect {
+		pad := ui.SPACE_1 * g.scale
+		return {
+			g.git.list.x + pad,
+			g.git.list.y + row.top - f32(p.state.git_scroll),
+			max(0, g.git.list.width - 2 * pad),
+			row.height,
+		}
+	}
+
 	changes_git_state :: proc(r: ^State_Report, p: ^Changes_Pane, g: views.Changes_Geometry) {
 		git := &p.git
+		vg := &p.model.view.git
+		mode_name := "working_tree"
+		switch vg.mode {
+		case .Working_Tree: mode_name = "working_tree"
+		case .Commit:       mode_name = "commit"
+		case .Agent_Turns:  mode_name = "agent_turns"
+		}
 		state_value(r, "changes.git_mode", git.active)
+		state_text(r, "changes.git_sidebar_mode", mode_name)
 		state_text(r, "changes.git_branch", git.status.branch)
-		state_value(r, "changes.git_unstaged", len(p.model.view.git.unstaged))
-		state_value(r, "changes.git_staged", len(p.model.view.git.staged))
-		state_value(r, "changes.git_untracked", len(p.model.view.git.untracked))
-		state_value(r, "changes.git_stashes", len(p.model.view.git.stashes))
-		state_value(r, "changes.git_commits", len(p.model.view.git.commits))
-		state_value(r, "changes.git_branches", len(p.model.view.git.branches))
+		state_value(r, "changes.git_unstaged", len(vg.unstaged))
+		state_value(r, "changes.git_staged", len(vg.staged))
+		state_value(r, "changes.git_untracked", len(vg.untracked))
+		state_value(r, "changes.git_commit_files", len(vg.commit_files))
+		state_value(r, "changes.git_turn_files", len(vg.turn_files))
+		state_value(r, "changes.git_stashes", len(vg.stashes))
+		state_value(r, "changes.git_commits", len(vg.commits))
+		state_value(r, "changes.git_branches", len(vg.branches))
 		state_value(r, "changes.git_settled", !git.loading && !git.busy && git.answered == git.request)
+		commit_settled := !git.commit_loading && git.commit_answered == git.commit_request
+		state_value(r, "changes.git_commit_settled", commit_settled)
 		state_value(r, "changes.git_transient", int(git.transient))
 		state_text(r, "changes.git_commit", git.selected_commit)
 		state_rect(r, "changes.git_sidebar_rect", g.git.sidebar)
-		state_rect(r, "changes.git_commit_back_rect", g.git.commit_back)
+		state_rect(r, "changes.git_commit_back_rect", g.git.context_back_btn)
 		for row in g.git.rows {
 			if row.kind == .Commit && row.index == 0 {
-				pad := ui.SPACE_1 * g.scale
-				rr := render.Rect {
-					g.git.list.x + pad,
-					g.git.list.y + row.top - f32(p.state.git_scroll),
-					max(0, g.git.list.width - 2 * pad),
-					row.height,
-				}
-				state_rect(r, "changes.git_commit0_rect", rr)
-				break
+				state_rect(r, "changes.git_commit0_rect", git_row_screen_rect(p, g, row))
+			} else if row.kind == .Committed_File && row.index == 0 {
+				state_rect(r, "changes.git_commit_file0_rect", git_row_screen_rect(p, g, row))
+			} else if row.kind == .Committed_File && row.index == 1 {
+				state_rect(r, "changes.git_commit_file1_rect", git_row_screen_rect(p, g, row))
+			} else if row.kind == .Turn_File && row.index == 0 {
+				state_rect(r, "changes.git_turn_file0_rect", git_row_screen_rect(p, g, row))
 			}
-		}
-		state_rect(r, "changes.git_transient_rect", g.git.transient)
-		state_rect(r, "changes.git_tr_primary_rect", g.git.tr_primary)
-		for rect, act in g.git.key_btns {
-			state_rect(r, state_key("changes.git_key.%d.rect", int(act)), rect)
 		}
 	}
 }

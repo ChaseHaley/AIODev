@@ -817,7 +817,7 @@ turn_results :: proc(app: ^App) {
 		case Result_Counts:
 			changes_worktree_counts(app, value.counts)
 			turn_result_destroy(&result)
-		case Result_Query, Result_Plain, Result_Git_Commit_Diff:
+		case Result_Query, Result_Plain:
 			// The model owns them from here.
 			changes_model_result(app, result)
 		case Result_Sides:
@@ -827,6 +827,8 @@ turn_results :: proc(app: ^App) {
 			changes_git_status_result(app, result)
 		case Result_Git_Op:
 			changes_git_op_result(app, result)
+		case Result_Git_Commit_Diff:
+			changes_git_commit_result(app, result)
 		case Result_Dirty:
 			changes_model_result(app, result)
 			turn_result_destroy(&result)

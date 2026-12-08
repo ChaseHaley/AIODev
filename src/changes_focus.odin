@@ -241,8 +241,6 @@ changes_file_place :: proc(pane: ^Changes_Pane, index: int) -> (worktree, path: 
 		return result.worktree, path
 	case Result_Plain:
 		return result.worktree, path
-	case Result_Git_Commit_Diff:
-		return result.worktree, path
 	}
 	return
 }
@@ -264,9 +262,12 @@ changes_file_absolute :: proc(pane: ^Changes_Pane, index: int) -> string {
 changes_focus_sync :: proc(app: ^App, pane: ^Changes_Pane) {
 	focus := &pane.focus
 	if !focus.active {return}
-	if pane.git.active && pane.git.selected_path != "" {
-		changes_focus_checktime(app, pane)
-		return
+	if pane.git.active {
+		if pane.git.selected_commit != "" {return}
+		if !views.changes_scope_turns(pane.scope) && pane.git.selected_path != "" {
+			changes_focus_checktime(app, pane)
+			return
+		}
 	}
 	model := &pane.model
 	index := changes_focus_find(pane, focus.path)
@@ -288,6 +289,13 @@ changes_focus_sync :: proc(app: ^App, pane: ^Changes_Pane) {
 		delete(focus.path)
 		focus.path, focus.jump, focus.current = cloned, true, false
 		index = first
+	}
+	if pane.git.active && views.changes_scope_turns(pane.scope) {
+		pane.git.selected_kind = .Turn_File
+		if pane.git.selected_path != focus.path {
+			delete(pane.git.selected_path)
+			pane.git.selected_path = strings.clone(focus.path)
+		}
 	}
 	file := model.diff.files[index]
 	worktree, place := changes_file_place(pane, index)
@@ -449,6 +457,16 @@ changes_focus_sidebar_toggle :: proc(app: ^App, w: ^Window, pane: ^Changes_Pane)
 changes_focus_current_toggle :: proc(app: ^App, pane: ^Changes_Pane) {
 	focus := &pane.focus
 	focus.current = !focus.current
+	if pane.git.active {
+		if pane.git.selected_commit != "" {
+			changes_git_reopen_commit_file(app, pane)
+			return
+		}
+		if !views.changes_scope_turns(pane.scope) && pane.git.selected_path != "" {
+			changes_git_open_sides(app, pane, pane.git.selected_kind, pane.git.selected_path, true)
+			return
+		}
+	}
 	changes_focus_sync(app, pane)
 }
 
@@ -520,7 +538,7 @@ changes_focus_view :: proc(pane: ^Changes_Pane) {
 	case !focus.snapshot:
 	case !focus.exists:
 		view.focus_note = missing
-	case model.shown == .Staged:
+	case model.shown == .Staged || (pane.git.active && pane.git.selected_kind == .Staged_File):
 		view.focus_note = "Read-only: the staged version, which differs from the file"
 		view.focus_action = CHANGES_FOCUS_EDIT_LABEL
 	case pane.git.active && pane.git.selected_commit != "":
